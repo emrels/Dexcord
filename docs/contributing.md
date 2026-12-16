@@ -60,12 +60,30 @@ This runs:
 
 ### Continuous Integration
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, plus two jobs that `dev/check.ps1` does not run:
+GitHub Actions workflows under `.github/workflows/`:
+
+| Workflow | Trigger | Runs On | Description |
+|----------|---------|---------|-------------|
+| `ci.yml` | push/PR to main | windows-latest, ubuntu-latest | Quality gate (fmt, clippy, build, test) + Dependency audit (cargo-deny) + Plugin Wasm checks |
+| `coverage.yml` | push/PR to main, manual | windows-latest | Code coverage via `cargo-llvm-cov` on `dev/` workspace; uploads to Codecov and as artifact |
+| `release.yml` | manual (`workflow_dispatch`) | windows-latest | Semantic version release: bumps versions, tags, builds artifacts, generates changelog, creates GitHub Release |
+
+**CI (`ci.yml`)** runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, plus two additional jobs:
 
 - **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml`, `plugins/dexcord-logger/Cargo.toml`, and `plugins/dexcord-gateway-test/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
 - **Plugin Wasm checks**: builds `plugins/dexcord-logger` for `wasm32-unknown-unknown` with `--locked` and asserts the output is a core Wasm module (`00 61 73 6d 01 00 00 00`), not a Component Model component. It also builds `plugins/dexcord-gateway-test` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts the core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts the output has the Component Model header (`00 61 73 6d 0d 00 01 00`). The built component is then loaded by a dev test (`DEXCORD_GATEWAY_TEST_WASM` set) to verify c2s modification/suppression and pass-through behavior. The logger is not componentized yet.
 
-`dev/check.ps1` omits these because `cargo-deny` is a separate tool rather than a rustup component and because plugin Wasm builds are not part of the product workspace build. Run the equivalent checks locally when changing dependencies or plugins (with `wasm-tools` on `PATH` for the component step):
+**Coverage (`coverage.yml`)** runs `cargo-llvm-cov` on the `dev/` test workspace, generates LCOV and HTML reports, uploads to Codecov (if `CODECOV_TOKEN` secret is configured), and posts a coverage summary comment on PRs.
+
+**Release (`release.yml`)** is manually triggered with a version input (semver, e.g., `0.1.0`, `1.0.0-rc.1`). It:
+1. Runs the full quality gate
+2. Updates version in `Cargo.toml` and all plugin `Cargo.toml` files
+3. Commits and tags `v<version>`
+4. Builds release artifacts (`dexcli.exe`)
+5. Generates changelog from conventional commits since last tag
+6. Creates GitHub Release with artifacts and changelog
+
+`dev/check.ps1` omits dependency audit, Wasm checks, and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`) not in the default toolchain. Run equivalent checks locally when changing dependencies or plugins:
 
 ```powershell
 cargo deny --manifest-path Cargo.toml --config .github/deny.toml check
@@ -88,28 +106,76 @@ wasm-tools validate "$out\dexcord_gateway_test.component.wasm"
 - WIP commits allowed on task branch only: `chore: wip ...`
 - Before committing: review the diff and never commit secrets, tokens, logs, build output, or Discord files
 
+### Git Hooks (Pre-Commit)
+
+Dexcord provides a pre-commit hook that runs the full quality gate before each commit:
+
+```powershell
+# Install once after cloning
+.\.github\install-hooks.ps1
+```
+
+The hook (`.git/hooks/pre-commit`) runs:
+1. `cargo fmt --check --all`
+2. `cargo clippy --all-targets -- -D warnings`
+3. `cargo build --workspace`
+4. `cargo test --manifest-path dev/Cargo.toml`
+
+If any check fails, the commit is aborted. To bypass for a specific commit:
+```bash
+git commit --no-verify
+```
+
+The hook is a POSIX shell script (`.github/pre-commit-hook.sh`) that works on:
+- Windows (Git Bash, PowerShell via `sh.exe`)
+- WSL / Linux / macOS (native `bash`/`sh`)
+
+A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direct invocation.
+
 ## Code Standards
 
 ### Repository Layout Rules
 
 ```
-/                           # Workspace root: Cargo.toml, Cargo.lock, rust-toolchain.toml,
-                            # .git*, README.md, LICENSE
-├── .github/                # CI workflows
-├── crates/<name>/src/      # Product code, one crate per responsibility
-│   ├── dexcore/            # Core types, errors, logging, config
-│   ├── dexproxy/           # Local proxy server (Gateway + REST)
-│   ├── dexplugin/          # Plugin API, runtime, loader, capabilities
-│   ├── dexnative/          # Signature scanning, GPUI FFI, UI injection
-│   ├── dexhost/            # Injected host DLL (Wasmtime + native bridge)
-│   └── dexcli/             # CLI: proxy, plugin management, check, status
-├── plugins/<name>/         # One folder per plugin (dexcord-logger, dexcord-gateway-test, dexcord-theme, dexcord-ui-hider)
-├── docs/                   # Guides: architecture, contributing, plugin-api, threat-model
-└── dev/                    # Committed test harness and tests; fixtures/ and tools/ are local-only
-    ├── Cargo.toml
-    ├── Cargo.lock
-    ├── check.ps1
-    └── tests/
+/
+├── .github/                # CI workflows, dependabot, hooks, deny.toml
+│   ├── workflows/
+│   │   ├── ci.yml          # Quality gate + dependency audit + Wasm checks
+│   │   ├── coverage.yml    # Code coverage (cargo-llvm-cov)
+│   │   └── release.yml     # Manual semantic version release
+│   ├── dependabot.yml      # Automated dependency updates
+│   ├── deny.toml           # cargo-deny policy (licenses, bans, advisories)
+│   ├── pre-commit-hook.sh  # POSIX shell pre-commit hook
+│   ├── pre-commit-hook.ps1 # PowerShell pre-commit hook
+│   └── install-hooks.ps1   # Hook installer
+├── crates/
+│   ├── dexcore/
+│   ├── dexproxy/
+│   ├── dexplugin/
+│   ├── dexnative/
+│   ├── dexhost/
+│   └── dexcli/
+├── plugins/
+│   ├── dexcord-logger/
+│   ├── dexcord-gateway-test/
+│   ├── dexcord-theme/
+│   └── dexcord-ui-hider/
+├── docs/
+│   ├── architecture.md
+│   ├── contributing.md
+│   ├── plugin-api.md
+│   ├── threat-model.md
+│   └── phoenix-validation.md
+├── dev/
+│   ├── Cargo.toml
+│   ├── Cargo.lock
+│   ├── check.ps1
+│   └── tests/
+├── Cargo.toml
+├── Cargo.lock
+├── rust-toolchain.toml
+├── LICENSE
+└── README.md
 ```
 
 - Root holds only workspace settings, git files, CI configuration, `README.md`, and `LICENSE`
@@ -123,6 +189,7 @@ wasm-tools validate "$out\dexcord_gateway_test.component.wasm"
 - Keep `main.rs` and `lib.rs` thin; keep public APIs minimal
 - Unsafe + Phoenix-specific code belongs in dedicated crates (`dexnative`, `dexhost`)
 - No empty folders or placeholder files
+
 
 ### Module & Crate Boundaries
 
