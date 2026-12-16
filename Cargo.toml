@@ -37,7 +37,7 @@ http = "1.0"
 url = "2.5"
 
 # Binary parsing
-goblin = "0.9"
+goblin = "0.10"
 
 # WASM
 # Pinned to the supported LTS line. Versions before 35 abort on Windows when a
