@@ -25,3 +25,4 @@ Cargo.lock text eol=lf
 *.jpeg binary
 *.gif binary
 *.wasm binary
+graphify-out/graph.json merge=graphify
