@@ -30,9 +30,37 @@ impl PluginProxyInterceptor {
         }
     }
 
-    /// Add a plugin instance to the interceptor.
+    /// Add a plugin instance to the interceptor (hot-reload).
     pub fn add_plugin(&mut self, instance: PluginInstance) {
         self.plugins.push(Arc::new(RwLock::new(instance)));
+    }
+
+    /// Remove a plugin by manifest name (hot-reload).
+    pub fn remove_plugin(&mut self, name: &str) -> bool {
+        let len_before = self.plugins.len();
+        self.plugins.retain(|p| {
+            // We need to check the manifest name - we can do this by blocking on the lock
+            // Since this is a hot-reload operation, we use try_read to avoid deadlocks
+            if let Ok(plugin) = p.try_read() {
+                plugin.manifest_name() != name
+            } else {
+                // If we can't acquire the lock, keep the plugin (it's currently in use)
+                true
+            }
+        });
+        self.plugins.len() < len_before
+    }
+
+    /// Get names of all loaded plugins.
+    pub fn plugin_names(&self) -> Vec<String> {
+        self.plugins
+            .iter()
+            .filter_map(|p| {
+                p.try_read()
+                    .ok()
+                    .map(|plugin| plugin.manifest_name().to_string())
+            })
+            .collect()
     }
 
     /// Create a runtime, instantiate all enabled plugins with proxy capabilities,

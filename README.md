@@ -7,11 +7,11 @@ A Vencord-like mod for Discord's official native Rust client **"Phoenix"** (GPUI
 
 ## Status
 
-Proxy core and plugin runtime are implemented and covered by local mock/WAT tests. Milestone 1 real Discord Phoenix validation completed on 2026-12-16 with Phoenix `2.0.101652` in proxy-only safe mode (see [Compatibility Table](#compatibility-table) and [docs/phoenix-validation.md](docs/phoenix-validation.md)). The native injection layer has not been started. See [ROADMAP](#roadmap).
+Proxy core and plugin runtime are implemented and covered by local mock/WAT tests. Milestone 1 real Discord Phoenix validation completed on 2026-12-16 with Phoenix `2.0.101652` in proxy-only safe mode (see [Compatibility Table](#compatibility-table) and [docs/phoenix-validation.md](docs/phoenix-validation.md)). **Milestone 2 (Plugin Runtime & API) completed on 2026-12-17**: logger plugin componentized, CLI plugin enable/disable/install/uninstall implemented, hot-reload support added. The native injection layer has not been started. See [ROADMAP](#roadmap).
 
 - **Proxy (`dexproxy`)**: HTTP CONNECT tunneling, SNI-based MITM TLS certificate generation, Gateway WebSocket and REST HTTPS interception, and metadata-only logging. Covered by local mock upstream tests and real Phoenix validation (CONNECT/Gateway/REST interception, Gateway frame metadata, and frame modification/suppression via the test fixture plugin). Gateway binary frames stay binary through plugin interception, and text frames stay text.
-- **Plugin runtime (`dexplugin`)**: WIT contract `dexcord:plugin@0.1.0`, Wasmtime Component Model runtime, capability gating, fuel limits, settings schema validation/migration, and trap isolation. Covered by in-memory component tests; see the [Plugin API status](docs/plugin-api.md#current-status) for the logger plugin's core-Wasm-to-component gap and the Component Model build workflow demonstrated by `plugins/dexcord-gateway-test`.
-- **CLI (`dexcli`)**: `proxy`, `proxy --no-plugins`, `launch --no-native` (starts the proxy as a separate child process, waits for its listener, launches Phoenix with `--proxy-server`, and terminates the child on exit/Ctrl+C), `check`, `status`, and `plugin list`/`info` work. `launch --no-plugins` runs the minimal plugin-free safe mode. `install`, `uninstall`, and plugin mutation commands are placeholders.
+- **Plugin runtime (`dexplugin`)**: WIT contract `dexcord:plugin@0.1.0`, Wasmtime Component Model runtime, capability gating, fuel limits, settings schema validation/migration, and trap isolation. Covered by in-memory component tests; `plugins/dexcord-logger` and `plugins/dexcord-gateway-test` both build as validated Component Model components. Component Model build workflow demonstrated by `plugins/dexcord-gateway-test`.
+- **CLI (`dexcli`)**: `proxy`, `proxy --no-plugins`, `launch --no-native` (starts the proxy as a separate child process, waits for its listener, launches Phoenix with `--proxy-server`, and terminates the child on exit/Ctrl+C), `check`, `status`, `plugin list`/`info`/`enable`/`disable`/`install`/`uninstall` work. `launch --no-plugins` runs the minimal plugin-free safe mode. Plugin state persists via `plugin-state.json`.
 - **Native layer (`dexnative`, `dexhost`)**: scoped/skeleton only; signature scanning, GPUI FFI, injection, and host plugin instantiation are not implemented.
 
 ## Architecture Overview
@@ -61,15 +61,19 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 
 > **Gate:** Milestone 1 real Phoenix validation is complete (2026-12-16, Phoenix `2.0.101652`), so Milestone 3 (native injection) work may begin when scheduled.
 
-### Milestone 2: Plugin Runtime & API
+### Milestone 2: Plugin Runtime & API ✓
 - [x] Design Plugin API (WIT for WASM Component Model)
 - [x] Implement plugin loader (discovery, enable/disable, config)
 - [x] Capability system: `gateway`, `rest`, `http`, `storage`, `timers`, `web-socket`, `ui`, `native`
 - [x] Plugin manifest: `dexcord-plugin.toml`
 - [x] Settings schema per plugin (serializable, migratable)
-- [ ] **Acceptance**: Load/unload plugins, proxy-layer plugins work
+- [x] **Acceptance**: Load/unload plugins, proxy-layer plugins work (completed 2026-12-17)
+- [x] Logger plugin componentized as valid Component Model component
+- [x] CLI `plugin enable`/`disable`/`install`/`uninstall` with persistent state
+- [x] Hot-reload support in `PluginProxyInterceptor` (add/remove plugins at runtime)
+- [x] End-to-end tests: logger component + gateway-test component both validated
 
-*Plugin runtime and WIT contract are implemented and covered by in-memory component tests; see the [Plugin API status](docs/plugin-api.md#current-status) for the logger build output and componentization gap.*
+*Plugin runtime, WIT contract, CLI plugin management, and hot-reload are implemented and covered by in-memory component tests and proxy integration tests. Both `plugins/dexcord-logger` and `plugins/dexcord-gateway-test` build as validated Component Model components.*
 
 ### Milestone 3: Native Injection Layer (Optional)
 - [ ] Choose injection method: `dwmapi.dll` side-load or standard DLL injection
