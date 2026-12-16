@@ -29,7 +29,7 @@ semver = "1.0"
 
 # Async & Network
 tokio = { version = "1.0", features = ["full"] }
-tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 rustls = { version = "0.23", features = ["std", "logging"] }
 rcgen = "0.14"
 reqwest = { version = "0.12", features = ["rustls-tls", "json", "cookies", "gzip", "brotli"] }

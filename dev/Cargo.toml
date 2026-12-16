@@ -24,7 +24,7 @@ tempfile = "3.0"
 predicates = "3.0"
 rustls = { version = "0.23", features = ["ring"] }
 tokio-rustls = { version = "0.26", features = ["ring"] }
-tokio-tungstenite = "0.24"
+tokio-tungstenite = "0.30"
 rcgen = "0.14"
 futures-util = "0.3"
 http = "1.0"
