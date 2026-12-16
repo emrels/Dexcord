@@ -1,0 +1,324 @@
+# Dexcord Plugin API
+
+## Overview
+
+Plugins are WebAssembly **Component Model** components (`.wasm`) using the **WASM Component Model** with WIT interfaces. They run in a sandboxed Wasmtime runtime with capability-based security, per-plugin fuel limits, and trap isolation.
+
+The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
+
+- Package: `dexcord:plugin@0.1.0`
+- Host imports: `log`, `settings` (always available), plus `storage`, `timers`, `http`, and `websocket` (manifest capability `web-socket`) when the matching capability is declared
+- Host-called exports: `init`, `on-gateway-message`, `on-rest-request`, `on-rest-response`
+
+## Current Status
+
+- The runtime (`dexplugin::runtime`) uses Wasmtime's Component Model API with async support and fuel metering.
+- The bundled `dexcord-logger` plugin implements the WIT `Guest` trait with `wit-bindgen`. Building it with `cargo build --target wasm32-unknown-unknown --release` currently produces a **core WebAssembly module**, not a Component Model component; CI asserts that core-module output and the logger is not componentized yet.
+- `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
+- `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
+- The `ui` and `native` capabilities are accepted by the manifest and capability validator, but no WIT interfaces or host bindings exist for them yet.
+
+## Plugin Structure
+
+```
+plugins/dexcord-logger/
+├── Cargo.toml                  # Standalone workspace, cdylib, wit-bindgen dependencies
+├── build.rs                    # Generates Rust bindings from the plugin's WIT world
+├── src/lib.rs                  # Plugin entry point and WIT Guest implementation
+├── dexcord-plugin.toml         # Manifest
+└── wit/
+    ├── dexcord-logger.wit      # Plugin world
+    └── dexcord-plugin/         # Copy of the host contract used during build
+        └── dexcord-plugin.wit
+```
+
+The Component Model fixture `plugins/dexcord-gateway-test/` follows the same layout with a `gateway-test` world (`wit/dexcord-gateway-test.wit` and the copied `dexcord-plugin.wit` contract). It imports `log` only.
+
+There is no separate `settings.schema.json`; the settings schema lives in the manifest as a JSON Schema subset expressed in TOML.
+
+## Manifest
+
+The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validation come from `dexplugin::manifest::PluginManifest`:
+
+| Field | Required | Default | Notes |
+|-------|----------|---------|-------|
+| `name` | Yes | — | Non-empty unique identifier; kebab-case recommended |
+| `version` | Yes | — | Semantic version, validated |
+| `description` | Yes | — | Required human-readable description (must be present in TOML; not length-validated) |
+| `author` | No | — | Optional metadata |
+| `repository` | No | — | Optional URL |
+| `capabilities` | No | `[]` | Serde kebab-case capability names: `gateway`, `rest`, `ui`, `native`, `http`, `storage`, `timers`, `web-socket` (the WIT interface name remains `websocket`) |
+| `entry` | No | `"init"` | Runtime uses the final `::` segment as the WIT export name (`"my_plugin::init"` → `"init"`) |
+| `wasm_file` | No | — | Optional explicit component file name; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
+| `min_api_version` | No | `"0.1.0"` | Inclusive lower bound (`api >= min`) |
+| `max_api_version` | No | — | Optional exclusive upper bound (`api < max`) |
+| `enabled_by_default` | No | `true` | Auto-enable on install |
+| `settings_schema` | No | — | JSON Schema subset as a TOML table/inline table |
+| `default_settings` | No | — | Optional defaults table |
+
+Example:
+
+```toml
+name = "my-plugin"
+version = "0.1.0"
+description = "Does something useful"
+author = "Your Name"
+repository = "https://github.com/example/my-plugin"
+capabilities = ["gateway", "rest"]
+entry = "my_plugin::init"
+min_api_version = "0.1.0"
+# max_api_version = "0.2.0"
+enabled_by_default = true
+# wasm_file = "my_plugin.wasm"
+# default_settings = {}
+
+[settings_schema]
+type = "object"
+additionalProperties = false
+
+[settings_schema.properties.some_setting]
+type = "string"
+default = "value"
+```
+
+The manifest is parsed as TOML. YAML syntax inside a TOML value is invalid. Supported settings-schema keywords are `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, and `maxLength`.
+
+### API Versioning
+
+- The runtime ships WIT version `0.1.0` (`dexplugin::runtime::WIT_VERSION`).
+- `min_api_version` is inclusive: `api >= min_api_version`.
+- `max_api_version` is exclusive: `api < max_api_version`.
+- Missing or invalid semantic versions fail validation or compatibility checks.
+
+## Capabilities
+
+| Capability | Description | Layer | Risk | Runtime status |
+|------------|-------------|-------|------|----------------|
+| `gateway` | Read, modify, or suppress Gateway WebSocket frames | Proxy | Low | Host-backed; plugin proxies invoke `on-gateway-message` if present (see export gating note below) |
+| `rest` | Read or modify REST requests/responses | Proxy | Low | Host-backed; plugin proxies invoke REST exports if present (see export gating note below) |
+| `http` | External HTTP requests | Proxy | Low | WIT import registered; returns `{"error"}` because transport is not wired |
+| `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map |
+| `timers` | Clock access (`now-millis`) | Both | Low | WIT import registered |
+| `web-socket` | External WebSocket connections | Proxy | Medium | WIT import registered; returns `{"error"}` because transport is not wired |
+| `ui` | Inject GPUI elements | Native | High | Accepted by manifest; rejected in proxy-only mode; no WIT interface yet |
+| `native` | Direct FFI access | Native | Critical | Accepted by manifest; rejected in proxy-only mode; no WIT interface yet |
+
+`log` and `settings` are always available and do not require a capability. The runtime registers only the host-import interfaces matching declared capabilities, so a plugin that imports an undeclared interface fails instantiation.
+
+Plugins that declare `ui` or `native` are rejected when `RuntimeOptions::native_enabled` is `false` (safe/proxy mode). `PluginProxyInterceptor` skips plugins that have neither `gateway` nor `rest`, and skips plugins that require native capabilities.
+
+**Export gating limitation**: host *imports* are gated by declared capabilities at linker construction, but host-called exports are selected only by whether the plugin has the export and has at least one of `gateway`/`rest` in its manifest. There is currently no per-export capability check: a plugin declaring only `rest` that also exports `on-gateway-message` will still receive Gateway frames. Do not rely on per-export capability isolation yet.
+
+## WIT Contract
+
+Full contract: `crates/dexplugin/wit/dexcord-plugin.wit`.
+
+```wit
+package dexcord:plugin@0.1.0;
+
+interface log {
+  // level: 0=trace, 1=debug, 2=info, 3=warn, 4=error
+  log: func(level: u32, message: string);
+}
+
+interface settings {
+  get: func(key: string) -> string;
+  set: func(key: string, value: string);
+}
+
+interface storage {
+  get: func(key: string) -> string;
+  set: func(key: string, value: string);
+  delete: func(key: string);
+}
+
+interface timers {
+  now-millis: func() -> u64;
+}
+
+interface http {
+  request: func(request: string) -> string;
+}
+
+interface websocket {
+  connect: func(url: string) -> string;
+  send: func(id: string, payload: string) -> string;
+  close: func(id: string);
+}
+
+world plugin {
+  import log;
+  import settings;
+  import storage;
+  import timers;
+  import http;
+  import websocket;
+
+  export init: func();
+  export on-gateway-message: func(direction: string, payload: string) -> string;
+  export on-rest-request: func(request-json: string) -> string;
+  export on-rest-response: func(response-json: string) -> string;
+}
+```
+
+### Host Interface Behaviour
+
+- **`log`**: levels `0`=trace, `1`=debug, `2`=info, `3`=warn, `4`=error (other values map to error). Messages are truncated at 8 KiB. Never log tokens or message content.
+- **`settings`**: plugin-scoped string key/value map; missing keys return an empty string. Values live in the plugin store in memory and are not yet connected to the on-disk `dexplugin::settings::PluginSettings` store, which supports JSON persistence, schema validation, and migration in `dexplugin`/`PluginLoader`.
+- **`storage`**: same string key/value semantics plus `delete`, gated by the `storage` capability.
+- **`timers`**: `now-millis` returns milliseconds since the Unix epoch.
+- **`http`**: per the WIT comment, the request envelope is JSON `{"method","url","headers","body"}` and the response envelope is `{"status","headers","body"}` or `{"error"}`. In the current build the transport is not wired, so calls return an error envelope (`{"error": ...}`).
+- **`websocket`**: `connect`/`send` return JSON envelopes; in the current build the transport is not wired and calls return `{"error": ...}`. `close` is a no-op.
+
+## Entry Point and Exports
+
+The runtime looks up the manifest `entry` export (default `init`) and calls it once after instantiation. The call is fuel-metered and traps are reported as `DexError::Plugin`.
+
+### Gateway Interception
+
+`on-gateway-message(direction, payload) -> string` is called for each frame when the plugin has the `on-gateway-message` export and was instantiated by the proxy interceptor (which requires at least one of `gateway` or `rest`; it is not re-checked against the specific export):
+
+- `direction` is `"c2s"` (client to server) or `"s2c"` (server to client).
+- `payload` is text for WebSocket text frames and base64 for binary/ping/pong frames; close/frame messages bypass plugin interception.
+- Return the (possibly modified) payload, or an empty string to suppress a text frame. For binary/ping/pong frames an empty result leaves the frame unchanged (an empty payload is also encoded as an empty string).
+- The proxy handler preserves the original frame type: text results are sent as text frames, and binary/ping/pong results are base64-decoded back to their original frame kind. Invalid base64 for a binary/ping/pong result is logged and the frame is left at the state produced by earlier plugins.
+- A plugin trap or error is logged and the frame continues with the remaining plugins.
+
+### REST Interception
+
+`on-rest-request(request-json)` and `on-rest-response(response-json)` are called when the plugin exports them and was instantiated by the proxy interceptor (at least one of `gateway` or `rest` declared; per-export capability is not re-checked). Return the modified JSON envelope, or an empty string to leave it unchanged.
+
+Request envelope (JSON):
+
+```json
+{
+  "method": "GET",
+  "uri": "/api/v10/users/@me",
+  "host": "discord.com",
+  "headers": { "authorization": "..." },
+  "body": "<base64>"
+}
+```
+
+Response envelope (JSON):
+
+```json
+{
+  "status": 200,
+  "reason": "OK",
+  "headers": { "content-type": "application/json" },
+  "body": "<base64>"
+}
+```
+
+Headers are serialized as string maps (only valid UTF-8 header values are forwarded). Request/response bodies are base64-encoded. No real Discord message or token data should be logged.
+
+## Rust Plugin Implementation (wit-bindgen Flow)
+
+Plugins use `wit-bindgen` macros (`Guest` trait) and a `build.rs` that compiles the plugin WIT world. The bundled logger's `build.rs` parses `wit/` and generates `generated.rs` for the `logger` world.
+
+Skeleton (`src/lib.rs`):
+
+```rust
+#![no_std]
+
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::format;
+
+#[global_allocator]
+static ALLOC: wee_alloc::WeeAlloc = wee_alloc::WeeAlloc::INIT;
+
+#[panic_handler]
+fn panic(_info: &core::panic::PanicInfo) -> ! {
+    loop {}
+}
+
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+}
+
+use generated::{Guest, export};
+use generated::dexcord::plugin::log;
+
+struct MyPlugin;
+
+impl Guest for MyPlugin {
+    fn init() {
+        log::log(2, "my-plugin: initialized");
+    }
+
+    fn on_gateway_message(direction: String, payload: String) -> String {
+        // Log metadata only; never log payload content or tokens.
+        log::log(2, &format!("my-plugin: gateway [{}] {} bytes", direction, payload.len()));
+        payload
+    }
+}
+
+export!(MyPlugin with_types_in generated);
+```
+
+The plugin's WIT world only needs the imports and exports it actually uses, for example:
+
+```wit
+package dexcord:logger@0.1.0;
+
+use dexcord:plugin/log@0.1.0;
+use dexcord:plugin/settings@0.1.0;
+
+world logger {
+    import log;
+    import settings;
+
+    export init: func();
+    export on-gateway-message: func(direction: string, payload: string) -> string;
+}
+```
+
+## Example: Logger Plugin
+
+`plugins/dexcord-logger/` is the reference implementation:
+
+- `capabilities = ["gateway"]`, `entry = "dexcord_logger::init"`, `min_api_version = "0.1.0"`.
+- On init, logs `"dexcord-logger: plugin initialized"`.
+- On each gateway frame, logs only direction and byte length (never payload content) and returns the payload unchanged.
+- Build script uses `wit-bindgen-rust` and `wit-parser` to generate bindings for the `logger` world.
+
+Do not copy logging patterns that include message content, tokens, or raw payloads.
+
+## Building
+
+Plugins build as `wasm32-unknown-unknown` core modules and must be converted into Component Model components before `PluginRuntime`/`PluginLoader` can load them.
+
+The `plugins/dexcord-gateway-test` fixture demonstrates the full build-to-component flow (`wasm-tools` `1.264.0` is installed in CI):
+
+```powershell
+cargo build --manifest-path plugins/dexcord-gateway-test/Cargo.toml --target wasm32-unknown-unknown --release --locked
+$out = 'plugins\dexcord-gateway-test\target\wasm32-unknown-unknown\release'
+wasm-tools component new "$out\dexcord_gateway_test.wasm" -o "$out\dexcord_gateway_test.component.wasm"
+wasm-tools validate "$out\dexcord_gateway_test.component.wasm"
+```
+
+Output: a core module `dexcord_gateway_test.wasm` and a validated Component Model component `dexcord_gateway_test.component.wasm` (header `00 61 73 6d 0d 00 01 00`). Install a locally built component as `plugin.wasm` beside `dexcord-plugin.toml` under `<Data>\plugins\<name>\`; see [docs/phoenix-validation.md](phoenix-validation.md) for the real-client validation setup.
+
+For the logger, `cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --release` still produces a core module (`dexcord_logger.wasm`); it must be componentized the same way before loading, and CI does not convert it yet. See `docs/contributing.md` for the plugin development workflow and CI checks.
+
+## Distribution (Planned)
+
+The intended flow is:
+
+1. Build a Component Model `.wasm` file
+2. Publish a release containing `dexcord-plugin.toml` and the `.wasm`
+3. Install through the CLI once `dexcli plugin install` is implemented (currently a placeholder); until then, copy plugin folders into the plugins data directory for local experiments
+4. Dexcord validates manifest, capabilities, and compatibility
+
+## Testing
+
+Run the committed test suite from the repository root:
+
+```bash
+cargo test --manifest-path dev/Cargo.toml
+```
+
+Runtime tests build in-memory WAT components and exercise the WIT contract, capability gating, fuel limits, settings/storage, and trap isolation. Proxy interceptor tests cover Gateway frame modification, suppression, and binary frame-kind preservation; real-client validation of the fixture plugin is documented in [docs/phoenix-validation.md](phoenix-validation.md). There is no stand-in fake Discord gateway; proxy tests use local mock upstream servers.

@@ -1,0 +1,20 @@
+name = "dexcord-ui-hider"
+version = "0.1.0"
+description = "Hides unwanted UI elements (buttons, menus, sections)"
+author = "Dexcord Team"
+repository = "https://github.com/emree/dexcord"
+capabilities = ["ui", "native"]
+entry = "dexcord_ui_hider::init"
+min_api_version = "0.1.0"
+enabled_by_default = false
+
+[settings_schema]
+type = "object"
+additionalProperties = false
+
+[settings_schema.properties.hidden_elements]
+type = "array"
+default = []
+
+[settings_schema.properties.hidden_elements.items]
+type = "string"

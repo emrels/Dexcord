@@ -1,0 +1,24 @@
+//! Dexcord proxy server for Gateway and REST interception.
+
+pub mod ca;
+pub mod gateway;
+pub mod intercept;
+pub mod plugin_interceptor;
+pub mod proxy;
+pub mod rest;
+mod stream;
+
+pub use intercept::{
+    BoxFuture, GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor,
+    ProxyInterceptor, RestRequest, RestRequestAction, RestResponse, RestResponseAction,
+};
+pub use plugin_interceptor::PluginProxyInterceptor;
+pub use proxy::{ProxyOptions, ProxyServer};
+
+use dexcore::{DexConfig, DexResult};
+
+/// Run the proxy server with the given configuration.
+pub async fn run(config: DexConfig) -> DexResult<()> {
+    let server = ProxyServer::new(config).await?;
+    server.run().await
+}

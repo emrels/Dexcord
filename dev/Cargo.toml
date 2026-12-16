@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "tests",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+# Product crates under test (path dependencies into the product workspace)
+dexcore = { path = "../crates/dexcore" }
+dexproxy = { path = "../crates/dexproxy" }
+dexplugin = { path = "../crates/dexplugin" }
+dexcli = { path = "../crates/dexcli" }
+
+# Test dependencies
+tokio = { version = "1.0", features = ["full"] }
+anyhow = "1.0"
+serial_test = "2.0"
+tempfile = "3.0"
+predicates = "3.0"
+rustls = { version = "0.23", features = ["ring"] }
+tokio-rustls = { version = "0.26", features = ["ring"] }
+tokio-tungstenite = "0.24"
+rcgen = "0.14"
+futures-util = "0.3"
+http = "1.0"
+uuid = "1.0"

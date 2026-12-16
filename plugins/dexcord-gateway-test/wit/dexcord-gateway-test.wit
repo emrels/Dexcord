@@ -1,0 +1,17 @@
+// Dexcord Gateway Test Plugin WIT world.
+// This plugin imports host interfaces and exports the gateway handler.
+
+package dexcord:gateway-test@0.1.0;
+
+use dexcord:plugin/log@0.1.0;
+
+// Gateway test plugin world - only needs gateway capability
+world gateway-test {
+    import log;
+
+    // Required entry point
+    export init: func();
+
+    // Gateway event handler
+    export on-gateway-message: func(direction: string, payload: string) -> string;
+}

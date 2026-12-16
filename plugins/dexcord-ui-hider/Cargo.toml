@@ -1,0 +1,18 @@
+[package]
+name = "dexcord-ui-hider"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wee_alloc = { version = "0.4" }
+
+[profile.release]
+strip = true
+lto = true
+panic = "abort"

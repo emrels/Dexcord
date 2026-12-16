@@ -1,0 +1,262 @@
+# Contributing to Dexcord
+
+## Getting Started
+
+1. **Read the docs**: `README.md`, `docs/architecture.md`, `docs/plugin-api.md`, `docs/threat-model.md`
+2. **Install prerequisites**:
+   - Windows 10/11 (x64)
+   - Discord Phoenix installed (Canary/PTB/Stable) for real-client validation
+   - Rust (via `rustup`, toolchain pinned in `rust-toolchain.toml`)
+   - Visual Studio Build Tools 2022 or newer with the MSVC C++ toolchain (for `wasmtime` and native code; verified locally with Visual Studio 2026)
+   - PowerShell 5.1 or newer (for `dev/check.ps1`)
+   - For plugin/WASM work: the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`) and `wasm-tools` (`1.264.0` is used in CI) for componentizing core modules
+3. **Clone and build**:
+   ```bash
+   git clone https://github.com/emree/dexcord
+   cd dexcord
+   cargo build --workspace
+   ```
+
+## Windows Development Notes
+
+- The MSVC linker (`link.exe`) must be available in the shell. If it is not found, run commands from an x64 Native Tools Command Prompt for Visual Studio, or call the `vcvars64.bat` script from your Visual Studio installation (usually under `VC\Auxiliary\Build\`) before building.
+- Some systems block local PowerShell scripts through the execution policy. Run the quality gate with:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\dev\check.ps1
+  ```
+  or allow scripts for the current session only:
+  ```powershell
+  Set-ExecutionPolicy -Scope Process Bypass
+  ```
+- The committed test suite in `dev/tests/` must run without the local-only `dev/fixtures/` and `dev/tools/` directories; see [Repository Layout Rules](#repository-layout-rules).
+
+## Development Workflow
+
+### Branch Strategy (GitHub Flow)
+
+- `main` is always buildable and deployable
+- Create feature branches from `main`: `feat/...`, `fix/...`, `refactor/...`, `docs/...`, `chore/...`
+- Branch names must describe the actual change, not internal phase or tracking numbers
+- Never commit directly to `main`
+- Trivial fixes (typos, few lines, no design choice): branch → do → check → commit → ask for merge
+- Non-trivial work: create branch → write the plan in the pull request or issue → get approval → implement in logical commits
+
+### Quality Gate
+
+**Every change must pass `dev/check.ps1`:**
+
+```powershell
+.\dev\check.ps1
+```
+
+This runs:
+
+1. `cargo fmt --check --all` - formatting
+2. `cargo clippy --all-targets -- -D warnings` - linting
+3. `cargo build --workspace` - build product
+4. `cargo test --manifest-path dev/Cargo.toml` - tests
+
+**Never weaken, skip, or silence a check to make it pass.**
+
+### Continuous Integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, plus two jobs that `dev/check.ps1` does not run:
+
+- **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml`, `plugins/dexcord-logger/Cargo.toml`, and `plugins/dexcord-gateway-test/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
+- **Plugin Wasm checks**: builds `plugins/dexcord-logger` for `wasm32-unknown-unknown` with `--locked` and asserts the output is a core Wasm module (`00 61 73 6d 01 00 00 00`), not a Component Model component. It also builds `plugins/dexcord-gateway-test` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts the core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts the output has the Component Model header (`00 61 73 6d 0d 00 01 00`). The built component is then loaded by a dev test (`DEXCORD_GATEWAY_TEST_WASM` set) to verify c2s modification/suppression and pass-through behavior. The logger is not componentized yet.
+
+`dev/check.ps1` omits these because `cargo-deny` is a separate tool rather than a rustup component and because plugin Wasm builds are not part of the product workspace build. Run the equivalent checks locally when changing dependencies or plugins (with `wasm-tools` on `PATH` for the component step):
+
+```powershell
+cargo deny --manifest-path Cargo.toml --config .github/deny.toml check
+cargo deny --manifest-path dev/Cargo.toml --config .github/deny.toml check
+cargo deny --manifest-path plugins/dexcord-logger/Cargo.toml --config .github/deny.toml check
+cargo deny --manifest-path plugins/dexcord-gateway-test/Cargo.toml --config .github/deny.toml check
+cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --locked
+cargo build --manifest-path plugins/dexcord-gateway-test/Cargo.toml --target wasm32-unknown-unknown --release --locked
+$out = 'plugins\dexcord-gateway-test\target\wasm32-unknown-unknown\release'
+wasm-tools component new "$out\dexcord_gateway_test.wasm" -o "$out\dexcord_gateway_test.component.wasm"
+wasm-tools validate "$out\dexcord_gateway_test.component.wasm"
+```
+
+### Commit Standards
+
+- Conventional Commits: `feat(dexproxy): add gateway frame parser`
+- Describe the actual change; do not use internal phase or tracking numbers
+- One logical change per commit
+- Commit `Cargo.lock`
+- WIP commits allowed on task branch only: `chore: wip ...`
+- Before committing: review the diff and never commit secrets, tokens, logs, build output, or Discord files
+
+## Code Standards
+
+### Repository Layout Rules
+
+```
+/                           # Workspace root: Cargo.toml, Cargo.lock, rust-toolchain.toml,
+                            # .git*, README.md, LICENSE
+├── .github/                # CI workflows
+├── crates/<name>/src/      # Product code, one crate per responsibility
+│   ├── dexcore/            # Core types, errors, logging, config
+│   ├── dexproxy/           # Local proxy server (Gateway + REST)
+│   ├── dexplugin/          # Plugin API, runtime, loader, capabilities
+│   ├── dexnative/          # Signature scanning, GPUI FFI, UI injection
+│   ├── dexhost/            # Injected host DLL (Wasmtime + native bridge)
+│   └── dexcli/             # CLI: proxy, plugin management, check, status
+├── plugins/<name>/         # One folder per plugin (dexcord-logger, dexcord-gateway-test, dexcord-theme, dexcord-ui-hider)
+├── docs/                   # Guides: architecture, contributing, plugin-api, threat-model
+└── dev/                    # Committed test harness and tests; fixtures/ and tools/ are local-only
+    ├── Cargo.toml
+    ├── Cargo.lock
+    ├── check.ps1
+    └── tests/
+```
+
+- Root holds only workspace settings, git files, CI configuration, `README.md`, and `LICENSE`
+- `dev/fixtures/` and `dev/tools/` are local-only working directories and are ignored by git
+- New top-level folders need maintainer approval
+- Dependencies point one way, no cycles
+- Plugins use only the `dexplugin` API, never internals of the host
+- One file = one responsibility; split above ~400 lines
+- Modules: `foo.rs` + `foo/` folder (not `mod.rs`)
+- No catch-all names: `utils`, `helpers`, `common`, `misc`
+- Keep `main.rs` and `lib.rs` thin; keep public APIs minimal
+- Unsafe + Phoenix-specific code belongs in dedicated crates (`dexnative`, `dexhost`)
+- No empty folders or placeholder files
+
+### Module & Crate Boundaries
+
+- Public API in `lib.rs` only; re-export deliberately
+- Internal modules private (`mod foo;` not `pub mod foo;`)
+- `dexplugin` is the **only** crate plugins may depend on
+
+### Naming
+
+- Files/modules: `snake_case` (`gateway_event.rs`, `gateway_event/`)
+- Crates: `kebab-case` with `dex-` prefix in descriptions and `dex` prefix in Cargo names (`dexcore`, `dexproxy`, `dexplugin`)
+- Types: `PascalCase` (`GatewayEvent`, `PluginCapability`)
+- Functions/variables: `snake_case`
+- Constants: `SCREAMING_SNAKE_CASE`
+- Feature flags: `kebab-case` (`gateway-hooks`, `native-ui`)
+
+### Error Handling
+
+- **Product crates**: Use `thiserror` for typed `DexError` enums and return `Result<T, DexError>`
+- **Binary crates** (`dexproxy`, `dexhost`, `dexcli`): `anyhow` for `main` only
+- **Never** use `unwrap()`, `expect()`, or `panic!` in `dexhost` or `dexproxy` (host process)
+- **Never** use `unwrap()` in `dexnative` FFI paths — propagate errors
+
+```rust
+// Good
+fn parse_event(data: &[u8]) -> Result<GatewayEvent, DexError> { ... }
+
+// Bad - in host process
+let event = parse_event(data).unwrap();
+```
+
+### Logging
+
+- `tracing` + `tracing-subscriber` (structured, filterable)
+- Levels: `error`, `warn`, `info`, `debug`, `trace`
+- **Never** log tokens, passwords, or message content
+- Use structured fields: `tracing::info!(event = %name, guild_id = %id, "received")`
+
+### Unsafe Code
+
+- **Every** `unsafe` block has a `SAFETY:` comment explaining why it is sound
+- Unsafe is confined to `dexnative` (FFI, signature scanning) and `dexhost` (DLL entry, Wasmtime)
+- Document invariants: pointer validity, lifetimes, concurrency
+
+```rust
+unsafe fn call_discord_div_new(ptr: *mut u8) -> *mut u8 {
+    // SAFETY: `ptr` is a valid Discord Div* returned by discord_div_alloc,
+    // which we verified via signature scan at startup. Discord owns the memory.
+    discord_div_new(ptr)
+}
+```
+
+### Tests
+
+- **Only in `dev/`** — never in product crates (no `#[cfg(test)]` modules)
+- `dev/` is a separate Cargo workspace depending on product crates by path
+- New logic needs tests; bug fixes need regression tests
+- Tests that need the real client must document exact steps and wait for maintainer verification
+- Unit and integration tests must run in a clean checkout without `dev/fixtures/` or `dev/tools/`
+
+### Plugin Structure
+
+Plugins live in `plugins/<name>/`. Directory layout, manifest fields and defaults, settings schema, API versioning and capabilities are documented in [docs/plugin-api.md](plugin-api.md#plugin-structure). See [Building](plugin-api.md#building) for the WIT bindings flow and current build output status.
+
+## Testing
+
+### Unit and Integration Tests (in `dev/`)
+
+```bash
+cargo test --manifest-path dev/Cargo.toml
+```
+
+The suite covers `dexcore`, `dexproxy` (CONNECT, Gateway, and REST interception against local mock upstreams), and `dexplugin` (manifest, loader, settings, capability gating, and in-memory WAT component runtime tests).
+
+### Integration with Real Discord Phoenix
+
+- Follow the manual procedure in [docs/phoenix-validation.md](phoenix-validation.md): prerequisites, copy-paste commands, expected output, failure triage, privacy rules, and result recording
+- Requires a real Discord Phoenix install and a secondary account
+- Real Phoenix validation passed on 2026-12-16 with Phoenix `2.0.101652` (proxy-only safe mode, Gateway frame modification/suppression via `plugins/dexcord-gateway-test`, and safe-mode recovery). Repeat the procedure after Phoenix updates or proxy/plugin behavior changes; update the README compatibility table with the result
+
+### Manual Testing
+
+```bash
+# Run proxy
+cargo run --bin dexcli -- proxy
+
+# Run proxy with plugin loading disabled
+cargo run --bin dexcli -- proxy --no-plugins
+
+# Safe-mode launch: starts the proxy as a separate child process, waits for it
+# to listen, launches Phoenix with --proxy-server, and stops the child on exit/Ctrl+C
+cargo run --bin dexcli -- launch --no-native
+
+# Minimal safe mode without proxy plugins (or pass --discord-path <exe>)
+cargo run --bin dexcli -- launch --no-native --no-plugins
+
+# Check status and compatibility
+cargo run --bin dexcli -- status
+cargo run --bin dexcli -- check
+
+# Plugin listing/info
+cargo run --bin dexcli -- plugin list
+cargo run --bin dexcli -- plugin info <name>
+```
+
+The `install`, `uninstall`, and plugin mutation commands (`enable`, `disable`, `install`, `uninstall`) are currently placeholders.
+
+## Plugin Development
+
+Create the plugin under `plugins/<name>/` and follow [docs/plugin-api.md](plugin-api.md) for the directory structure, manifest, WIT contract, bindings flow, build steps, current componentization status and planned distribution flow. The plugin install CLI command is not implemented yet; see [README Status](../README.md#status).
+
+## Documentation
+
+- Update docs in the **same branch** that makes them outdated
+- If docs and code disagree, tell the maintainers and fix the docs (or code if the code is wrong)
+- `README.md`: Project overview, status, roadmap
+- `docs/architecture.md`: Technical architecture
+- `docs/plugin-api.md`: Plugin development guide
+- `docs/threat-model.md`: Security model, CA handling, and known gaps
+- `docs/phoenix-validation.md`: Manual real-client validation procedure
+- `docs/contributing.md`: Contribution workflow and code standards
+
+## Reporting Issues
+
+- Use GitHub Issues
+- Include: Discord version, Phoenix version, Dexcord version, steps to reproduce
+- For crashes: include logs from `%LOCALAPPDATA%\Dexcord\logs\`
+
+## Security
+
+- **Never** commit secrets, tokens, or Discord binaries
+- Report security issues privately to the maintainers instead of opening a public issue
+- All code is reviewed before merge
+
+## License
+
+Dexcord is licensed under GPL-3.0-only. See [README](../README.md#license) and [`LICENSE`](../LICENSE) for details; contributions are accepted under the same terms.

@@ -1,0 +1,72 @@
+# Build output
+/target
+**/target
+*.dll
+*.exe
+*.pdb
+
+# Cargo
+# Cargo.lock is committed
+
+# Rust
+*.rs.bk
+*.rs.swp
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# dev/ local-only fixtures and tools (the test harness and tests are committed)
+/dev/fixtures/
+/dev/tools/
+
+# Secrets and credentials
+*.env
+*.env.local
+*.key
+*.pem
+*.der
+*.token
+secrets/
+
+# Logs
+*.log
+logs/
+
+# Downloaded Discord installation folders at the repository root only
+# (do not hide source folders such as src/discord/)
+/Discord*/
+/discord*/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+
+# Local agent files, never committed
+AGENTS.md
+CLAUDE.md
+PROGRESS.md
+
+# Claude Code local config
+.claude/
+
+# Agent local config / rules
+.agents/
+
+# OpenCode local config (skills, plugins, hooks)
+.opencode/
+
+# Graphify knowledge graph output (local tooling artifact)
+graphify-out/
+
+# Test output
+coverage/
+*.profraw
+*.profdata

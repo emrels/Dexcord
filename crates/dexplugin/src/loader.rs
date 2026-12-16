@@ -1,0 +1,308 @@
+//! Plugin loader and discovery.
+
+use crate::manifest::{LoadedPlugin, PluginManifest};
+use crate::runtime::WIT_VERSION;
+use crate::settings::PluginSettings;
+use dexcore::{DexError, DexResult};
+use parking_lot::RwLock;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// File that persists the user's enable/disable choices.
+const STATE_FILE: &str = "plugin-state.json";
+
+/// Plugin loader handles discovery, loading, and management of plugins.
+pub struct PluginLoader {
+    plugins_dir: PathBuf,
+    builtin_dir: PathBuf,
+    _allow_unsigned: bool,
+    plugins: RwLock<HashMap<String, LoadedPlugin>>,
+    states: RwLock<HashMap<String, bool>>,
+    state_path: PathBuf,
+    settings: Arc<RwLock<PluginSettings>>,
+}
+
+impl PluginLoader {
+    /// Create a new plugin loader.
+    pub fn new(
+        plugins_dir: PathBuf,
+        builtin_dir: PathBuf,
+        allow_unsigned: bool,
+    ) -> DexResult<Self> {
+        std::fs::create_dir_all(&plugins_dir)?;
+        std::fs::create_dir_all(&builtin_dir)?;
+
+        let state_path = plugins_dir.join(STATE_FILE);
+        let states = load_states(&state_path)?;
+        let settings = Arc::new(RwLock::new(PluginSettings::new()));
+
+        Ok(Self {
+            plugins_dir,
+            builtin_dir,
+            _allow_unsigned: allow_unsigned,
+            plugins: RwLock::new(HashMap::new()),
+            states: RwLock::new(states),
+            state_path,
+            settings,
+        })
+    }
+
+    /// Load all plugins from both directories.
+    pub fn load_all(&self) -> DexResult<Vec<PluginManifest>> {
+        let mut manifests = Vec::new();
+
+        // Load built-in plugins first
+        manifests.extend(self.load_from_dir(&self.builtin_dir, true)?);
+
+        // Load user plugins
+        manifests.extend(self.load_from_dir(&self.plugins_dir, false)?);
+
+        Ok(manifests)
+    }
+
+    /// Load plugins from a specific directory.
+    fn load_from_dir(&self, dir: &Path, _is_builtin: bool) -> DexResult<Vec<PluginManifest>> {
+        let mut manifests = Vec::new();
+
+        if !dir.exists() {
+            return Ok(manifests);
+        }
+
+        // First pass: collect all valid manifests from this directory
+        let mut loaded_this_dir = Vec::new();
+        let mut names_seen = std::collections::HashSet::new();
+        let mut has_duplicates = false;
+
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+
+            if !path.is_dir() {
+                continue;
+            }
+
+            match PluginManifest::load_from_dir(&path) {
+                Ok(manifest) => {
+                    if !manifest.validate().is_ok() {
+                        tracing::warn!(
+                            "Invalid plugin manifest in {}: {}",
+                            path.display(),
+                            "validation failed"
+                        );
+                        continue;
+                    }
+                    if !manifest.is_compatible(WIT_VERSION) {
+                        tracing::warn!(
+                            "Plugin {} incompatible with API version {}",
+                            manifest.name,
+                            WIT_VERSION
+                        );
+                        continue;
+                    }
+                    let wasm_path = match resolve_wasm_path(&path, &manifest) {
+                        Some(p) => p,
+                        None => {
+                            tracing::warn!(
+                                "WASM file not found for plugin {} in {}",
+                                manifest.name,
+                                path.display()
+                            );
+                            continue;
+                        }
+                    };
+                    if !names_seen.insert(manifest.name.clone()) {
+                        tracing::warn!(
+                            "Duplicate plugin name '{}' in {}",
+                            manifest.name,
+                            dir.display()
+                        );
+                        has_duplicates = true;
+                    }
+                    loaded_this_dir.push((manifest, path, wasm_path));
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Failed to load plugin manifest from {}: {}",
+                        path.display(),
+                        e
+                    );
+                }
+            }
+        }
+
+        // If we found duplicates, reject all plugins with those names
+        if has_duplicates {
+            let mut name_counts = std::collections::HashMap::new();
+            for (manifest, _, _) in &loaded_this_dir {
+                *name_counts.entry(manifest.name.clone()).or_insert(0) += 1;
+            }
+            let duplicate_names: std::collections::HashSet<_> = name_counts
+                .into_iter()
+                .filter(|(_, count)| *count > 1)
+                .map(|(name, _)| name)
+                .collect();
+
+            loaded_this_dir.retain(|(manifest, _, _)| !duplicate_names.contains(&manifest.name));
+
+            for name in &duplicate_names {
+                tracing::warn!("Rejecting all plugins named '{}' due to duplicates", name);
+            }
+        }
+
+        // Second pass: load WASM and register
+        for (manifest, path, wasm_path) in loaded_this_dir {
+            let wasm_bytes = match std::fs::read(&wasm_path) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    tracing::warn!("Failed to read WASM for plugin {}: {}", manifest.name, e);
+                    continue;
+                }
+            };
+
+            let enabled = self
+                .states
+                .read()
+                .get(&manifest.name)
+                .copied()
+                .unwrap_or(manifest.enabled_by_default);
+
+            let loaded = LoadedPlugin {
+                manifest: manifest.clone(),
+                path,
+                wasm_bytes,
+                enabled,
+                instance_id: Uuid::new_v4(),
+            };
+
+            let mut plugins = self.plugins.write();
+            if plugins.contains_key(&manifest.name) {
+                // Should not happen since we deduped, but guard anyway
+                tracing::warn!(
+                    "Duplicate plugin name '{}' across directories, skipping",
+                    manifest.name
+                );
+                continue;
+            }
+            plugins.insert(manifest.name.clone(), loaded);
+
+            // Load settings
+            if let Err(e) = self.settings.write().load(&manifest) {
+                tracing::warn!(
+                    "Failed to load settings for plugin {}: {}",
+                    manifest.name,
+                    e
+                );
+            }
+
+            manifests.push(manifest);
+        }
+
+        Ok(manifests)
+    }
+
+    /// Enable a plugin and persist the choice.
+    pub fn enable(&self, name: &str) -> DexResult<()> {
+        self.set_enabled(name, true)
+    }
+
+    /// Disable a plugin and persist the choice.
+    pub fn disable(&self, name: &str) -> DexResult<()> {
+        self.set_enabled(name, false)
+    }
+
+    fn set_enabled(&self, name: &str, enabled: bool) -> DexResult<()> {
+        {
+            let mut plugins = self.plugins.write();
+            let plugin = plugins
+                .get_mut(name)
+                .ok_or_else(|| DexError::PluginNotFound {
+                    name: name.to_string(),
+                })?;
+            plugin.enabled = enabled;
+        }
+
+        let mut states = self.states.write();
+        states.insert(name.to_string(), enabled);
+        save_states(&self.state_path, &states)
+    }
+
+    /// Get all loaded plugin manifests.
+    pub fn plugins(&self) -> Vec<PluginManifest> {
+        self.plugins
+            .read()
+            .values()
+            .map(|p| p.manifest.clone())
+            .collect()
+    }
+
+    /// Get a plugin manifest by name.
+    pub fn get(&self, name: &str) -> Option<PluginManifest> {
+        self.plugins.read().get(name).map(|p| p.manifest.clone())
+    }
+
+    /// Get loaded plugin with WASM bytes.
+    pub fn get_loaded(&self, name: &str) -> Option<LoadedPlugin> {
+        self.plugins.read().get(name).cloned()
+    }
+
+    /// Check if a plugin is enabled.
+    pub fn is_enabled(&self, name: &str) -> bool {
+        self.plugins
+            .read()
+            .get(name)
+            .map(|p| p.enabled)
+            .unwrap_or(false)
+    }
+
+    /// Get plugin settings manager.
+    pub fn settings(&self) -> Arc<RwLock<PluginSettings>> {
+        self.settings.clone()
+    }
+
+    /// Directory where user plugins are installed.
+    pub fn plugins_dir(&self) -> &Path {
+        &self.plugins_dir
+    }
+}
+
+/// Resolve the component file for a plugin directory.
+fn resolve_wasm_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(name) = &manifest.wasm_file {
+        candidates.push(dir.join(name));
+    }
+    candidates.push(dir.join("plugin.wasm"));
+    candidates.push(dir.join(format!("{}.wasm", manifest.name)));
+    let underscored = manifest.name.replace('-', "_");
+    if underscored != manifest.name {
+        candidates.push(dir.join(format!("{underscored}.wasm")));
+    }
+
+    candidates.into_iter().find(|path| path.is_file())
+}
+
+fn load_states(path: &Path) -> DexResult<HashMap<String, bool>> {
+    if !path.exists() {
+        return Ok(HashMap::new());
+    }
+
+    let content = std::fs::read_to_string(path)?;
+    match serde_json::from_str(&content) {
+        Ok(states) => Ok(states),
+        Err(e) => {
+            tracing::warn!(
+                path = %path.display(),
+                "Ignoring corrupt plugin state file: {e}"
+            );
+            Ok(HashMap::new())
+        }
+    }
+}
+
+fn save_states(path: &Path, states: &HashMap<String, bool>) -> DexResult<()> {
+    let content = serde_json::to_string_pretty(states)?;
+    std::fs::write(path, content)?;
+    Ok(())
+}

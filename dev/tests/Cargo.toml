@@ -1,0 +1,30 @@
+[package]
+name = "dexcord-tests"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+publish = false
+description = "Integration and unit tests for Dexcord product crates"
+
+[lib]
+name = "dexcord_tests"
+path = "src/lib.rs"
+
+[dependencies]
+dexcore = { workspace = true }
+dexproxy = { workspace = true }
+dexplugin = { workspace = true }
+dexcli = { workspace = true }
+tokio = { workspace = true }
+anyhow = { version = "1.0" }
+serial_test = { version = "2.0" }
+tempfile = { version = "3.0" }
+serde_json = { version = "1.0" }
+predicates = { version = "3.0" }
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+tokio-tungstenite = { workspace = true }
+rcgen = { workspace = true }
+futures-util = { workspace = true }
+http = { workspace = true }
+uuid = { workspace = true }

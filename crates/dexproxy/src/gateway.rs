@@ -1,0 +1,279 @@
+//! Discord Gateway WebSocket MITM proxy and frame interception.
+
+use crate::intercept::{
+    GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor, UpstreamClient,
+};
+use dexcore::{DexError, DexResult};
+use futures_util::{SinkExt, StreamExt};
+use http::{HeaderMap, HeaderName, HeaderValue};
+use rustls::pki_types::ServerName;
+use std::sync::Arc;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+use tokio_tungstenite::tungstenite::handshake::client::generate_key;
+use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::Message;
+use tracing::{debug, info, warn};
+
+/// Handle an incoming Gateway WebSocket connection over MITM TLS.
+pub async fn handle_gateway_connection<S>(
+    stream: S,
+    default_host: String,
+    default_port: u16,
+    upstream: UpstreamClient,
+    interceptor: Arc<dyn ProxyInterceptor>,
+) -> DexResult<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let mut captured_uri = "/".to_string();
+    let mut captured_host: Option<String> = None;
+    let mut captured_headers = HeaderMap::new();
+    let mut captured_protocol: Option<String> = None;
+
+    let client_ws =
+        tokio_tungstenite::accept_hdr_async(stream, |req: &Request, mut resp: Response| {
+            captured_uri = req.uri().to_string();
+            if let Some(host_val) = req.headers().get(http::header::HOST) {
+                if let Ok(s) = host_val.to_str() {
+                    captured_host = Some(s.to_string());
+                }
+            }
+            for (name, value) in req.headers() {
+                let lower = name.as_str().to_ascii_lowercase();
+                if matches!(lower.as_str(), "user-agent" | "origin" | "accept-language") {
+                    captured_headers.insert(name.clone(), value.clone());
+                }
+            }
+            if let Some(proto) = req.headers().get("sec-websocket-protocol") {
+                if let Ok(proto_str) = proto.to_str() {
+                    if let Some(first) = proto_str
+                        .split(',')
+                        .next()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        captured_protocol = Some(first.to_string());
+                        if let Ok(hv) = HeaderValue::from_str(first) {
+                            resp.headers_mut().insert("sec-websocket-protocol", hv);
+                        }
+                    }
+                }
+            }
+            Ok(resp)
+        })
+        .await
+        .map_err(|e| DexError::proxy(format!("Downstream WebSocket handshake failed: {e}")))?;
+
+    let authority = captured_host.unwrap_or_else(|| {
+        if default_port == 443 {
+            default_host.clone()
+        } else {
+            format!("{default_host}:{default_port}")
+        }
+    });
+    let (host, port) = split_host_port(&authority, default_port);
+
+    let target_socket = upstream.target_socket(&host, port);
+    let tcp_stream = TcpStream::connect(&target_socket)
+        .await
+        .map_err(|e| DexError::proxy(format!("Upstream Gateway TCP connect failed: {e}")))?;
+
+    let server_name = ServerName::try_from(host.clone())
+        .map_err(|e| DexError::proxy(format!("Invalid Gateway server name '{host}': {e}")))?;
+    let tls_connector = TlsConnector::from(Arc::clone(&upstream.tls_config));
+    let upstream_tls = tls_connector
+        .connect(server_name, tcp_stream)
+        .await
+        .map_err(|e| DexError::proxy(format!("Upstream Gateway TLS handshake failed: {e}")))?;
+
+    let ws_url = format!("wss://{authority}{captured_uri}");
+    let mut req_builder = http::Request::builder()
+        .method("GET")
+        .uri(&ws_url)
+        .header("Host", &authority)
+        .header("Connection", "Upgrade")
+        .header("Upgrade", "websocket")
+        .header("Sec-WebSocket-Version", "13")
+        .header("Sec-WebSocket-Key", generate_key());
+
+    if let Some(proto) = &captured_protocol {
+        req_builder = req_builder.header("Sec-WebSocket-Protocol", proto);
+    }
+
+    let mut ws_request = req_builder
+        .body(())
+        .map_err(|e| DexError::proxy(format!("Failed to build upstream WS request: {e}")))?;
+
+    for (name, value) in &captured_headers {
+        if let Ok(cloned_name) = HeaderName::from_bytes(name.as_str().as_bytes()) {
+            ws_request.headers_mut().insert(cloned_name, value.clone());
+        }
+    }
+
+    let (upstream_ws, _resp) = tokio_tungstenite::client_async(ws_request, upstream_tls)
+        .await
+        .map_err(|e| DexError::proxy(format!("Upstream WebSocket handshake failed: {e}")))?;
+
+    let sanitized_path = captured_uri.split('?').next().unwrap_or("/");
+    info!(host = %host, path = %sanitized_path, "Gateway WebSocket tunnel established");
+
+    let (mut client_tx, mut client_rx) = client_ws.split();
+    let (mut upstream_tx, mut upstream_rx) = upstream_ws.split();
+
+    loop {
+        tokio::select! {
+            next_client = client_rx.next() => {
+                match next_client {
+                    Some(Ok(msg)) => {
+                        if let Message::Close(frame) = msg {
+                            let _ = upstream_tx.send(Message::Close(frame)).await;
+                            break;
+                        }
+                        log_frame_metadata(GatewayDirection::ClientToServer, &msg);
+                        let action = interceptor
+                            .on_gateway_message(GatewayMessage {
+                                direction: GatewayDirection::ClientToServer,
+                                frame: msg.clone(),
+                            })
+                            .await;
+                        match action {
+                            InterceptAction::Pass => {
+                                if let Err(e) = upstream_tx.send(msg).await {
+                                    warn!("Failed forwarding frame to upstream Gateway: {e}");
+                                    break;
+                                }
+                            }
+                            InterceptAction::Modify(modified) => {
+                                if let Err(e) = upstream_tx.send(modified).await {
+                                    warn!("Failed forwarding modified frame to upstream Gateway: {e}");
+                                    break;
+                                }
+                            }
+                            InterceptAction::Suppress => {
+                                debug!("Suppressed client-to-server Gateway frame");
+                            }
+                        }
+                    }
+                    Some(Err(e)) => {
+                        debug!("Client Gateway WebSocket read ended: {e}");
+                        let _ = upstream_tx.close().await;
+                        break;
+                    }
+                    None => {
+                        let _ = upstream_tx.close().await;
+                        break;
+                    }
+                }
+            }
+            next_upstream = upstream_rx.next() => {
+                match next_upstream {
+                    Some(Ok(msg)) => {
+                        if let Message::Close(frame) = msg {
+                            let _ = client_tx.send(Message::Close(frame)).await;
+                            break;
+                        }
+                        log_frame_metadata(GatewayDirection::ServerToClient, &msg);
+                        let action = interceptor
+                            .on_gateway_message(GatewayMessage {
+                                direction: GatewayDirection::ServerToClient,
+                                frame: msg.clone(),
+                            })
+                            .await;
+                        match action {
+                            InterceptAction::Pass => {
+                                if let Err(e) = client_tx.send(msg).await {
+                                    warn!("Failed forwarding frame to downstream client: {e}");
+                                    break;
+                                }
+                            }
+                            InterceptAction::Modify(modified) => {
+                                if let Err(e) = client_tx.send(modified).await {
+                                    warn!("Failed forwarding modified frame to downstream client: {e}");
+                                    break;
+                                }
+                            }
+                            InterceptAction::Suppress => {
+                                debug!("Suppressed server-to-client Gateway frame");
+                            }
+                        }
+                    }
+                    Some(Err(e)) => {
+                        debug!("Upstream Gateway WebSocket read ended: {e}");
+                        let _ = client_tx.close().await;
+                        break;
+                    }
+                    None => {
+                        let _ = client_tx.close().await;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn split_host_port(authority: &str, default_port: u16) -> (String, u16) {
+    if let Some((host, port_str)) = authority.rsplit_once(':') {
+        if !host.contains(']') || authority.starts_with('[') && host.ends_with(']') {
+            if let Ok(port) = port_str.parse::<u16>() {
+                let clean = host.trim_start_matches('[').trim_end_matches(']');
+                return (clean.to_string(), port);
+            }
+        }
+    }
+    (authority.to_string(), default_port)
+}
+
+/// Log only non-sensitive frame metadata (opcode/event name/size; never tokens or message content).
+fn log_frame_metadata(direction: GatewayDirection, msg: &Message) {
+    let dir = match direction {
+        GatewayDirection::ClientToServer => "c2s",
+        GatewayDirection::ServerToClient => "s2c",
+    };
+
+    match msg {
+        Message::Text(text) => {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(text) {
+                let op = val.get("op").and_then(|v| v.as_u64());
+                let event = val.get("t").and_then(|v| v.as_str()).unwrap_or("-");
+                debug!(direction = dir, kind = "text", op = ?op, event = %event, bytes = text.len(), "Gateway frame");
+            } else {
+                debug!(
+                    direction = dir,
+                    kind = "text",
+                    bytes = text.len(),
+                    "Gateway frame"
+                );
+            }
+        }
+        Message::Binary(bin) => {
+            debug!(
+                direction = dir,
+                kind = "binary",
+                bytes = bin.len(),
+                "Gateway frame"
+            );
+        }
+        Message::Ping(p) => {
+            debug!(
+                direction = dir,
+                kind = "ping",
+                bytes = p.len(),
+                "Gateway frame"
+            );
+        }
+        Message::Pong(p) => {
+            debug!(
+                direction = dir,
+                kind = "pong",
+                bytes = p.len(),
+                "Gateway frame"
+            );
+        }
+        Message::Close(_) | Message::Frame(_) => {}
+    }
+}
