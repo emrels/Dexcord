@@ -15,7 +15,7 @@ serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 wit-bindgen = { version = "0.36", features = ["macros"] }
 
 [build-dependencies]
-wit-bindgen-rust = { version = "0.36" }
+wit-bindgen-rust = { version = "0.64" }
 wit-parser = { version = "0.220" }
 
 [profile.release]
