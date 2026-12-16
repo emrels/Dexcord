@@ -1,0 +1,164 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (semver, e.g., 0.1.0, 0.2.0, 1.0.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Prerelease identifier (alpha, beta, rc)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  release:
+    name: Create Release
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Verify version format
+        shell: pwsh
+        run: |
+          $version = "${{ github.event.inputs.version }}"
+          $prerelease = "${{ github.event.inputs.prerelease }}"
+
+          if (-not $version) {
+            throw "Version input is required"
+          }
+
+          # Validate semver
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?(\+[a-zA-Z0-9.-]+)?$') {
+            throw "Invalid version format: $version (must be semver, e.g., 0.1.0, 1.0.0-rc.1)"
+          }
+
+          $fullVersion = $version
+          if ($prerelease) {
+            if ($prerelease -notmatch '^[a-zA-Z0-9.-]+$') {
+              throw "Invalid prerelease identifier: $prerelease"
+            }
+            if ($version -match '-') {
+              throw "Version already contains prerelease: $version"
+            }
+            $fullVersion = "$version-$prerelease"
+          }
+
+          echo "FULL_VERSION=$fullVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "BASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run quality gate
+        run: .\dev\check.ps1
+
+      - name: Update workspace version
+        shell: pwsh
+        run: |
+          $version = $env:FULL_VERSION
+          $cargoToml = "Cargo.toml"
+          $content = Get-Content $cargoToml -Raw
+          $content = $content -replace '(?m)^version = ".*"$', "version = `"$version`""
+          Set-Content $cargoToml $content -Encoding utf8
+          Write-Host "Updated Cargo.toml version to $version"
+
+      - name: Update plugin versions
+        shell: pwsh
+        run: |
+          $version = $env:FULL_VERSION
+          $plugins = @(
+            "plugins/dexcord-logger/Cargo.toml",
+            "plugins/dexcord-gateway-test/Cargo.toml",
+            "plugins/dexcord-theme/Cargo.toml",
+            "plugins/dexcord-ui-hider/Cargo.toml"
+          )
+          foreach ($plugin in $plugins) {
+            if (Test-Path $plugin) {
+              $content = Get-Content $plugin -Raw
+              $content = $content -replace '(?m)^version = ".*"$', "version = `"$version`""
+              Set-Content $plugin $content -Encoding utf8
+              Write-Host "Updated $plugin version to $version"
+            }
+          }
+
+      - name: Commit version bump
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml plugins/*/Cargo.toml
+          git commit -m "chore(release): prepare v$env:FULL_VERSION"
+          git tag -a "v$env:FULL_VERSION" -m "Release v$env:FULL_VERSION"
+
+      - name: Build release artifacts
+        shell: pwsh
+        run: |
+          cargo build --workspace --release
+          # CLI binary
+          $cli = "target/release/dexcli.exe"
+          if (Test-Path $cli) {
+            Copy-Item $cli "dexcli-v$env:FULL_VERSION-windows-x64.exe"
+            Write-Host "Packaged CLI: dexcord-v$env:FULL_VERSION-windows-x64.exe"
+          }
+
+      - name: Generate changelog
+        id: changelog
+        uses: mikepenz/release-changelog-builder-action@v4
+        with:
+          configuration: |
+            {
+              "template": "# Changelog\n\n{{#each commits}}\n- {{message}} ({{author}})\n{{/each}}",
+              "categories": [
+                {"title": "Features", "labels": ["feat", "feature"]},
+                {"title": "Bug Fixes", "labels": ["fix", "bugfix"]},
+                {"title": "Documentation", "labels": ["docs", "documentation"]},
+                {"title": "Refactoring", "labels": ["refactor"]},
+                {"title": "Chore", "labels": ["chore"]},
+                {"title": "Tests", "labels": ["test", "tests"]},
+                {"title": "CI/CD", "labels": ["ci", "cd"]}
+              ],
+              "excludeLabels": ["skip-changelog"]
+            }
+          fromTag: ${{ steps.get-last-tag.outputs.tag }}
+          toTag: v${{ env.FULL_VERSION }}
+
+      - name: Get last tag
+        id: get-last-tag
+        run: |
+          $tags = git tag -l "v*" --sort=-v:refname
+          if ($tags.Count -gt 1) {
+            echo "tag=$($tags[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            echo "tag=" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.FULL_VERSION }}
+          name: Dexcord v${{ env.FULL_VERSION }}
+          body: ${{ steps.changelog.outputs.changelog }}
+          draft: false
+          prerelease: ${{ github.event.inputs.prerelease != '' }}
+          files: |
+            dexcord-v${{ env.FULL_VERSION }}-windows-x64.exe
+          generate_release_notes: false
+
+      - name: Push tags and commits
+        run: |
+          git push origin main --tags
