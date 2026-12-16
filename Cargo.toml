@@ -43,7 +43,7 @@ goblin = "0.9"
 # Pinned to the supported LTS line. Versions before 35 abort on Windows when a
 # guest trap is raised from a host/libcall frame (the old setjmp/longjmp trap
 # unwinder crossed Rust `extern "C"` frames); 35+ ships the dedicated unwinder.
-wasmtime = { version = "36.0", features = ["component-model", "cranelift", "parallel-compilation"] }
+wasmtime = { version = "51.0", features = ["component-model", "cranelift", "parallel-compilation"] }
 
 # CLI
 clap = { version = "4.5", features = ["derive", "env"] }
