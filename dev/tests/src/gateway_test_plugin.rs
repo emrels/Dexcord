@@ -321,3 +321,153 @@ async fn gateway_test_plugin_component_modifies_and_suppresses_c2s_frames() {
         }
     }
 }
+
+#[tokio::test]
+async fn logger_plugin_component_loads_and_handles_gateway_frames() {
+    let Ok(component_path) = std::env::var("DEXCORD_LOGGER_WASM") else {
+        eprintln!("DEXCORD_LOGGER_WASM not set; skipping built component check");
+        return;
+    };
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/dexcord-logger");
+    let manifest = PluginManifest::load_from_dir(&dir).expect("load logger plugin manifest");
+    let wasm_bytes = std::fs::read(&component_path).expect("read logger component");
+    let plugin = LoadedPlugin {
+        manifest,
+        path: PathBuf::from(&component_path),
+        wasm_bytes,
+        enabled: true,
+        instance_id: Uuid::new_v4(),
+    };
+    let runtime = PluginRuntime::new().expect("runtime");
+    let instance = runtime.instantiate(&plugin).await.expect("instantiate logger component");
+    let manifest_name = instance.manifest_name().to_string();
+    let mut interceptor = PluginProxyInterceptor::new();
+    interceptor.add_plugin(instance);
+    let interceptor = Arc::new(interceptor);
+
+    // Test that logger plugin passes through gateway frames unmodified
+    let action = interceptor
+        .on_gateway_message(GatewayMessage {
+            direction: GatewayDirection::ClientToServer,
+            frame: tokio_tungstenite::tungstenite::Message::Text("{\"op\":1}".to_string()),
+        })
+        .await;
+    match action {
+        InterceptAction::Modify(tokio_tungstenite::tungstenite::Message::Text(text)) => {
+            assert_eq!(text, "{\"op\":1}");
+        }
+        other => panic!("expected unmodified Text frame, got {other:?}"),
+    }
+
+    // Test binary frame preservation
+    let action = interceptor
+        .on_gateway_message(GatewayMessage {
+            direction: GatewayDirection::ServerToClient,
+            frame: tokio_tungstenite::tungstenite::Message::Binary(b"hello".to_vec().into()),
+        })
+        .await;
+    match action {
+        InterceptAction::Modify(tokio_tungstenite::tungstenite::Message::Binary(bytes)) => {
+            assert_eq!(bytes.as_slice(), b"hello");
+        }
+        other => panic!("expected preserved Binary frame, got {other:?}"),
+    }
+
+    // Test that init was called (no trap)
+    assert_eq!(manifest_name, "dexcord-logger");
+}
+
+#[tokio::test]
+async fn interceptor_hot_reload_add_remove_plugins() {
+    // Create interceptor with no plugins
+    let mut interceptor = PluginProxyInterceptor::new();
+    assert!(interceptor.plugin_names().is_empty());
+
+    // Add first plugin (suppress component)
+    let runtime = PluginRuntime::new().expect("runtime");
+    let plugin1 = loaded("suppress-plugin", &[Capability::Gateway], SUPPRESS_COMPONENT);
+    let instance1 = runtime.instantiate(&plugin1).await.expect("instantiate plugin 1");
+    interceptor.add_plugin(instance1);
+
+    // Verify plugin is loaded
+    let names = interceptor.plugin_names();
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0], "suppress-plugin");
+
+    // Verify suppression works
+    let action = interceptor
+        .on_gateway_message(GatewayMessage {
+            direction: GatewayDirection::ServerToClient,
+            frame: tokio_tungstenite::tungstenite::Message::Text("test".to_string()),
+        })
+        .await;
+    assert!(matches!(action, InterceptAction::Suppress));
+
+    // Add second plugin (modify component)
+    let plugin2 = loaded("modify-plugin", &[Capability::Gateway], MODIFY_COMPONENT);
+    let instance2 = runtime.instantiate(&plugin2).await.expect("instantiate plugin 2");
+    interceptor.add_plugin(instance2);
+
+    // Verify both plugins loaded
+    let names = interceptor.plugin_names();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"suppress-plugin".to_string()));
+    assert!(names.contains(&"modify-plugin".to_string()));
+
+    // First plugin (suppress) should still suppress
+    let action = interceptor
+        .on_gateway_message(GatewayMessage {
+            direction: GatewayDirection::ServerToClient,
+            frame: tokio_tungstenite::tungstenite::Message::Text("test".to_string()),
+        })
+        .await;
+    assert!(matches!(action, InterceptAction::Suppress));
+
+    // Remove first plugin
+    let removed = interceptor.remove_plugin("suppress-plugin");
+    assert!(removed);
+
+    // Verify only second plugin remains
+    let names = interceptor.plugin_names();
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0], "modify-plugin");
+
+    // Now modify-plugin should modify the frame (not suppress)
+    let action = interceptor
+        .on_gateway_message(GatewayMessage {
+            direction: GatewayDirection::ServerToClient,
+            frame: tokio_tungstenite::tungstenite::Message::Text("{\"op\":11}".to_string()),
+        })
+        .await;
+    match action {
+        InterceptAction::Modify(tokio_tungstenite::tungstenite::Message::Text(text)) => {
+            assert_eq!(text, "{\"op\":11,\"dexcord_test\":true}");
+        }
+        other => panic!("expected modified Text frame, got {other:?}"),
+    }
+
+    // Remove non-existent plugin should return false
+    let removed = interceptor.remove_plugin("non-existent");
+    assert!(!removed);
+
+    // Remove second plugin
+    let removed = interceptor.remove_plugin("modify-plugin");
+    assert!(removed);
+
+    // Verify no plugins left
+    assert!(interceptor.plugin_names().is_empty());
+
+    // Frames should pass through unmodified when no plugins
+    let action = interceptor
+        .on_gateway_message(GatewayMessage {
+            direction: GatewayDirection::ServerToClient,
+            frame: tokio_tungstenite::tungstenite::Message::Text("{\"op\":0}".to_string()),
+        })
+        .await;
+    match action {
+        InterceptAction::Modify(tokio_tungstenite::tungstenite::Message::Text(text)) => {
+            assert_eq!(text, "{\"op\":0}");
+        }
+        other => panic!("expected unmodified Text frame, got {other:?}"),
+    }
+}

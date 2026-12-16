@@ -13,10 +13,12 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 ## Current Status
 
 - The runtime (`dexplugin::runtime`) uses Wasmtime's Component Model API with async support and fuel metering.
-- The bundled `dexcord-logger` plugin implements the WIT `Guest` trait with `wit-bindgen`. Building it with `cargo build --target wasm32-unknown-unknown --release` currently produces a **core WebAssembly module**, not a Component Model component; CI asserts that core-module output and the logger is not componentized yet.
+- The bundled `dexcord-logger` plugin implements the WIT `Guest` trait with `wit-bindgen`. Building it with `cargo build --target wasm32-unknown-unknown --release` produces a core WebAssembly module, which is then converted to a **validated Component Model component** using `wasm-tools component new` and `wasm-tools validate`. CI builds and validates both `dexcord-logger` and `dexcord-gateway-test` component artifacts.
 - `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
 - The `ui` and `native` capabilities are accepted by the manifest and capability validator, but no WIT interfaces or host bindings exist for them yet.
+- CLI plugin management: `dexcli plugin list`/`info`/`enable`/`disable`/`install`/`uninstall` work with persistent state in `plugin-state.json`.
+- Hot-reload: `PluginProxyInterceptor` supports adding/removing plugin instances at runtime without restarting the proxy.
 
 ## Plugin Structure
 
@@ -291,27 +293,36 @@ Do not copy logging patterns that include message content, tokens, or raw payloa
 
 Plugins build as `wasm32-unknown-unknown` core modules and must be converted into Component Model components before `PluginRuntime`/`PluginLoader` can load them.
 
-The `plugins/dexcord-gateway-test` fixture demonstrates the full build-to-component flow (`wasm-tools` `1.264.0` is installed in CI):
+Both `plugins/dexcord-gateway-test` and `plugins/dexcord-logger` demonstrate the full build-to-component flow (`wasm-tools` `1.264.0` is installed in CI):
 
 ```powershell
+# Build gateway-test component
 cargo build --manifest-path plugins/dexcord-gateway-test/Cargo.toml --target wasm32-unknown-unknown --release --locked
 $out = 'plugins\dexcord-gateway-test\target\wasm32-unknown-unknown\release'
 wasm-tools component new "$out\dexcord_gateway_test.wasm" -o "$out\dexcord_gateway_test.component.wasm"
 wasm-tools validate "$out\dexcord_gateway_test.component.wasm"
+
+# Build logger component
+cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --release --locked
+$out = 'plugins\dexcord-logger\target\wasm32-unknown-unknown\release'
+wasm-tools component new "$out\dexcord_logger.wasm" -o "$out\dexcord_logger.component.wasm"
+wasm-tools validate "$out\dexcord_logger.component.wasm"
 ```
 
-Output: a core module `dexcord_gateway_test.wasm` and a validated Component Model component `dexcord_gateway_test.component.wasm` (header `00 61 73 6d 0d 00 01 00`). Install a locally built component as `plugin.wasm` beside `dexcord-plugin.toml` under `<Data>\plugins\<name>\`; see [docs/phoenix-validation.md](phoenix-validation.md) for the real-client validation setup.
+Output: core modules (`dexcord_gateway_test.wasm`, `dexcord_logger.wasm`) and validated Component Model components (`dexcord_gateway_test.component.wasm`, `dexcord_logger.component.wasm`, header `00 61 73 6d 0d 00 01 00`). Install a locally built component as `plugin.wasm` beside `dexcord-plugin.toml` under `<Data>\plugins\<name>\`; see [docs/phoenix-validation.md](phoenix-validation.md) for the real-client validation setup.
 
-For the logger, `cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --release` still produces a core module (`dexcord_logger.wasm`); it must be componentized the same way before loading, and CI does not convert it yet. See `docs/contributing.md` for the plugin development workflow and CI checks.
+CI builds and validates both plugin components. The `dexcli plugin install` command copies the manifest and component `.wasm` to the data directory for local use.
 
-## Distribution (Planned)
+## Distribution
 
 The intended flow is:
 
 1. Build a Component Model `.wasm` file
 2. Publish a release containing `dexcord-plugin.toml` and the `.wasm`
-3. Install through the CLI once `dexcli plugin install` is implemented (currently a placeholder); until then, copy plugin folders into the plugins data directory for local experiments
+3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies manifest and `plugin.wasm` to the plugins data directory
 4. Dexcord validates manifest, capabilities, and compatibility
+
+Auto-update check for plugins (GitHub releases) is planned for Milestone 4.
 
 ## Testing
 

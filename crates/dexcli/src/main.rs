@@ -3,7 +3,8 @@
 use clap::{Parser, Subcommand};
 use dexcli::run_launch;
 use dexcore::{init_logging, DexConfig, DexResult};
-use dexplugin::manifest::load_plugins_from_dir;
+use dexplugin::loader::PluginLoader;
+use dexplugin::manifest::{resolve_wasm_path, PluginManifest};
 use dexproxy::PluginProxyInterceptor;
 use std::path::PathBuf;
 use tracing::{error, info};
@@ -193,9 +194,21 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
         info!("Running proxy without plugins (safe mode)");
         dexproxy::run(full_config).await
     } else {
-        // Load plugins and create interceptor
+        // Load plugins and create interceptor (respecting enable/disable state)
         let plugins_dir = dexcore::data_dir().join("plugins");
-        let loaded_plugins = load_plugins_from_dir(&plugins_dir)?;
+        let builtin_dir = dexcore::data_dir().join("builtin-plugins");
+        let loader = PluginLoader::new(plugins_dir, builtin_dir, false)?;
+        let loaded_plugins = loader
+            .plugins()
+            .into_iter()
+            .filter_map(|manifest| {
+                if loader.is_enabled(&manifest.name) {
+                    loader.get_loaded(&manifest.name)
+                } else {
+                    None
+                }
+            })
+            .collect();
 
         let interceptor = PluginProxyInterceptor::from_plugins(loaded_plugins).await?;
         let interceptor = std::sync::Arc::new(interceptor);
@@ -212,66 +225,125 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
 
 async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<()> {
     let plugins_dir = dexcore::data_dir().join("plugins");
+    let builtin_dir = dexcore::data_dir().join("builtin-plugins");
     std::fs::create_dir_all(&plugins_dir)?;
+    std::fs::create_dir_all(&builtin_dir)?;
+
+    let loader = PluginLoader::new(plugins_dir.clone(), builtin_dir, false)?;
 
     match command {
         PluginCommands::List => {
-            let loaded = load_plugins_from_dir(&plugins_dir)?;
-            if loaded.is_empty() {
+            let plugins = loader.plugins();
+            if plugins.is_empty() {
                 println!("No plugins installed.");
             } else {
                 println!("Installed plugins:");
-                for plugin in loaded {
-                    let enabled = if plugin.manifest.enabled_by_default {
+                for plugin in plugins {
+                    let enabled = if loader.is_enabled(&plugin.name) {
                         "enabled"
                     } else {
                         "disabled"
                     };
                     println!(
                         "  {} v{} [{}] - {}",
-                        plugin.manifest.name,
-                        plugin.manifest.version,
-                        enabled,
-                        plugin.manifest.description
+                        plugin.name, plugin.version, enabled, plugin.description
                     );
                 }
             }
         }
-        PluginCommands::Enable { name } => {
-            println!(
-                "Enable plugin '{}' - config persistence not yet implemented",
-                name
-            );
-        }
-        PluginCommands::Disable { name } => {
-            println!(
-                "Disable plugin '{}' - config persistence not yet implemented",
-                name
-            );
-        }
+        PluginCommands::Enable { name } => match loader.enable(&name) {
+            Ok(_) => println!("Enabled plugin '{}'", name),
+            Err(e) => println!("Failed to enable plugin '{}': {}", name, e),
+        },
+        PluginCommands::Disable { name } => match loader.disable(&name) {
+            Ok(_) => println!("Disabled plugin '{}'", name),
+            Err(e) => println!("Failed to disable plugin '{}': {}", name, e),
+        },
         PluginCommands::Install { source } => {
-            println!("Install plugin from '{}' - not yet implemented", source);
+            let source_path = PathBuf::from(&source);
+            if !source_path.exists() {
+                println!("Source path '{}' does not exist", source);
+                return Ok(());
+            }
+            if !source_path.is_dir() {
+                println!("Source path '{}' is not a directory", source);
+                return Ok(());
+            }
+
+            // Check for manifest
+            let manifest_path = source_path.join("dexcord-plugin.toml");
+            if !manifest_path.exists() {
+                println!("No dexcord-plugin.toml found in '{}'", source);
+                return Ok(());
+            }
+
+            // Load manifest to get plugin name
+            let manifest = match PluginManifest::load_from_dir(&source_path) {
+                Ok(m) => m,
+                Err(e) => {
+                    println!("Failed to load manifest: {}", e);
+                    return Ok(());
+                }
+            };
+
+            // Check for WASM component
+            let wasm_path = match resolve_wasm_path(&source_path, &manifest) {
+                Some(p) => p,
+                None => {
+                    println!("No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)");
+                    return Ok(());
+                }
+            };
+
+            // Create target directory
+            let target_dir = plugins_dir.join(&manifest.name);
+            if target_dir.exists() {
+                println!(
+                    "Plugin '{}' already installed. Use uninstall first.",
+                    manifest.name
+                );
+                return Ok(());
+            }
+            std::fs::create_dir_all(&target_dir)?;
+
+            // Copy manifest
+            std::fs::copy(&manifest_path, target_dir.join("dexcord-plugin.toml"))?;
+
+            // Copy WASM component as plugin.wasm
+            std::fs::copy(&wasm_path, target_dir.join("plugin.wasm"))?;
+
+            println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
         }
         PluginCommands::Uninstall { name } => {
-            println!("Uninstall plugin '{}' - not yet implemented", name);
+            let target_dir = plugins_dir.join(&name);
+            if !target_dir.exists() {
+                println!("Plugin '{}' not found", name);
+                return Ok(());
+            }
+            std::fs::remove_dir_all(&target_dir)?;
+            println!("Uninstalled plugin '{}'", name);
         }
         PluginCommands::Info { name } => {
-            let loaded = load_plugins_from_dir(&plugins_dir)?;
-            if let Some(plugin) = loaded.iter().find(|p| p.manifest.name == name) {
-                println!("Name:        {}", plugin.manifest.name);
-                println!("Version:     {}", plugin.manifest.version);
-                println!("Description: {}", plugin.manifest.description);
+            if let Some(plugin) = loader.get(&name) {
+                let enabled = if loader.is_enabled(&name) {
+                    "enabled"
+                } else {
+                    "disabled"
+                };
+                println!("Name:        {}", plugin.name);
+                println!("Version:     {}", plugin.version);
+                println!("Description: {}", plugin.description);
                 println!(
                     "Author:      {}",
-                    plugin.manifest.author.as_deref().unwrap_or("unknown")
+                    plugin.author.as_deref().unwrap_or("unknown")
                 );
                 println!(
                     "Repository:  {}",
-                    plugin.manifest.repository.as_deref().unwrap_or("none")
+                    plugin.repository.as_deref().unwrap_or("none")
                 );
-                println!("Entry:       {}", plugin.manifest.entry);
-                println!("Capabilities: {:?}", plugin.manifest.capabilities);
-                println!("Enabled:     {}", plugin.manifest.enabled_by_default);
+                println!("Entry:       {}", plugin.entry);
+                println!("Capabilities: {:?}", plugin.capabilities);
+                println!("Enabled:     {}", enabled);
             } else {
                 println!("Plugin '{}' not found", name);
             }
@@ -305,18 +377,24 @@ async fn cmd_status(config: &DexConfig) -> DexResult<()> {
     println!("Native:  Not loaded");
 
     let plugins_dir = dexcore::data_dir().join("plugins");
-    let loaded = load_plugins_from_dir(&plugins_dir).unwrap_or_default();
-    println!("Plugins: {} loaded", loaded.len());
-    for plugin in loaded {
-        let enabled = if plugin.manifest.enabled_by_default {
+    let builtin_dir = dexcore::data_dir().join("builtin-plugins");
+    let loader = PluginLoader::new(plugins_dir, builtin_dir, false).unwrap_or_else(|_| {
+        PluginLoader::new(
+            dexcore::data_dir().join("plugins"),
+            dexcore::data_dir().join("builtin-plugins"),
+            false,
+        )
+        .expect("fallback loader")
+    });
+    let plugins = loader.plugins();
+    println!("Plugins: {} installed", plugins.len());
+    for plugin in plugins {
+        let enabled = if loader.is_enabled(&plugin.name) {
             "enabled"
         } else {
             "disabled"
         };
-        println!(
-            "  - {} v{} [{}]",
-            plugin.manifest.name, plugin.manifest.version, enabled
-        );
+        println!("  - {} v{} [{}]", plugin.name, plugin.version, enabled);
     }
     Ok(())
 }

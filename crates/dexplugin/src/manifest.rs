@@ -266,7 +266,7 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
 }
 
 /// Resolve the component file for a plugin directory.
-fn resolve_wasm_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
+pub fn resolve_wasm_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(name) = &manifest.wasm_file {
         candidates.push(dir.join(name));

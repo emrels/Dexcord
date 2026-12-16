@@ -72,4 +72,4 @@ impl PluginManager {
 }
 
 /// Load all plugins from a directory (standalone function for CLI use).
-pub use crate::manifest::{load_plugins_from_dir, LoadedPlugin};
+pub use crate::manifest::{load_plugins_from_dir, resolve_wasm_path, LoadedPlugin};
