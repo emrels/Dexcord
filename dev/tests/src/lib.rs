@@ -1,0 +1,29 @@
+//! Integration and unit tests for Dexcord product crates.
+//!
+//! Tests live here (never in product crates). Each module
+//! targets one crate's public API.
+
+#[cfg(test)]
+mod capability;
+#[cfg(test)]
+mod config;
+#[cfg(test)]
+mod data_dir;
+#[cfg(test)]
+mod dexcli_launch;
+#[cfg(test)]
+mod dexcore;
+#[cfg(test)]
+mod dexplugin_runtime;
+#[cfg(test)]
+mod dexproxy;
+#[cfg(test)]
+mod error;
+#[cfg(test)]
+mod gateway_test_plugin;
+#[cfg(test)]
+mod loader;
+#[cfg(test)]
+mod manifest;
+#[cfg(test)]
+mod settings;

@@ -1,0 +1,14 @@
+[package]
+name = "dexnative"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Native GPUI FFI, signature scanning, and UI injection for Dexcord"
+
+[dependencies]
+dexcore = { path = "../dexcore", version = "0.1.0" }
+goblin = { workspace = true }
+parking_lot = { workspace = true }
+blake3 = "1.5"
+tracing = { workspace = true }

@@ -1,0 +1,75 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dexcore",
+    "crates/dexproxy",
+    "crates/dexplugin",
+    "crates/dexnative",
+    "crates/dexhost",
+    "crates/dexcli",
+]
+exclude = ["dev"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+repository = "https://github.com/emree/dexcord"
+
+[workspace.dependencies]
+# Core
+anyhow = { version = "1.0", features = ["backtrace"] }
+thiserror = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+semver = "1.0"
+
+# Async & Network
+tokio = { version = "1.0", features = ["full"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+rustls = { version = "0.23", features = ["std", "logging"] }
+rcgen = "0.14"
+reqwest = { version = "0.12", features = ["rustls-tls", "json", "cookies", "gzip", "brotli"] }
+http = "1.0"
+url = "2.5"
+
+# Binary parsing
+goblin = "0.9"
+
+# WASM
+# Pinned to the supported LTS line. Versions before 35 abort on Windows when a
+# guest trap is raised from a host/libcall frame (the old setjmp/longjmp trap
+# unwinder crossed Rust `extern "C"` frames); 35+ ships the dedicated unwinder.
+wasmtime = { version = "36.0", features = ["component-model", "cranelift", "parallel-compilation"] }
+
+# CLI
+clap = { version = "4.5", features = ["derive", "env"] }
+
+# Windows
+windows = { version = "0.58", features = ["Win32_System_LibraryLoader", "Win32_Foundation", "Win32_System_Threading"] }
+
+# Utilities
+once_cell = "1.19"
+parking_lot = "0.12"
+uuid = { version = "1.8", features = ["v4", "serde"] }
+directories = "5.0"
+
+# Dev dependencies (for dev/ workspace only)
+# Not included here - dev/ has its own Cargo.toml
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+debug = true
+overflow-checks = true
+
+[profile.test]
+debug = true
+overflow-checks = true

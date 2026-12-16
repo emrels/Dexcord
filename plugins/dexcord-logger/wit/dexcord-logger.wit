@@ -1,0 +1,19 @@
+// Dexcord Logger Plugin WIT world.
+// This plugin imports host interfaces and exports the gateway handler.
+
+package dexcord:logger@0.1.0;
+
+use dexcord:plugin/log@0.1.0;
+use dexcord:plugin/settings@0.1.0;
+
+// Logger plugin world - only needs gateway capability
+world logger {
+    import log;
+    import settings;
+
+    // Required entry point
+    export init: func();
+
+    // Gateway event handler
+    export on-gateway-message: func(direction: string, payload: string) -> string;
+}

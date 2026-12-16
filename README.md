@@ -1,0 +1,113 @@
+# Dexcord
+
+> **⚠️ IMPORTANT: Modding Discord violates Discord's Terms of Service.**
+> Use a **secondary account** for testing. Your main account may be banned.
+
+A Vencord-like mod for Discord's official native Rust client **"Phoenix"** (GPUI-based). Users can install, enable, disable, and configure plugins that customize the client.
+
+## Status
+
+Proxy core and plugin runtime are implemented and covered by local mock/WAT tests. Milestone 1 real Discord Phoenix validation completed on 2026-12-16 with Phoenix `2.0.101652` in proxy-only safe mode (see [Compatibility Table](#compatibility-table) and [docs/phoenix-validation.md](docs/phoenix-validation.md)). The native injection layer has not been started. See [ROADMAP](#roadmap).
+
+- **Proxy (`dexproxy`)**: HTTP CONNECT tunneling, SNI-based MITM TLS certificate generation, Gateway WebSocket and REST HTTPS interception, and metadata-only logging. Covered by local mock upstream tests and real Phoenix validation (CONNECT/Gateway/REST interception, Gateway frame metadata, and frame modification/suppression via the test fixture plugin). Gateway binary frames stay binary through plugin interception, and text frames stay text.
+- **Plugin runtime (`dexplugin`)**: WIT contract `dexcord:plugin@0.1.0`, Wasmtime Component Model runtime, capability gating, fuel limits, settings schema validation/migration, and trap isolation. Covered by in-memory component tests; see the [Plugin API status](docs/plugin-api.md#current-status) for the logger plugin's core-Wasm-to-component gap and the Component Model build workflow demonstrated by `plugins/dexcord-gateway-test`.
+- **CLI (`dexcli`)**: `proxy`, `proxy --no-plugins`, `launch --no-native` (starts the proxy as a separate child process, waits for its listener, launches Phoenix with `--proxy-server`, and terminates the child on exit/Ctrl+C), `check`, `status`, and `plugin list`/`info` work. `launch --no-plugins` runs the minimal plugin-free safe mode. `install`, `uninstall`, and plugin mutation commands are placeholders.
+- **Native layer (`dexnative`, `dexhost`)**: scoped/skeleton only; signature scanning, GPUI FFI, injection, and host plugin instantiation are not implemented.
+
+## Architecture Overview
+
+**Hybrid approach**: a local proxy layer (always available) plus an optional native injection layer, with a sandboxed WASM plugin runtime. See [docs/architecture.md](docs/architecture.md#system-components) for the architecture diagram, component details, data flow and update-resilience design.
+
+## Prerequisites
+
+- Windows 10/11 (x64)
+- Discord Phoenix installed (Canary/PTB/Stable)
+- Rust toolchain and Visual Studio C++ build tools
+- `wasm32-unknown-unknown` target and `wasm-tools` (for building Component Model plugins, including the gateway validation fixture)
+
+See [Getting Started](docs/contributing.md#getting-started) for the full prerequisite list and Windows setup notes.
+
+## Project Layout
+
+Dexcord is organized into workspace crates under `crates/`, example plugins under `plugins/`, docs under `docs/`, the committed test harness under `dev/`, and CI workflows under `.github/`. See [Repository Layout Rules](docs/contributing.md#repository-layout-rules) in the contributing guide for the annotated layout and local-only directories.
+
+## Compatibility Table
+
+| Phoenix Version | Date Tested | Proxy Works | Native Works | Notes |
+|-----------------|-------------|-------------|--------------|-------|
+| 2.0.101652      | 2026-12-16  | ✅ Verified | ❓ Untested | Proxy-only safe mode via `dexcli launch --no-native` + `--proxy-server`; CONNECT/Gateway/REST interception, Gateway frame metadata/modification/suppression, and cleanup/safe-mode recovery validated on a secondary account |
+| 2.0.101321      | 2026-12-14  | 🧪 Mock-tested | ❓ Untested | Network stack research done; proxy protocol paths covered by local mock tests, real account validation pending |
+
+*Update this table after each Phoenix update verification.*
+
+## Roadmap
+
+### Milestone 0: Project Setup ✓
+- [x] Git repo, .gitignore, .gitattributes
+- [x] README.md, LICENSE
+- [x] Pinned toolchain, workspace Cargo.toml
+- [x] dev/ test harness with check.ps1
+
+### Milestone 1: Proxy Core & Validation
+- [x] Research Discord Phoenix network stack (TLS, proxy support, cert pinning)
+- [x] Build minimal local proxy (tokio + rustls) intercepting Gateway WebSocket
+- [x] Test: Discord connects through proxy, we can read/modify frames
+- [x] Implement `gateway` capability: event interception, modification, suppression
+- [x] Implement `rest` capability: API request/response interception
+- [x] Safe mode: proxy runs as separate process, Discord starts with `--proxy-server`
+- [x] **Acceptance**: Discord connects through proxy, gateway events logged, safe mode works
+
+*Proxy core is implemented and covered by local mock tests. Real Discord Phoenix validation passed on 2026-12-16 with Phoenix `2.0.101652`; see [docs/phoenix-validation.md](docs/phoenix-validation.md) for the repeatable procedure and the [Compatibility Table](#compatibility-table).*
+
+> **Gate:** Milestone 1 real Phoenix validation is complete (2026-12-16, Phoenix `2.0.101652`), so Milestone 3 (native injection) work may begin when scheduled.
+
+### Milestone 2: Plugin Runtime & API
+- [x] Design Plugin API (WIT for WASM Component Model)
+- [x] Implement plugin loader (discovery, enable/disable, config)
+- [x] Capability system: `gateway`, `rest`, `http`, `storage`, `timers`, `web-socket`, `ui`, `native`
+- [x] Plugin manifest: `dexcord-plugin.toml`
+- [x] Settings schema per plugin (serializable, migratable)
+- [ ] **Acceptance**: Load/unload plugins, proxy-layer plugins work
+
+*Plugin runtime and WIT contract are implemented and covered by in-memory component tests; see the [Plugin API status](docs/plugin-api.md#current-status) for the logger build output and componentization gap.*
+
+### Milestone 3: Native Injection Layer (Optional)
+- [ ] Choose injection method: `dwmapi.dll` side-load or standard DLL injection
+- [ ] Build `dexhost.dll` with minimal bootstrap
+- [ ] Signature scanning for gateway registry (port from `phoenix-sigs`; check license compatibility before reuse)
+- [ ] GPUI UI registry discovery (port from `rekindle-desktop`/`rekindle-ui-hook`; check license compatibility before reuse)
+- [ ] Build the `dexnative` crate for GPUI element construction via recovered FFI
+- [ ] Plugin capability `ui`/`native` gates access to native layer
+- [ ] Automatic disable on signature mismatch (safe fallback to proxy-only)
+- [ ] **Acceptance**: Native layer loads, injects test UI element, disables safely on mismatch
+
+*The third-party projects named above are references only; review their licenses before reusing any code.*
+
+### Milestone 4: Plugin Ecosystem & Polish
+- [ ] Example plugins: `logger`, `theme-tweaker`, `message-editor`, `ui-hider`
+- [ ] Plugin config UI (in-client via native, or external tool)
+- [ ] Auto-update check for plugins (GitHub releases)
+- [ ] Migration tool for plugin settings across versions
+- [ ] **Acceptance**: 3+ working example plugins, config UI works
+
+### Milestone 5: Distribution & Hardening
+- [ ] Installer (NSIS) for `dexcli.exe` + `dexhost.dll`
+- [ ] Uninstaller with clean safe-mode restoration
+- [ ] Self-update mechanism for CLI/proxy
+- [ ] Crash reporting (local only, no telemetry)
+- [ ] **Acceptance**: One-click install/uninstall, safe mode verified
+
+## Constraints (Non-Negotiable)
+
+- **Never** read, store, log, or transmit user tokens, passwords, or message content beyond what a feature strictly needs in memory. **No telemetry.**
+- **No** self-botting or automated actions on the user's account.
+- **Do not** commit or redistribute Discord binaries, assets, or decompiled code.
+- **Write our own code.** Other projects may be studied, but check licenses and ask before reusing.
+- A crashing plugin **must not** take down the client where technically possible.
+- A client update that breaks a hook **must** disable that hook safely.
+- The user **must always** be able to start the client without the mod (safe mode), even when the mod is broken.
+- Modding violates Discord's ToS. Test on a secondary account.
+
+## License
+
+Dexcord is free software licensed under the GNU General Public License v3.0 only (GPL-3.0-only). See `LICENSE` for the full license text.

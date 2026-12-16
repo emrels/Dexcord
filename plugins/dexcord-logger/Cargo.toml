@@ -1,0 +1,26 @@
+[package]
+name = "dexcord-logger"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+dlmalloc = { version = "0.2", features = ["global"] }
+wit-bindgen = { version = "0.36", features = ["macros"] }
+
+[build-dependencies]
+wit-bindgen-rust = { version = "0.36" }
+wit-parser = { version = "0.220" }
+
+[profile.release]
+strip = true
+lto = true
+panic = "abort"
+
+[profile.dev]
+panic = "abort"

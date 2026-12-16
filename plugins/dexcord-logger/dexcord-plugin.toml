@@ -1,0 +1,14 @@
+name = "dexcord-logger"
+version = "0.1.0"
+description = "Logs gateway events to console for debugging"
+author = "Dexcord Team"
+repository = "https://github.com/emree/dexcord"
+capabilities = ["gateway"]
+entry = "dexcord_logger::init"
+min_api_version = "0.1.0"
+enabled_by_default = true
+
+[settings_schema]
+type = "object"
+properties = {}
+additionalProperties = false

@@ -1,0 +1,21 @@
+name = "dexcord-theme"
+version = "0.1.0"
+description = "Custom theme support for Discord Phoenix"
+author = "Dexcord Team"
+repository = "https://github.com/emree/dexcord"
+capabilities = ["ui", "native"]
+entry = "dexcord_theme::init"
+min_api_version = "0.1.0"
+enabled_by_default = false
+
+[settings_schema]
+type = "object"
+additionalProperties = false
+
+[settings_schema.properties.theme_name]
+type = "string"
+default = "default"
+
+[settings_schema.properties.custom_css]
+type = "string"
+default = ""
