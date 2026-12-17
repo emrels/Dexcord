@@ -192,6 +192,65 @@ impl GpuiBindings {
 
         Ok(result)
     }
+
+    /// Set text on a Div element.
+    /// Calls the recovered `div_set_text` function.
+    ///
+    /// # Safety
+    /// `div` must be a valid `Div*` returned by `div_new`.
+    /// `shared_string` must be a valid `SharedString*` from `create_shared_string`.
+    pub unsafe fn div_set_text(&self, div: *mut u8, shared_string: *mut u8) -> DexResult<()> {
+        let fn_ptr = self
+            .function("div_set_text")
+            .ok_or_else(|| DexError::GpuiFfi {
+                message: "div_set_text not found".to_string(),
+            })?;
+
+        // SAFETY: Calls Discord's div_set_text function.
+        let func: unsafe extern "C" fn(*mut u8, *mut u8) = std::mem::transmute(fn_ptr);
+        func(div, shared_string);
+        Ok(())
+    }
+
+    /// Add a child element to a Div.
+    /// Calls the recovered `div_add_child` function.
+    ///
+    /// # Safety
+    /// `div` must be a valid `Div*`.
+    /// `child` must be a valid `AnyElement*`.
+    pub unsafe fn div_add_child(&self, div: *mut u8, child: *mut u8) -> DexResult<()> {
+        let fn_ptr = self
+            .function("div_add_child")
+            .ok_or_else(|| DexError::GpuiFfi {
+                message: "div_add_child not found".to_string(),
+            })?;
+
+        let func: unsafe extern "C" fn(*mut u8, *mut u8) = std::mem::transmute(fn_ptr);
+        func(div, child);
+        Ok(())
+    }
+
+    /// Set a style property on a Div.
+    /// Calls the recovered `div_set_style` function.
+    ///
+    /// # Safety
+    /// `div` must be a valid `Div*`.
+    pub unsafe fn div_set_style(
+        &self,
+        div: *mut u8,
+        property: *mut u8,
+        value: *mut u8,
+    ) -> DexResult<()> {
+        let fn_ptr = self
+            .function("div_set_style")
+            .ok_or_else(|| DexError::GpuiFfi {
+                message: "div_set_style not found".to_string(),
+            })?;
+
+        let func: unsafe extern "C" fn(*mut u8, *mut u8, *mut u8) = std::mem::transmute(fn_ptr);
+        func(div, property, value);
+        Ok(())
+    }
 }
 
 /// Builder for constructing GPUI elements safely.
@@ -217,9 +276,23 @@ impl ElementBuilder {
 
     /// Set text content on the current element.
     pub fn text(self, text: &str) -> DexResult<Self> {
+        let div = self.root.ok_or_else(|| DexError::GpuiFfi {
+            message: "No root element".to_string(),
+        })?;
         let shared_str = self.bindings.create_shared_string(text)?;
-        // TODO: Set text on div via GPUI API
-        let _ = shared_str; // Suppress unused warning
+        // SAFETY: div is valid from create_div, shared_str from create_shared_string
+        unsafe { self.bindings.div_set_text(div, shared_str)? };
+        Ok(self)
+    }
+
+    /// Add a child element.
+    pub fn child(self, child_builder: ElementBuilder) -> DexResult<Self> {
+        let div = self.root.ok_or_else(|| DexError::GpuiFfi {
+            message: "No root element".to_string(),
+        })?;
+        let child_any = unsafe { child_builder.build()? };
+        // SAFETY: div is valid, child_any is valid from build()
+        unsafe { self.bindings.div_add_child(div, child_any)? };
         Ok(self)
     }
 
@@ -232,5 +305,56 @@ impl ElementBuilder {
             message: "No root element".to_string(),
         })?;
         self.bindings.div_into_any_element(div)
+    }
+}
+
+/// UI Registry handles for injecting elements into Discord's UI.
+pub struct UiRegistry {
+    bindings: Arc<GpuiBindings>,
+    registry_address: usize,
+}
+
+impl UiRegistry {
+    /// Create a new UI registry handle.
+    pub fn new(bindings: Arc<GpuiBindings>, registry_address: usize) -> Self {
+        Self {
+            bindings,
+            registry_address,
+        }
+    }
+
+    /// Insert an AnyElement into the registry.
+    /// Calls the recovered `registry_insert` function.
+    ///
+    /// # Safety
+    /// `element` must be a valid `AnyElement*`.
+    pub unsafe fn insert(&self, element: *mut u8) -> DexResult<()> {
+        let fn_ptr =
+            self.bindings
+                .function("registry_insert")
+                .ok_or_else(|| DexError::GpuiFfi {
+                    message: "registry_insert not found".to_string(),
+                })?;
+
+        let func: unsafe extern "C" fn(usize, *mut u8) = std::mem::transmute(fn_ptr);
+        func(self.registry_address, element);
+        Ok(())
+    }
+
+    /// Remove an element from the registry.
+    ///
+    /// # Safety
+    /// `element` must be a valid `AnyElement*` previously inserted into this registry.
+    pub unsafe fn remove(&self, element: *mut u8) -> DexResult<()> {
+        let fn_ptr =
+            self.bindings
+                .function("registry_remove")
+                .ok_or_else(|| DexError::GpuiFfi {
+                    message: "registry_remove not found".to_string(),
+                })?;
+
+        let func: unsafe extern "C" fn(usize, *mut u8) = std::mem::transmute(fn_ptr);
+        func(self.registry_address, element);
+        Ok(())
     }
 }

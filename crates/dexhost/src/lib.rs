@@ -10,7 +10,7 @@ use dexcore::{init_logging, DexResult};
 use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
 use std::sync::Arc;
-use tracing::{error, info, warn};
+use tracing::{error, info};
 use windows::Win32::Foundation::TRUE;
 
 static HOST: OnceCell<RwLock<Option<Arc<HostContext>>>> = OnceCell::new();
@@ -22,21 +22,12 @@ pub struct HostContext {
 }
 
 impl HostContext {
-    /// Initialize the host context.
-    pub fn new(discord_path: &std::path::Path) -> DexResult<Self> {
-        info!("Initializing Dexcord host context");
-
-        // Initialize native layer (may fail if signatures don't match)
-        let native = match dexnative::NativeLayer::initialize(discord_path) {
-            Ok(layer) => {
-                info!("Native layer initialized successfully");
-                Some(layer)
-            }
-            Err(e) => {
-                warn!("Native layer initialization failed: {}", e);
-                None
-            }
-        };
+    /// Initialize the host context with an optional pre-initialized native layer.
+    pub fn new(native: Option<dexnative::NativeLayer>) -> DexResult<Self> {
+        info!(
+            "Initializing Dexcord host context (native: {})",
+            native.is_some()
+        );
 
         let plugin_host =
             plugin_host::PluginHost::new(native.as_ref().map(|n| Arc::new(n.gpui.clone())))?;

@@ -102,8 +102,8 @@ The manifest is parsed as TOML. YAML syntax inside a TOML value is invalid. Supp
 | `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map |
 | `timers` | Clock access (`now-millis`) | Both | Low | WIT import registered |
 | `web-socket` | External WebSocket connections | Proxy | Medium | WIT import registered; returns `{"error"}` because transport is not wired |
-| `ui` | Inject GPUI elements | Native | High | Accepted by manifest; rejected in proxy-only mode; no WIT interface yet |
-| `native` | Direct FFI access | Native | Critical | Accepted by manifest; rejected in proxy-only mode; no WIT interface yet |
+| `ui` | Inject GPUI elements | Native | High | WIT interface `ui` with `div-new`, `div-set-text`, `div-add-child`, `div-into-any-element`, `registry-insert`, `registry-remove`; requires native layer |
+| `native` | Direct FFI access | Native | Critical | WIT interface `native` with `call`, `get-function-address`, `read-memory`, `write-memory`; requires native layer |
 
 `log` and `settings` are always available and do not require a capability. The runtime registers only the host-import interfaces matching declared capabilities, so a plugin that imports an undeclared interface fails instantiation.
 
@@ -148,6 +148,22 @@ interface websocket {
   close: func(id: string);
 }
 
+interface ui {
+  div-new: func() -> u64;
+  div-set-text: func(div: u64, text: string);
+  div-add-child: func(div: u64, child: u64);
+  div-into-any-element: func(div: u64) -> u64;
+  registry-insert: func(registry: string, element: u64);
+  registry-remove: func(registry: string, element: u64);
+}
+
+interface native {
+  call: func(name: string, args: string) -> string;
+  get-function-address: func(name: string) -> u64;
+  read-memory: func(address: u64, size: u32) -> string;
+  write-memory: func(address: u64, data: string) -> bool;
+}
+
 world plugin {
   import log;
   import settings;
@@ -155,6 +171,8 @@ world plugin {
   import timers;
   import http;
   import websocket;
+  import ui;
+  import native;
 
   export init: func();
   export on-gateway-message: func(direction: string, payload: string) -> string;
@@ -171,6 +189,8 @@ world plugin {
 - **`timers`**: `now-millis` returns milliseconds since the Unix epoch.
 - **`http`**: per the WIT comment, the request envelope is JSON `{"method","url","headers","body"}` and the response envelope is `{"status","headers","body"}` or `{"error"}`. In the current build the transport is not wired, so calls return an error envelope (`{"error": ...}`).
 - **`websocket`**: `connect`/`send` return JSON envelopes; in the current build the transport is not wired and calls return `{"error": ...}`. `close` is a no-op.
+- **`ui`**: Native UI injection interface (requires `ui` capability and native layer). Functions: `div-new` creates a Div element (returns pointer as u64), `div-set-text` sets text content, `div-add-child` adds child element, `div-into-any-element` converts Div to AnyElement, `registry-insert`/`registry-remove` manage elements in UI registries. Returns `0` (null pointer) when native layer not available.
+- **`native`**: Direct FFI access interface (requires `native` capability and native layer). Functions: `call` invokes recovered function by name with JSON args, `get-function-address` returns function pointer, `read-memory`/`write-memory` access process memory. Returns errors when native layer not available. **USE WITH EXTREME CAUTION** - can crash Discord.
 
 ## Entry Point and Exports
 

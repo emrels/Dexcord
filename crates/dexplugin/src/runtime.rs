@@ -32,6 +32,8 @@ pub const STORAGE_INTERFACE: &str = "dexcord:plugin/storage@0.1.0";
 pub const TIMERS_INTERFACE: &str = "dexcord:plugin/timers@0.1.0";
 pub const HTTP_INTERFACE: &str = "dexcord:plugin/http@0.1.0";
 pub const WEBSOCKET_INTERFACE: &str = "dexcord:plugin/websocket@0.1.0";
+pub const UI_INTERFACE: &str = "dexcord:plugin/ui@0.1.0";
+pub const NATIVE_INTERFACE: &str = "dexcord:plugin/native@0.1.0";
 
 /// Export names defined by the plugin world.
 pub const GATEWAY_MESSAGE_EXPORT: &str = "on-gateway-message";
@@ -107,7 +109,10 @@ impl PluginRuntime {
     }
 
     /// Host interfaces registered for a capability set.
-    pub fn imported_interfaces(capabilities: &CapabilitySet) -> Vec<&'static str> {
+    pub fn imported_interfaces(
+        capabilities: &CapabilitySet,
+        native_enabled: bool,
+    ) -> Vec<&'static str> {
         let mut interfaces = vec![LOG_INTERFACE, SETTINGS_INTERFACE];
         if capabilities.has(Capability::Storage) {
             interfaces.push(STORAGE_INTERFACE);
@@ -120,6 +125,14 @@ impl PluginRuntime {
         }
         if capabilities.has(Capability::WebSocket) {
             interfaces.push(WEBSOCKET_INTERFACE);
+        }
+        if native_enabled {
+            if capabilities.has(Capability::Ui) {
+                interfaces.push(UI_INTERFACE);
+            }
+            if capabilities.has(Capability::Native) {
+                interfaces.push(NATIVE_INTERFACE);
+            }
         }
         interfaces
     }
@@ -209,7 +222,7 @@ impl PluginRuntime {
         debug!(
             plugin = %plugin.manifest.name,
             entry = entry_name,
-            interfaces = ?PluginRuntime::imported_interfaces(&store.data().capabilities),
+            interfaces = ?PluginRuntime::imported_interfaces(&store.data().capabilities, self.options.native_enabled),
             "Plugin instantiated"
         );
 
@@ -240,6 +253,14 @@ impl PluginRuntime {
         }
         if capabilities.has(Capability::WebSocket) {
             add_websocket_interface(&mut linker)?;
+        }
+        if self.options.native_enabled {
+            if capabilities.has(Capability::Ui) {
+                add_ui_interface(&mut linker)?;
+            }
+            if capabilities.has(Capability::Native) {
+                add_native_interface(&mut linker)?;
+            }
         }
 
         Ok(linker)
@@ -435,6 +456,150 @@ fn truncate_message(message: &str) -> String {
 
 fn host_error_envelope(message: &str) -> String {
     serde_json::json!({ "error": message }).to_string()
+}
+
+/// Add UI interface for native UI injection.
+fn add_ui_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
+    let mut interface = linker
+        .instance(UI_INTERFACE)
+        .map_err(|e| DexError::plugin(format!("Failed to define `{UI_INTERFACE}`: {e}")))?;
+
+    // div-new: func() -> u64
+    interface
+        .func_wrap(
+            "div-new",
+            |_store: StoreContextMut<'_, PluginState>, (): ()| {
+                // TODO: Call into native layer to create Div
+                // For now, return 0 (null pointer) - will be implemented when native layer is wired
+                Ok((0u64,))
+            },
+        )
+        .map_err(|e| DexError::plugin(format!("Failed to define `ui.div-new`: {e}")))?;
+
+    // div-set-text: func(div: u64, text: string)
+    interface
+        .func_wrap(
+            "div-set-text",
+            |_store: StoreContextMut<'_, PluginState>, (div, text): (u64, String)| {
+                // TODO: Call into native layer to set text on Div
+                let _ = (div, text);
+                Ok(())
+            },
+        )
+        .map_err(|e| DexError::plugin(format!("Failed to define `ui.div-set-text`: {e}")))?;
+
+    // div-add-child: func(div: u64, child: u64)
+    interface
+        .func_wrap(
+            "div-add-child",
+            |_store: StoreContextMut<'_, PluginState>, (div, child): (u64, u64)| {
+                // TODO: Call into native layer to add child
+                let _ = (div, child);
+                Ok(())
+            },
+        )
+        .map_err(|e| DexError::plugin(format!("Failed to define `ui.div-add-child`: {e}")))?;
+
+    // div-into-any-element: func(div: u64) -> u64
+    interface
+        .func_wrap(
+            "div-into-any-element",
+            |_store: StoreContextMut<'_, PluginState>, (div,): (u64,)| {
+                // TODO: Call into native layer to convert Div to AnyElement
+                let _ = div;
+                Ok((0u64,))
+            },
+        )
+        .map_err(|e| {
+            DexError::plugin(format!("Failed to define `ui.div-into-any-element`: {e}"))
+        })?;
+
+    // registry-insert: func(registry: string, element: u64)
+    interface
+        .func_wrap(
+            "registry-insert",
+            |_store: StoreContextMut<'_, PluginState>, (registry, element): (String, u64)| {
+                // TODO: Call into native layer to insert element into registry
+                let _ = (registry, element);
+                Ok(())
+            },
+        )
+        .map_err(|e| DexError::plugin(format!("Failed to define `ui.registry-insert`: {e}")))?;
+
+    // registry-remove: func(registry: string, element: u64)
+    interface
+        .func_wrap(
+            "registry-remove",
+            |_store: StoreContextMut<'_, PluginState>, (registry, element): (String, u64)| {
+                // TODO: Call into native layer to remove element from registry
+                let _ = (registry, element);
+                Ok(())
+            },
+        )
+        .map_err(|e| DexError::plugin(format!("Failed to define `ui.registry-remove`: {e}")))?;
+
+    Ok(())
+}
+
+/// Add native interface for direct FFI access.
+fn add_native_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
+    let mut interface = linker
+        .instance(NATIVE_INTERFACE)
+        .map_err(|e| DexError::plugin(format!("Failed to define `{NATIVE_INTERFACE}`: {e}")))?;
+
+    // call: func(name: string, args: string) -> string
+    interface
+        .func_wrap(
+            "call",
+            |_store: StoreContextMut<'_, PluginState>, (name, args): (String, String)| {
+                // TODO: Call recovered function by name with args
+                let _ = (name, args);
+                Ok((host_error_envelope("native FFI not yet wired"),))
+            },
+        )
+        .map_err(|e| DexError::plugin(format!("Failed to define `native.call`: {e}")))?;
+
+    // get-function-address: func(name: string) -> u64
+    interface
+        .func_wrap(
+            "get-function-address",
+            |_store: StoreContextMut<'_, PluginState>, (name,): (String,)| {
+                // TODO: Return address of recovered function
+                let _ = name;
+                Ok((0u64,))
+            },
+        )
+        .map_err(|e| {
+            DexError::plugin(format!(
+                "Failed to define `native.get-function-address`: {e}"
+            ))
+        })?;
+
+    // read-memory: func(address: u64, size: u32) -> string
+    interface
+        .func_wrap(
+            "read-memory",
+            |_store: StoreContextMut<'_, PluginState>, (address, size): (u64, u32)| {
+                // TODO: Read memory at address
+                let _ = (address, size);
+                Ok((host_error_envelope("native FFI not yet wired"),))
+            },
+        )
+        .map_err(|e| DexError::plugin(format!("Failed to define `native.read-memory`: {e}")))?;
+
+    // write-memory: func(address: u64, data: string) -> bool
+    interface
+        .func_wrap(
+            "write-memory",
+            |_store: StoreContextMut<'_, PluginState>, (address, data): (u64, String)| {
+                // TODO: Write memory at address
+                let _ = (address, data);
+                Ok((false,))
+            },
+        )
+        .map_err(|e| DexError::plugin(format!("Failed to define `native.write-memory`: {e}")))?;
+
+    Ok(())
 }
 
 /// Running plugin instance.

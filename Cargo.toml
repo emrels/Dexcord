@@ -7,6 +7,7 @@ members = [
     "crates/dexnative",
     "crates/dexhost",
     "crates/dexcli",
+    "crates/dexside",
 ]
 exclude = ["dev"]
 

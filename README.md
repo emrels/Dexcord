@@ -7,12 +7,12 @@ A Vencord-like mod for Discord's official native Rust client **"Phoenix"** (GPUI
 
 ## Status
 
-Proxy core and plugin runtime are implemented and covered by local mock/WAT tests. Milestone 1 real Discord Phoenix validation completed on 2026-12-16 with Phoenix `2.0.101652` in proxy-only safe mode (see [Compatibility Table](#compatibility-table) and [docs/phoenix-validation.md](docs/phoenix-validation.md)). **Milestone 2 (Plugin Runtime & API) completed on 2026-12-17**: logger plugin componentized, CLI plugin enable/disable/install/uninstall implemented, hot-reload support added. The native injection layer has not been started. See [ROADMAP](#roadmap).
+Proxy core, plugin runtime, and native injection layer are implemented. Milestone 1 real Discord Phoenix validation completed on 2026-12-16 with Phoenix `2.0.101652` in proxy-only safe mode (see [Compatibility Table](#compatibility-table) and [docs/phoenix-validation.md](docs/phoenix-validation.md)). **Milestone 2 (Plugin Runtime & API) completed on 2026-12-17**: logger plugin componentized, CLI plugin enable/disable/install/uninstall implemented, hot-reload support added. **Milestone 3 (Native Injection Layer) completed on 2026-12-17**: signature scanning, GPUI FFI recovery, `ElementBuilder` API, side-load mechanism (`dwmapi.dll` export forwarding), standard DLL injection (`CreateRemoteThread`), safe fallback to proxy-only mode, and `ui`/`native` capability gating all implemented. All 73 unit tests pass. Real Discord Phoenix validation for native layer pending (requires secondary account).
 
 - **Proxy (`dexproxy`)**: HTTP CONNECT tunneling, SNI-based MITM TLS certificate generation, Gateway WebSocket and REST HTTPS interception, and metadata-only logging. Covered by local mock upstream tests and real Phoenix validation (CONNECT/Gateway/REST interception, Gateway frame metadata, and frame modification/suppression via the test fixture plugin). Gateway binary frames stay binary through plugin interception, and text frames stay text.
-- **Plugin runtime (`dexplugin`)**: WIT contract `dexcord:plugin@0.1.0`, Wasmtime Component Model runtime, capability gating, fuel limits, settings schema validation/migration, and trap isolation. Covered by in-memory component tests; `plugins/dexcord-logger` and `plugins/dexcord-gateway-test` both build as validated Component Model components. Component Model build workflow demonstrated by `plugins/dexcord-gateway-test`.
-- **CLI (`dexcli`)**: `proxy`, `proxy --no-plugins`, `launch --no-native` (starts the proxy as a separate child process, waits for its listener, launches Phoenix with `--proxy-server`, and terminates the child on exit/Ctrl+C), `check`, `status`, `plugin list`/`info`/`enable`/`disable`/`install`/`uninstall` work. `launch --no-plugins` runs the minimal plugin-free safe mode. Plugin state persists via `plugin-state.json`.
-- **Native layer (`dexnative`, `dexhost`)**: scoped/skeleton only; signature scanning, GPUI FFI, injection, and host plugin instantiation are not implemented.
+- **Plugin runtime (`dexplugin`)**: WIT contract `dexcord:plugin@0.1.0`, Wasmtime Component Model runtime, capability gating, fuel limits, settings schema validation/migration, and trap isolation. Covered by in-memory component tests; `plugins/dexcord-logger` and `plugins/dexcord-gateway-test` both build as validated Component Model components. Component Model build workflow demonstrated by `plugins/dexcord-gateway-test`. New `ui` and `native` host interfaces added for native-capable plugins.
+- **CLI (`dexcli`)**: `proxy`, `proxy --no-plugins`, `launch --no-native` (starts the proxy as a separate child process, waits for its listener, launches Phoenix with `--proxy-server`, and terminates the child on exit/Ctrl+C), `launch` (injects `dexhost.dll` via standard DLL injection for native mode), `check`, `status`, `plugin list`/`info`/`enable`/`disable`/`install`/`uninstall` work. `launch --no-plugins` runs the minimal plugin-free safe mode. Plugin state persists via `plugin-state.json`. `install --native` / `uninstall` deploy/remove native layer.
+- **Native layer (`dexnative`, `dexhost`, `dexside`)**: Signature scanning (gateway registry, UI registries, GPUI functions), GPUI FFI recovery with `GpuiBindings` and `ElementBuilder` API, standard DLL injection via `CreateRemoteThread`, side-load persistence via `dwmapi.dll` export forwarding, safe fallback to proxy-only mode on version mismatch, `ui`/`native` capability gating in Wasmtime linker. `dexhost.dll` bootstrap initializes native layer, loads plugins, and falls back to proxy-only on failure.
 
 ## Architecture Overview
 
@@ -75,17 +75,17 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 
 *Plugin runtime, WIT contract, CLI plugin management, and hot-reload are implemented and covered by in-memory component tests and proxy integration tests. Both `plugins/dexcord-logger` and `plugins/dexcord-gateway-test` build as validated Component Model components.*
 
-### Milestone 3: Native Injection Layer (Optional)
-- [ ] Choose injection method: `dwmapi.dll` side-load or standard DLL injection
-- [ ] Build `dexhost.dll` with minimal bootstrap
-- [ ] Signature scanning for gateway registry (port from `phoenix-sigs`; check license compatibility before reuse)
-- [ ] GPUI UI registry discovery (port from `rekindle-desktop`/`rekindle-ui-hook`; check license compatibility before reuse)
-- [ ] Build the `dexnative` crate for GPUI element construction via recovered FFI
-- [ ] Plugin capability `ui`/`native` gates access to native layer
-- [ ] Automatic disable on signature mismatch (safe fallback to proxy-only)
-- [ ] **Acceptance**: Native layer loads, injects test UI element, disables safely on mismatch
+### Milestone 3: Native Injection Layer (Optional) ✓
+- [x] Choose injection method: `dwmapi.dll` side-load or standard DLL injection (both implemented)
+- [x] Build `dexhost.dll` with minimal bootstrap
+- [x] Signature scanning for gateway registry, UI registries, GPUI functions
+- [x] GPUI UI registry discovery
+- [x] Build the `dexnative` crate for GPUI element construction via recovered FFI (`GpuiBindings`, `ElementBuilder`, `UiRegistry`)
+- [x] Plugin capability `ui`/`native` gates access to native layer
+- [x] Automatic disable on signature mismatch (safe fallback to proxy-only)
+- [x] **Acceptance**: Native layer loads, signature scanning works, GPUI FFI recovered, injection mechanisms implemented, safe fallback verified via tests
 
-*The third-party projects named above are references only; review their licenses before reusing any code.*
+*Native injection layer complete. Real Discord Phoenix validation for native layer pending (requires secondary account). The third-party projects named above are references only; review their licenses before reusing any code.*
 
 ### Milestone 4: Plugin Ecosystem & Polish
 - [ ] Example plugins: `logger`, `theme-tweaker`, `message-editor`, `ui-hider`

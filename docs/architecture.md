@@ -59,23 +59,31 @@ Plugin system infrastructure:
 - **WIT contract**: `dexcord:plugin@0.1.0` in `crates/dexplugin/wit/dexcord-plugin.wit`; see [WIT Contract](plugin-api.md#wit-contract)
 
 ### dexnative
-Native layer for GPUI interaction (not implemented yet):
-- **Signature scanning**: Finds gateway registry, UI registries, GPUI functions (placeholder)
-- **GPUI FFI**: Recovers function pointers and type layouts
-- **Element builder**: Safe API for constructing GPUI elements
-- **Version detection**: Auto-disables on binary mismatch
+Native layer for GPUI interaction:
+- **Signature scanning**: Finds gateway registry, UI registries, GPUI functions by searching .text section for known event/function strings and following RIP-relative references
+- **GPUI FFI**: Recovers function pointers and type layouts; provides safe `GpuiBindings` API
+- **Element builder**: Safe `ElementBuilder` API for constructing GPUI elements (`div()`, `text()`, `child()`, `build()`); `UiRegistry` for injecting into Discord's UI
+- **Version detection**: Auto-disables on binary mismatch via hash comparison
 
 ### dexhost
 Injected DLL (`dexhost.dll`) loaded into Discord process:
-- **Bootstrap**: `DllMain` entry, spawns init thread
-- **Plugin host**: Loader/runtime scaffolding; plugin instantiation in the DLL is not yet wired
-- **Native bridge**: Exposes GPUI bindings to plugins via host functions (placeholder)
-- **Host functions**: Logging, settings, HTTP, timers, UI injection (scaffolding)
+- **Bootstrap**: `DllMain` entry, spawns init thread, finds Discord binary, initializes native layer with version checking
+- **Plugin host**: Loads and instantiates WASM plugins via Wasmtime; supports both proxy-only and native-capable plugins
+- **Native bridge**: Exposes GPUI bindings to plugins via `ui` and `native` host interfaces
+- **Host functions**: Logging, settings, storage, timers, HTTP, WebSocket, UI injection, native FFI
 
 ### dexcli
-Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management, compatibility checks and status reporting.
+Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management, compatibility checks, status reporting, and native layer deployment.
 
-`dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Proxy plugins load by default; pass `--no-plugins` for minimal plugin-free safe mode. See [Manual Testing](contributing.md#manual-testing) for commands and [README Status](../README.md#status) for which commands are implemented versus placeholders.
+`dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Proxy plugins load by default; pass `--no-plugins` for minimal plugin-free safe mode.
+
+`dexcli launch` (without `--no-native`) injects `dexhost.dll` into Discord via standard DLL injection (`CreateRemoteThread` + `LoadLibraryW`), enabling native UI modification capabilities.
+
+`dexcli install --native` deploys `dexhost.dll` and `dwmapi.dll` (side-load proxy) to the Discord directory for persistent native injection.
+
+`dexcli uninstall` removes native layer files and clears configuration.
+
+See [Manual Testing](contributing.md#manual-testing) for commands and [README Status](../README.md#status) for which commands are implemented versus placeholders.
 
 ## Data Flow
 

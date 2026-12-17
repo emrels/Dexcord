@@ -4,7 +4,9 @@ use dexcore::{DexConfig, DexError, DexResult};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
+
+use crate::injector::inject_dll;
 
 /// Resolve the Discord Phoenix executable to launch.
 ///
@@ -126,9 +128,10 @@ pub fn proxy_command_args(
     args
 }
 
-/// Run the proxy-only launch flow: spawn the proxy child process, wait for it
-/// to accept connections, launch Phoenix with `--proxy-server`, and terminate
-/// both processes when Phoenix exits or Ctrl+C is received.
+/// Run the launch flow: spawn the proxy child process, wait for it
+/// to accept connections, launch Phoenix with `--proxy-server`, optionally
+/// inject the native layer, and terminate both processes when Phoenix exits
+/// or Ctrl+C is received.
 pub async fn run_launch(
     discord_path: Option<PathBuf>,
     no_native: bool,
@@ -136,12 +139,6 @@ pub async fn run_launch(
     config_path: &Path,
     config: &DexConfig,
 ) -> DexResult<()> {
-    if no_native {
-        info!("Launching Discord in safe mode (proxy only, no native injection)");
-    } else {
-        warn!("Native injection is not implemented yet; launching in proxy-only mode");
-    }
-
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let phoenix = resolve_phoenix_executable(
         discord_path.as_deref(),
@@ -190,9 +187,51 @@ pub async fn run_launch(
         }
     };
 
+    // Get Discord process ID for potential native injection
+    let discord_pid = discord
+        .id()
+        .ok_or_else(|| DexError::injection("Failed to get Discord process ID".to_string()))?;
+
     println!("Proxy ready at {proxy_url}");
-    println!("Phoenix: {}", phoenix.display());
-    println!("Safe mode: {no_native}");
+    println!("Phoenix: {} (PID: {})", phoenix.display(), discord_pid);
+
+    // Native injection if enabled
+    if !no_native {
+        println!("Native injection: enabled");
+        info!("Waiting for Discord to initialize before injection...");
+        // Give Discord a moment to start up and load initial modules
+        tokio::time::sleep(Duration::from_secs(2)).await;
+
+        // Locate dexhost.dll next to the CLI executable
+        let dexhost_path = current_exe
+            .parent()
+            .map(|p| p.join("dexhost.dll"))
+            .unwrap_or_else(|| PathBuf::from("dexhost.dll"));
+
+        if dexhost_path.exists() {
+            info!("Injecting native layer from {}", dexhost_path.display());
+            match inject_dll(discord_pid, &dexhost_path) {
+                Ok(()) => {
+                    info!("Native layer injected successfully");
+                    println!("Native layer: injected");
+                }
+                Err(e) => {
+                    error!("Native injection failed: {}", e);
+                    println!("Native layer: FAILED - {}", e);
+                    // Continue in proxy-only mode as fallback
+                }
+            }
+        } else {
+            warn!(
+                "dexhost.dll not found at {}, skipping native injection",
+                dexhost_path.display()
+            );
+            println!("Native layer: NOT FOUND (dexhost.dll missing)");
+        }
+    } else {
+        println!("Native injection: disabled (safe mode)");
+    }
+
     println!("Press Ctrl+C to stop Dexcord and Discord...");
 
     enum LaunchExit {

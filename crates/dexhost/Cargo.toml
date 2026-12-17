@@ -16,6 +16,7 @@ parking_lot = { workspace = true }
 once_cell = { workspace = true }
 tracing = { workspace = true }
 windows = { workspace = true }
+tokio = { workspace = true }
 
 [lib]
 crate-type = ["cdylib", "staticlib"]
