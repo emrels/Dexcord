@@ -12,12 +12,18 @@ pub struct PluginHost {
     runtime: PluginRuntime,
     loader: PluginLoader,
     gpui_bindings: Option<Arc<GpuiBindings>>,
+    instances: parking_lot::RwLock<Vec<dexplugin::runtime::PluginInstance>>,
 }
 
 impl PluginHost {
     /// Create a new plugin host.
     pub fn new(gpui_bindings: Option<Arc<GpuiBindings>>) -> DexResult<Self> {
-        let runtime = PluginRuntime::new()?;
+        // Native layer enables ui/native capabilities
+        let native_enabled = gpui_bindings.is_some();
+        let runtime = PluginRuntime::with_options(dexplugin::runtime::RuntimeOptions {
+            native_enabled,
+            ..Default::default()
+        })?;
 
         let plugins_dir = dexcore::data_dir().join("plugins");
         let builtin_dir = std::env::current_exe()
@@ -31,11 +37,12 @@ impl PluginHost {
             runtime,
             loader,
             gpui_bindings,
+            instances: parking_lot::RwLock::new(Vec::new()),
         })
     }
 
-    /// Load all plugins.
-    pub fn load_plugins(&self) -> DexResult<()> {
+    /// Load and instantiate all enabled plugins.
+    pub async fn load_plugins(&self) -> DexResult<()> {
         let manifests = self.loader.load_all()?;
         info!("Loaded {} plugin manifests", manifests.len());
 
@@ -58,13 +65,24 @@ impl PluginHost {
                 continue;
             }
 
-            // Load plugin WASM
-            if let Some(_loaded) = self.loader.get_loaded(&manifest.name) {
-                // TODO: Instantiate and run plugin
-                info!(
-                    "Plugin '{}' loaded (instantiation not yet implemented)",
-                    manifest.name
-                );
+            // Load plugin WASM bytes
+            let loaded = match self.loader.get_loaded(&manifest.name) {
+                Some(l) => l,
+                None => {
+                    warn!("Plugin '{}' has no WASM component, skipping", manifest.name);
+                    continue;
+                }
+            };
+
+            // Instantiate plugin
+            match self.runtime.instantiate(&loaded).await {
+                Ok(instance) => {
+                    info!("Plugin '{}' instantiated successfully", manifest.name);
+                    self.instances.write().push(instance);
+                }
+                Err(e) => {
+                    warn!("Failed to instantiate plugin '{}': {}", manifest.name, e);
+                }
             }
         }
 
@@ -74,5 +92,12 @@ impl PluginHost {
     /// Get the plugin runtime.
     pub fn runtime(&self) -> &PluginRuntime {
         &self.runtime
+    }
+
+    /// Get mutable access to plugin instances for event dispatch.
+    pub fn instances(
+        &self,
+    ) -> parking_lot::RwLockWriteGuard<'_, Vec<dexplugin::runtime::PluginInstance>> {
+        self.instances.write()
     }
 }

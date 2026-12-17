@@ -124,7 +124,7 @@ async fn runtime_always_provides_log_and_settings() {
     runtime.instantiate(&plugin).await.unwrap();
 
     let interfaces =
-        PluginRuntime::imported_interfaces(&plugin.manifest.capabilities.iter().copied().collect());
+        PluginRuntime::imported_interfaces(&plugin.manifest.capabilities.iter().copied().collect(), false);
     assert!(interfaces.contains(&"dexcord:plugin/log@0.1.0"));
     assert!(interfaces.contains(&"dexcord:plugin/settings@0.1.0"));
 }

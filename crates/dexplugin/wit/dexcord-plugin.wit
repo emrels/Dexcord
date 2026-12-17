@@ -9,6 +9,8 @@
 // - `timers`   -> `timers` capability
 // - `http`     -> `http` capability
 // - `websocket` -> `web-socket` capability (manifest name)
+// - `ui`       -> `ui` capability (native layer required)
+// - `native`   -> `native` capability (native layer required)
 //
 // Host-called exports: the proxy interceptor instantiates plugins declaring
 // `gateway` or `rest` and calls matching exports present on the plugin.
@@ -64,6 +66,57 @@ interface websocket {
   close: func(id: string);
 }
 
+/// Native UI injection gated by the `ui` capability.
+///
+/// Allows plugins to construct and inject GPUI elements into Discord's UI.
+/// Only available when the native injection layer is active.
+interface ui {
+  /// Create a new Div element.
+  div-new: func() -> u64;
+
+  /// Set text content on a Div.
+  /// `div` is a pointer returned by `div-new`.
+  /// `text` is a UTF-8 string.
+  div-set-text: func(div: u64, text: string);
+
+  /// Add a child element to a Div.
+  /// `div` and `child` are pointers returned by `div-new` or similar.
+  div-add-child: func(div: u64, child: u64);
+
+  /// Convert a Div to AnyElement for registry insertion.
+  div-into-any-element: func(div: u64) -> u64;
+
+  /// Insert an element into a UI registry.
+  /// `registry` is a well-known registry name (e.g., "switcher", "chat_bar").
+  /// `element` is an AnyElement pointer from `div-into-any-element`.
+  registry-insert: func(registry: string, element: u64);
+
+  /// Remove an element from a UI registry.
+  registry-remove: func(registry: string, element: u64);
+}
+
+/// Direct FFI access gated by the `native` capability.
+///
+/// Provides low-level access to recovered Discord/GPUI function pointers.
+/// Only available when the native injection layer is active.
+/// USE WITH EXTREME CAUTION - can crash Discord.
+interface native {
+  /// Call a recovered function by name.
+  /// `name` is the function name (e.g., "div_new", "str_into_shared_string").
+  /// `args` is a JSON array of arguments (numbers = pointers/integers).
+  /// Returns a JSON object with `result` (pointer as number) or `error`.
+  call: func(name: string, args: string) -> string;
+
+  /// Get the address of a recovered function.
+  get-function-address: func(name: string) -> u64;
+
+  /// Read memory at an address.
+  read-memory: func(address: u64, size: u32) -> string;
+
+  /// Write memory at an address.
+  write-memory: func(address: u64, data: string) -> bool;
+}
+
 /// Plugin world exported by every Dexcord component.
 world plugin {
   import log;
@@ -72,6 +125,8 @@ world plugin {
   import timers;
   import http;
   import websocket;
+  import ui;
+  import native;
 
   /// Called once after instantiation. Must not trap.
   export init: func();

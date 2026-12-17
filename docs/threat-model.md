@@ -90,14 +90,14 @@ The following controls are planned or assumed in documentation but are **not cur
 
 ### Native Layer and Host DLL
 
-- **Signature scanning and GPUI FFI are placeholders**: `dexnative` does not yet locate real signatures or call GPUI functions; injection and auto-disable behavior are not implemented.
-- **No injection mechanism yet**: `dexhost.dll` is built as a cdylib but installation/injection, safe-mode switching, and unload behavior are not implemented.
-- **In-process crash risk**: Once native hooks are implemented, a bug in `dexhost`/`dexnative` could crash the Discord process; the planned mitigation is auto-disable on signature mismatch and keeping proxy mode independent.
-- **`dexhost` plugin host instantiation**: The DLL's plugin host currently holds loader/runtime scaffolding and does not yet create the plugin interceptor or expose host functions through the host runtime.
+- **Signature scanning and GPUI FFI implemented**: `dexnative` locates signatures by searching .text section for known event/function strings and following RIP-relative references; `GpuiBindings` recovers function pointers; `ElementBuilder` provides safe API for GPUI element construction.
+- **Injection mechanisms implemented**: Standard DLL injection via `CreateRemoteThread` + `LoadLibraryW` in `dexcli::injector`; side-load persistence via `dexside` crate (`dwmapi.dll` export forwarding with .def file); `dexcli install --native` / `uninstall` deploy/remove native layer.
+- **In-process crash risk**: Auto-disable on signature mismatch and fallback to proxy-only mode mitigates crash risk; proxy mode remains independent and always available.
+- **`dexhost` plugin host instantiation**: `HostContext` initializes with optional native layer; `PluginHost` loads and instantiates plugins via Wasmtime; `ui`/`native` host interfaces registered in Wasmtime linker when capabilities declared and native layer enabled.
 
 ### CLI, Installer, and Supply Chain
 
-- **Install/uninstall placeholders**: `dexcli install`, `dexcli uninstall`, and plugin mutation commands do not modify the system or plugin directory yet. Real validation requires manually trusting and removing the temporary CA certificate in the CurrentUser Root store.
+- **Install/uninstall implemented**: `dexcli install --native` deploys `dexhost.dll` and `dwmapi.dll` (side-load proxy) to Discord directory; `dexcli uninstall` removes native layer files and clears configuration. CA certificate management still requires manual trust/removal in CurrentUser Root store.
 - **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds/validates the gateway test fixture. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
 - **Third-party references**: The roadmap mentions `phoenix-sigs` and `rekindle-desktop`/`rekindle-ui-hook` as references only. Verify license compatibility and audit any code before reuse; do not copy code from them without review.
 

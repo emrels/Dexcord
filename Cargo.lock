@@ -745,6 +745,8 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "windows",
+ "windows-targets 0.52.6",
 ]
 
 [[package]]
@@ -774,6 +776,7 @@ dependencies = [
  "dexplugin",
  "once_cell",
  "parking_lot",
+ "tokio",
  "tracing",
  "wasmtime",
  "windows",
@@ -829,6 +832,17 @@ dependencies = [
  "tracing",
  "url",
  "webpki-roots",
+]
+
+[[package]]
+name = "dexside"
+version = "0.1.0"
+dependencies = [
+ "dexcore",
+ "once_cell",
+ "parking_lot",
+ "tracing",
+ "windows",
 ]
 
 [[package]]
