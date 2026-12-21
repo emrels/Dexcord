@@ -746,7 +746,7 @@ dependencies = [
  "tokio",
  "tracing",
  "windows",
- "windows-targets 0.52.6",
+ "windows-targets 0.53.5",
 ]
 
 [[package]]
