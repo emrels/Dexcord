@@ -50,6 +50,11 @@ pub struct PluginManifest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings_schema: Option<serde_json::Value>,
 
+    /// Version of the settings layout. Raise it when stored settings must be
+    /// migrated to match a new schema.
+    #[serde(default = "default_settings_version")]
+    pub settings_version: u32,
+
     /// Default settings values
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_settings: Option<serde_json::Value>,
@@ -61,6 +66,10 @@ pub struct PluginManifest {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_settings_version() -> u32 {
+    1
 }
 
 fn default_entry() -> String {

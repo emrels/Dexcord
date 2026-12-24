@@ -125,6 +125,7 @@ fn manifest(name: &str, capabilities: &[Capability]) -> PluginManifest {
         min_api_version: "0.1.0".to_string(),
         max_api_version: None,
         settings_schema: None,
+        settings_version: 1,
         default_settings: None,
         enabled_by_default: true,
     }
@@ -264,7 +265,10 @@ async fn gateway_test_plugin_component_modifies_and_suppresses_c2s_frames() {
         instance_id: Uuid::new_v4(),
     };
     let runtime = PluginRuntime::new().expect("runtime");
-    let instance = runtime.instantiate(&plugin).await.expect("instantiate fixture");
+    let instance = runtime
+        .instantiate(&plugin)
+        .await
+        .expect("instantiate fixture");
     let mut interceptor = PluginProxyInterceptor::new();
     interceptor.add_plugin(instance);
     let interceptor = Arc::new(interceptor);
@@ -282,14 +286,23 @@ async fn gateway_test_plugin_component_modifies_and_suppresses_c2s_frames() {
             let value: serde_json::Value = serde_json::from_str(&text).expect("modified JSON");
             assert_eq!(value.get("op").and_then(|v| v.as_u64()), Some(40));
             assert_eq!(value.get("d").and_then(|v| v.as_u64()), Some(123));
-            assert_eq!(value.get("dexcord_test").and_then(|v| v.as_bool()), Some(true));
+            assert_eq!(
+                value.get("dexcord_test").and_then(|v| v.as_bool()),
+                Some(true)
+            );
         }
         other => panic!("expected modified Text frame, got {other:?}"),
     }
 
     for (direction, payload) in [
-        (GatewayDirection::ClientToServer, "{\"op\":41,\"d\":\"session\"}"),
-        (GatewayDirection::ClientToServer, "{\"op\":0,\"t\":\"TYPING_START\"}"),
+        (
+            GatewayDirection::ClientToServer,
+            "{\"op\":41,\"d\":\"session\"}",
+        ),
+        (
+            GatewayDirection::ClientToServer,
+            "{\"op\":0,\"t\":\"TYPING_START\"}",
+        ),
     ] {
         let action = interceptor
             .on_gateway_message(GatewayMessage {
@@ -305,7 +318,10 @@ async fn gateway_test_plugin_component_modifies_and_suppresses_c2s_frames() {
 
     for (direction, payload) in [
         (GatewayDirection::ServerToClient, "{\"op\":40,\"d\":123}"),
-        (GatewayDirection::ClientToServer, "{\"op\":0,\"t\":\"READY\"}"),
+        (
+            GatewayDirection::ClientToServer,
+            "{\"op\":0,\"t\":\"READY\"}",
+        ),
     ] {
         let action = interceptor
             .on_gateway_message(GatewayMessage {
@@ -339,7 +355,10 @@ async fn logger_plugin_component_loads_and_handles_gateway_frames() {
         instance_id: Uuid::new_v4(),
     };
     let runtime = PluginRuntime::new().expect("runtime");
-    let instance = runtime.instantiate(&plugin).await.expect("instantiate logger component");
+    let instance = runtime
+        .instantiate(&plugin)
+        .await
+        .expect("instantiate logger component");
     let manifest_name = instance.manifest_name().to_string();
     let mut interceptor = PluginProxyInterceptor::new();
     interceptor.add_plugin(instance);
@@ -385,8 +404,15 @@ async fn interceptor_hot_reload_add_remove_plugins() {
 
     // Add first plugin (suppress component)
     let runtime = PluginRuntime::new().expect("runtime");
-    let plugin1 = loaded("suppress-plugin", &[Capability::Gateway], SUPPRESS_COMPONENT);
-    let instance1 = runtime.instantiate(&plugin1).await.expect("instantiate plugin 1");
+    let plugin1 = loaded(
+        "suppress-plugin",
+        &[Capability::Gateway],
+        SUPPRESS_COMPONENT,
+    );
+    let instance1 = runtime
+        .instantiate(&plugin1)
+        .await
+        .expect("instantiate plugin 1");
     interceptor.add_plugin(instance1);
 
     // Verify plugin is loaded
@@ -405,7 +431,10 @@ async fn interceptor_hot_reload_add_remove_plugins() {
 
     // Add second plugin (modify component)
     let plugin2 = loaded("modify-plugin", &[Capability::Gateway], MODIFY_COMPONENT);
-    let instance2 = runtime.instantiate(&plugin2).await.expect("instantiate plugin 2");
+    let instance2 = runtime
+        .instantiate(&plugin2)
+        .await
+        .expect("instantiate plugin 2");
     interceptor.add_plugin(instance2);
 
     // Verify both plugins loaded

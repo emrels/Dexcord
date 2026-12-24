@@ -56,6 +56,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `max_api_version` | No | — | Optional exclusive upper bound (`api < max`) |
 | `enabled_by_default` | No | `true` | Auto-enable on install |
 | `settings_schema` | No | — | JSON Schema subset as a TOML table/inline table |
+| `settings_version` | No | `1` | Raise when stored settings must be migrated; see below |
 | `default_settings` | No | — | Optional defaults table |
 
 Example:
@@ -82,6 +83,8 @@ additionalProperties = false
 type = "string"
 default = "value"
 ```
+
+When the stored settings are older than `settings_version`, loading keeps the stored values, adds new defaults, drops keys a schema with `additionalProperties = false` no longer declares, and keeps the previous file as `<name>.json.bak`. If the result does not satisfy the schema, the file is left unchanged and an error is logged.
 
 The manifest is parsed as TOML. YAML syntax inside a TOML value is invalid. Supported settings-schema keywords are `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, and `maxLength`.
 

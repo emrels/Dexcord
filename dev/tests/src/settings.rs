@@ -95,3 +95,72 @@ enabled = true
         Some(serde_json::json!({"enabled": false}))
     );
 }
+
+fn versioned_manifest(dir: &std::path::Path) -> dexplugin::manifest::PluginManifest {
+    std::fs::write(
+        dir.join("dexcord-plugin.toml"),
+        r#"
+name = "versioned"
+version = "0.2.0"
+description = "Migration test"
+settings_version = 2
+
+[default_settings]
+color = "blue"
+size = 10
+
+[settings_schema]
+type = "object"
+additionalProperties = false
+
+[settings_schema.properties.color]
+type = "string"
+
+[settings_schema.properties.size]
+type = "integer"
+"#,
+    )
+    .unwrap();
+    dexplugin::manifest::PluginManifest::load_from_dir(dir).unwrap()
+}
+
+fn store(dir: &std::path::Path, values: &str) -> std::path::PathBuf {
+    let path = dir.join("versioned.json");
+    std::fs::write(
+        &path,
+        format!(r#"{{"plugin_name":"versioned","values":{values},"schema_version":1}}"#),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn outdated_settings_are_upgraded_and_backed_up() {
+    let dir = tempdir().unwrap();
+    let manifest = versioned_manifest(dir.path());
+    let path = store(dir.path(), r#"{"color":"red","removed":true}"#);
+
+    let mut settings = PluginSettings::with_dir(dir.path());
+    settings.load(&manifest).unwrap();
+
+    assert_eq!(
+        settings.get("versioned"),
+        Some(serde_json::json!({"color": "red", "size": 10}))
+    );
+    assert_eq!(settings.schema_version("versioned"), Some(2));
+    let backup = std::fs::read_to_string(path.with_extension("json.bak")).unwrap();
+    assert!(backup.contains("removed"));
+}
+
+#[test]
+fn failed_upgrade_leaves_the_stored_file_alone() {
+    let dir = tempdir().unwrap();
+    let manifest = versioned_manifest(dir.path());
+    let path = store(dir.path(), r#"{"color":5}"#);
+    let before = std::fs::read_to_string(&path).unwrap();
+
+    let mut settings = PluginSettings::with_dir(dir.path());
+
+    assert!(settings.load(&manifest).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+}

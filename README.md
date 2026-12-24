@@ -96,7 +96,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [ ] Example plugins: `dexcord-logger` (works), `dexcord-theme` and `dexcord-ui-hider` (stubs), `message-editor` (not started)
 - [ ] Plugin config UI (in-client via native, or external tool)
 - [ ] Auto-update check for plugins (GitHub releases)
-- [ ] Migration tool for plugin settings across versions
+- [x] Migration tool for plugin settings across versions
 - [ ] **Acceptance**: 3+ working example plugins, config UI works
 
 ### Milestone 5: Distribution & Hardening

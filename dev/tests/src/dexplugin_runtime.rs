@@ -19,6 +19,7 @@ fn manifest(name: &str, capabilities: &[Capability], entry: &str) -> PluginManif
         min_api_version: "0.1.0".to_string(),
         max_api_version: None,
         settings_schema: None,
+        settings_version: 1,
         default_settings: None,
         enabled_by_default: true,
     }
@@ -123,8 +124,10 @@ async fn runtime_always_provides_log_and_settings() {
     let plugin = loaded("logger", &[Capability::Gateway], LOG_IMPORT_COMPONENT);
     runtime.instantiate(&plugin).await.unwrap();
 
-    let interfaces =
-        PluginRuntime::imported_interfaces(&plugin.manifest.capabilities.iter().copied().collect(), false);
+    let interfaces = PluginRuntime::imported_interfaces(
+        &plugin.manifest.capabilities.iter().copied().collect(),
+        false,
+    );
     assert!(interfaces.contains(&"dexcord:plugin/log@0.1.0"));
     assert!(interfaces.contains(&"dexcord:plugin/settings@0.1.0"));
 }
