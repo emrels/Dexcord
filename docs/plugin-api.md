@@ -17,7 +17,7 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and can be loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
 - The `ui` and `native` capabilities have WIT interfaces and are registered when the native layer is active, but every host function is a stub: it does nothing and returns `0`, `false`, or an error envelope. Plugins cannot draw UI or access memory yet.
-- **CLI plugin loading is broken**: the CLI never calls `PluginLoader::load_all`, so `dexcli proxy` and `launch` load no plugins, and `plugin list`/`info`/`enable`/`disable` and `status` see none. Only `plugin install`/`uninstall` take effect. The runtime and interceptor themselves work and are covered by tests.
+- `dexcli proxy` and `launch` load every enabled plugin that has the `gateway` or `rest` capability; a plugin that fails to instantiate is logged and skipped.
 - Hot-reload: `PluginProxyInterceptor` has `add_plugin`/`remove_plugin`, but no command or file watcher uses them on a running proxy. Restart the proxy after changing plugins.
 
 ## Plugin Structure

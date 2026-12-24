@@ -11,6 +11,7 @@ mod config;
 mod data_dir;
 #[cfg(test)]
 mod dexcli_launch;
+mod dexcli_plugins;
 #[cfg(test)]
 mod dexcore;
 #[cfg(test)]
