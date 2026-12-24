@@ -65,7 +65,7 @@ Native layer for GPUI interaction:
 - **Signature scanning**: Searches the `.text` section for known event and function name strings and nearby code. This is a heuristic that has not been validated on a real Phoenix binary
 - **GPUI FFI**: `GpuiBindings` calls whatever addresses the scan found, with assumed signatures; type layouts are placeholders
 - **Element builder**: Safe `ElementBuilder` API for constructing GPUI elements (`div()`, `text()`, `child()`, `build()`); `UiRegistry` for injecting into Discord's UI
-- **Version detection**: `NativeLayer::check_compatibility` compares binary hashes, but nothing calls it yet, so a mismatch does not disable the layer
+- **Version detection**: `NativeLayer::initialize` accepts only builds whose BLAKE3 hash is on the verified list (currently empty); otherwise the host runs without the native layer
 
 ### dexhost
 Injected DLL (`dexhost.dll`) loaded into Discord process:
@@ -131,7 +131,7 @@ Trust boundaries, implemented mitigations, residual risks and safe-mode guarante
 | Layer | Update Impact | Mitigation |
 |-------|---------------|------------|
 | Proxy | None (network protocol stable) | Always works |
-| Native | Signatures break | Not handled automatically yet; use `launch --no-native` after an update |
+| Native | Signatures break | The layer stays off for any unverified build |
 | Plugins | API stable (WIT versioned) | Semver compatibility check; see [API Versioning](plugin-api.md#api-versioning) |
 
 ## Installation (Planned)

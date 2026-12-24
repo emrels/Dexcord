@@ -90,9 +90,9 @@ The following controls are planned or assumed in documentation but are **not cur
 
 ### Native Layer and Host DLL
 
-- **Signature scanning is heuristic**: `dexnative` searches `.text` for name strings and nearby code, and `GpuiBindings` calls the resulting addresses with assumed signatures. A wrong match would crash Discord. This has not been validated on a real Phoenix binary.
+- **Signature scanning is heuristic**: `dexnative` searches `.text` for name strings and nearby code, and `GpuiBindings` calls the resulting addresses with assumed signatures. It is unreachable today because no build is on the verified list; it must be replaced before a build is added.
 - **Injection mechanisms**: Standard DLL injection via `CreateRemoteThread` + `LoadLibraryW` in `dexcli::injector`. The `dexside` crate builds a `dwmapi.dll` side-load proxy, but no command deploys it, and `dwmapi.def` forwards each export to the DLL's own name, so it is not expected to work as written (not tested).
-- **No automatic disable on mismatch**: The host falls back to proxy-only mode only if scanning returns an error. Finding no signatures is not an error, and `check_compatibility` is never called, so native mode stays enabled. Use `launch --no-native` after a Phoenix update.
+- **Verified-build gate**: `NativeLayer::initialize` refuses any `Discord.exe` whose BLAKE3 hash is not on the verified list (currently empty), before any address is derived. A Phoenix update therefore disables the native layer.
 - **`dexhost` plugin host**: `PluginHost` loads and instantiates plugins via Wasmtime inside Discord, with `ui`/`native` imports registered when the native layer initialized.
 
 ### CLI, Installer, and Supply Chain
