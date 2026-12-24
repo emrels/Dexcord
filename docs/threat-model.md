@@ -24,7 +24,7 @@ Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS
 
 1. **Proxy process boundary**: The proxy terminates TLS for configured Discord hosts. It is a single-user local process with no authentication on its listening socket.
 2. **Plugin boundary**: WASM plugins are untrusted code. They must only reach host functions gated by declared capabilities.
-3. **Native layer boundary**: `dexhost.dll` and `dexnative` run in-process with Discord and can access arbitrary memory. `ui` and `native` capabilities represent high/critical risk.
+3. **Native layer boundary**: `dexhost.dll` and `dexnative` run in-process with Discord and can access arbitrary memory. `ui` and `native` capabilities represent high/critical risk once their host functions are wired.
 4. **Filesystem boundary**: CA material, plugin files, and configuration live under user profile directories.
 
 ## Mitigations Implemented Today
@@ -49,12 +49,12 @@ Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS
 - **Trap isolation**: Guest traps and errors are converted into `DexError::Plugin`; a failing plugin is logged and skipped while remaining plugins/connections proceed. No panic unwinds into the host from guest execution.
 - **No secret logging convention**: Plugin API documentation and WIT comments prohibit logging tokens or message content.
 - **Settings schema validation**: `settings_schema` is restricted to the JSON Schema subset documented in [docs/plugin-api.md](plugin-api.md#manifest).
-- **Plugin loading**: Manifests are validated (non-empty `name`, required `version`/`description`/`entry` fields, semantic versions, compatibility ranges; `description` is not length-checked). Plugins are installed from local directories only; remote installation is not implemented.
+- **Plugin loading**: Manifests are validated (non-empty `name`, required `version`/`description` fields, `entry` non-empty and defaulting to `init`, semantic versions, compatibility ranges; `description` is not length-checked). Plugins are installed from local directories only; remote installation is not implemented.
 
 ### Native Layer (when present)
 
 - **Process isolation in proxy mode**: Safe mode never loads `dexhost.dll`.
-- **Version compatibility check API**: `dexnative::NativeLayer::check_compatibility` scans and compares signatures, intended to support automatic disable on Discord updates.
+- **Version compatibility check API**: `dexnative::NativeLayer::check_compatibility` compares binary hashes. Nothing calls it yet (see [Native Layer and Host DLL](#native-layer-and-host-dll)).
 - **Opt-in native mode**: `RuntimeOptions::native_enabled` defaults to `false`.
 
 ## Gaps and Residual Risks (Not Yet Implemented)
@@ -63,7 +63,7 @@ The following controls are planned or assumed in documentation but are **not cur
 
 ### Certificate Authority and System Trust
 
-- **No CA trust-store installation**: `dexcli install` and `dexcli uninstall` are placeholders. There is no code that adds the Dexcord CA to the Windows certificate store or removes it.
+- **No CA trust-store management**: `dexcli install` and `uninstall` do not add the Dexcord CA to the Windows certificate store or remove it. Trust and removal are manual.
 - **No name constraints**: The generated CA is an unconstrained CA (`IsCa::Ca(BasicConstraints::Unconstrained)`), and leaves are issued for the requested SNI/host without name constraints limiting issuance to Discord domains.
 - **Plaintext key storage**: When `ca_cert_path`/`ca_key_path` are configured, the PKCS#8 CA private key is written as DER with `fs::write` and no restrictive ACLs. The `.gitignore` entries `*.key`/`*.pem`/`*.der` reduce accidental commit risk but do not restrict filesystem access. The default config does not persist the key.
 - **Hardcoded validity**: CA validity is 2025-01-01 to 2035-01-01; leaf validity is 2025-01-01 to 2028-01-01, independent of the current date.
@@ -85,27 +85,27 @@ The following controls are planned or assumed in documentation but are **not cur
 - **Log content is not filtered**: The host truncates messages at 8 KiB and emits them via `tracing`, but does not detect or redact tokens/message content if a plugin logs them. Plugin code review and user trust remain the primary control.
 - **No plugin signature verification**: `PluginLoader` accepts an `allow_unsigned` flag, but the loader does not verify signatures; distribution trust relies on obtaining plugin files from trusted sources.
 - **Manifest/schema defaults**: `settings_schema` implementation and schema edges should be fuzzed before treating schema validation as a security boundary.
-- **No UI/native WIT interfaces**: `ui` and `native` capabilities are validated but no host functions exist for them; the runtime cannot yet grant native access to plugins.
-- **Core-Wasm vs Component gap**: The bundled logger still builds as a core module (see [Plugin API status](plugin-api.md#current-status)); `plugins/dexcord-gateway-test` is the only plugin converted to a Component Model component in CI (`wasm-tools component new` + `validate`). Loading arbitrary `.wasm` still goes through Wasmtime Component compilation, so malformed or core-only modules fail closed at compile time.
+- **UI/native host functions are stubs**: The `ui` and `native` interfaces are registered in native mode but perform no native access. Review this section again when they are wired.
+- **Core-Wasm vs Component gap**: Plugin builds produce core modules that must be converted with `wasm-tools component new`. CI converts and validates `dexcord-logger` and `dexcord-gateway-test`; `dexcord-theme` and `dexcord-ui-hider` are stubs. Loading a core module fails closed at compile time.
 
 ### Native Layer and Host DLL
 
-- **Signature scanning and GPUI FFI implemented**: `dexnative` locates signatures by searching .text section for known event/function strings and following RIP-relative references; `GpuiBindings` recovers function pointers; `ElementBuilder` provides safe API for GPUI element construction.
-- **Injection mechanisms implemented**: Standard DLL injection via `CreateRemoteThread` + `LoadLibraryW` in `dexcli::injector`; side-load persistence via `dexside` crate (`dwmapi.dll` export forwarding with .def file); `dexcli install --native` / `uninstall` deploy/remove native layer.
-- **In-process crash risk**: Auto-disable on signature mismatch and fallback to proxy-only mode mitigates crash risk; proxy mode remains independent and always available.
-- **`dexhost` plugin host instantiation**: `HostContext` initializes with optional native layer; `PluginHost` loads and instantiates plugins via Wasmtime; `ui`/`native` host interfaces registered in Wasmtime linker when capabilities declared and native layer enabled.
+- **Signature scanning is heuristic**: `dexnative` searches `.text` for name strings and nearby code, and `GpuiBindings` calls the resulting addresses with assumed signatures. A wrong match would crash Discord. This has not been validated on a real Phoenix binary.
+- **Injection mechanisms**: Standard DLL injection via `CreateRemoteThread` + `LoadLibraryW` in `dexcli::injector`. The `dexside` crate builds a `dwmapi.dll` side-load proxy, but no command deploys it, and `dwmapi.def` forwards each export to the DLL's own name, so it is not expected to work as written (not tested).
+- **No automatic disable on mismatch**: The host falls back to proxy-only mode only if scanning returns an error. Finding no signatures is not an error, and `check_compatibility` is never called, so native mode stays enabled. Use `launch --no-native` after a Phoenix update.
+- **`dexhost` plugin host**: `PluginHost` loads and instantiates plugins via Wasmtime inside Discord, with `ui`/`native` imports registered when the native layer initialized.
 
 ### CLI, Installer, and Supply Chain
 
-- **Install/uninstall implemented**: `dexcli install --native` deploys `dexhost.dll` and `dwmapi.dll` (side-load proxy) to Discord directory; `dexcli uninstall` removes native layer files and clears configuration. CA certificate management still requires manual trust/removal in CurrentUser Root store.
-- **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds/validates the gateway test fixture. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
-- **Third-party references**: The roadmap mentions `phoenix-sigs` and `rekindle-desktop`/`rekindle-ui-hook` as references only. Verify license compatibility and audit any code before reuse; do not copy code from them without review.
+- **Install/uninstall are partial**: `dexcli install --native` copies `dexhost.dll` and a marker file to the Discord directory; `dexcli uninstall` removes them and clears the saved Discord path. CA trust and removal in the CurrentUser Root store remain manual.
+- **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds and validates the logger and gateway test components. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
+- **Third-party references**: `phoenix-sigs` and `rekindle-desktop`/`rekindle-ui-hook` are references only. Verify license compatibility and audit any code before reuse; do not copy code from them without review.
 
 ## Safe Mode Guarantees
 
 - Proxy mode runs without `dexhost.dll`; disabling or removing native components leaves the proxy usable. `dexcli launch --no-native` starts the proxy as a separate child process, passes `--proxy-server` to Phoenix, and stops the child when Phoenix exits or on Ctrl+C; `--no-plugins` disables plugin loading for minimal safe mode.
 - A plugin that exceeds fuel, traps, fails manifest compatibility, or fails compilation is rejected/skipped without terminating the proxy process.
-- Starting Discord without Dexcord and uninstalling remain the ultimate recovery paths; until the installer/uninstaller exist, recovery means not launching through Dexcord and removing any manually installed CA certificate. This normal-launch recovery was verified on 2026-12-16 with Phoenix `2.0.101652`.
+- Starting Discord without Dexcord and uninstalling remain the ultimate recovery paths; because no command manages the CA, recovery also means not launching through Dexcord and removing any manually installed CA certificate. This normal-launch recovery was verified on 2026-12-16 with Phoenix `2.0.101652`.
 
 ## Review Triggers
 

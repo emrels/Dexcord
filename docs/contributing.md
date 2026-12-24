@@ -12,8 +12,8 @@
    - For plugin/WASM work: the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`) and `wasm-tools` (`1.264.0` is used in CI) for componentizing core modules
 3. **Clone and build**:
    ```bash
-   git clone https://github.com/emree/dexcord
-   cd dexcord
+   git clone https://github.com/emrels/Dexcord
+   cd Dexcord
    cargo build --workspace
    ```
 
@@ -79,8 +79,8 @@ GitHub Actions workflows under `.github/workflows/`:
 1. Runs the full quality gate
 2. Updates version in `Cargo.toml` and all plugin `Cargo.toml` files
 3. Commits and tags `v<version>`
-4. Builds release artifacts (`dexcli.exe`)
-5. Generates changelog from conventional commits since last tag
+4. Builds release artifacts (`dexcli.exe`), packaged as `dexcord-v<version>-windows-x64.exe`
+5. Looks up the previous tag and generates a changelog from that tag onwards
 6. Creates GitHub Release with artifacts and changelog
 
 `dev/check.ps1` omits dependency audit, Wasm checks, and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`) not in the default toolchain. Run equivalent checks locally when changing dependencies or plugins:
@@ -90,11 +90,16 @@ cargo deny --manifest-path Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path dev/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-logger/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-gateway-test/Cargo.toml --config .github/deny.toml check
-cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --locked
+cargo deny --manifest-path plugins/dexcord-theme/Cargo.toml --config .github/deny.toml check
+cargo deny --manifest-path plugins/dexcord-ui-hider/Cargo.toml --config .github/deny.toml check
+cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --release --locked
 cargo build --manifest-path plugins/dexcord-gateway-test/Cargo.toml --target wasm32-unknown-unknown --release --locked
 $out = 'plugins\dexcord-gateway-test\target\wasm32-unknown-unknown\release'
 wasm-tools component new "$out\dexcord_gateway_test.wasm" -o "$out\dexcord_gateway_test.component.wasm"
 wasm-tools validate "$out\dexcord_gateway_test.component.wasm"
+$out = 'plugins\dexcord-logger\target\wasm32-unknown-unknown\release'
+wasm-tools component new "$out\dexcord_logger.wasm" -o "$out\dexcord_logger.component.wasm"
+wasm-tools validate "$out\dexcord_logger.component.wasm"
 ```
 
 ### Commit Standards
@@ -154,6 +159,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 │   ├── dexplugin/
 │   ├── dexnative/
 │   ├── dexhost/
+│   ├── dexside/
 │   └── dexcli/
 ├── plugins/
 │   ├── dexcord-logger/
@@ -183,7 +189,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 - New top-level folders need maintainer approval
 - Dependencies point one way, no cycles
 - Plugins use only the `dexplugin` API, never internals of the host
-- One file = one responsibility; split above ~400 lines
+- One file = one responsibility; split above ~400 lines (existing files over this limit, such as `dexplugin/src/runtime.rs` and `dexcli/src/main.rs`, still need splitting)
 - Modules: `foo.rs` + `foo/` folder (not `mod.rs`)
 - No catch-all names: `utils`, `helpers`, `common`, `misc`
 - Keep `main.rs` and `lib.rs` thin; keep public APIs minimal
@@ -209,7 +215,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 ### Error Handling
 
 - **Product crates**: Use `thiserror` for typed `DexError` enums and return `Result<T, DexError>`
-- **Binary crates** (`dexproxy`, `dexhost`, `dexcli`): `anyhow` for `main` only
+- **Binary crate** (`dexcli`): `anyhow` for application-level errors
 - **Never** use `unwrap()`, `expect()`, or `panic!` in `dexhost` or `dexproxy` (host process)
 - **Never** use `unwrap()` in `dexnative` FFI paths — propagate errors
 
@@ -231,7 +237,7 @@ let event = parse_event(data).unwrap();
 ### Unsafe Code
 
 - **Every** `unsafe` block has a `SAFETY:` comment explaining why it is sound
-- Unsafe is confined to `dexnative` (FFI, signature scanning) and `dexhost` (DLL entry, Wasmtime)
+- Unsafe is confined to `dexnative` (FFI, signature scanning), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) and `dexcli/src/injector.rs` (DLL injection)
 - Document invariants: pointer validity, lifetimes, concurrency
 
 ```rust
@@ -262,7 +268,7 @@ Plugins live in `plugins/<name>/`. Directory layout, manifest fields and default
 cargo test --manifest-path dev/Cargo.toml
 ```
 
-The suite covers `dexcore`, `dexproxy` (CONNECT, Gateway, and REST interception against local mock upstreams), and `dexplugin` (manifest, loader, settings, capability gating, and in-memory WAT component runtime tests).
+The suite covers `dexcore`, `dexproxy` (CONNECT, Gateway, and REST interception against local mock upstreams), `dexcli` (launch helpers), and `dexplugin` (manifest, loader, settings, capability gating, and in-memory WAT component runtime tests).
 
 ### Integration with Real Discord Phoenix
 
@@ -295,11 +301,11 @@ cargo run --bin dexcli -- plugin list
 cargo run --bin dexcli -- plugin info <name>
 ```
 
-The `install`, `uninstall`, and plugin mutation commands (`enable`, `disable`, `install`, `uninstall`) are currently placeholders.
+Plugin loading from the CLI is currently broken; see [Current Status](plugin-api.md#current-status). `install` and `uninstall` change the Discord directory and `config.toml`; see [dexcli](architecture.md#dexcli) for exactly what they do.
 
 ## Plugin Development
 
-Create the plugin under `plugins/<name>/` and follow [docs/plugin-api.md](plugin-api.md) for the directory structure, manifest, WIT contract, bindings flow, build steps, current componentization status and planned distribution flow. The plugin install CLI command is not implemented yet; see [README Status](../README.md#status).
+Create the plugin under `plugins/<name>/` and follow [docs/plugin-api.md](plugin-api.md) for the directory structure, manifest, WIT contract, bindings flow, build steps and distribution flow. To install a built plugin, copy the `.component.wasm` output into the plugin directory as `plugin.wasm`, then run `dexcli plugin install <plugin-dir>`.
 
 ## Documentation
 
@@ -316,7 +322,7 @@ Create the plugin under `plugins/<name>/` and follow [docs/plugin-api.md](plugin
 
 - Use GitHub Issues
 - Include: Discord version, Phoenix version, Dexcord version, steps to reproduce
-- For crashes: include logs from `%LOCALAPPDATA%\Dexcord\logs\`
+- For crashes: include logs from `%APPDATA%\dexcord\Dexcord\data\logs\`
 
 ## Security
 

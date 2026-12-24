@@ -7,18 +7,18 @@ Plugins are WebAssembly **Component Model** components (`.wasm`) using the **WAS
 The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 
 - Package: `dexcord:plugin@0.1.0`
-- Host imports: `log`, `settings` (always available), plus `storage`, `timers`, `http`, and `websocket` (manifest capability `web-socket`) when the matching capability is declared
+- Host imports: `log`, `settings` (always available), plus `storage`, `timers`, `http`, `websocket` (manifest capability `web-socket`), `ui`, and `native` (the last two only in native mode) when the matching capability is declared
 - Host-called exports: `init`, `on-gateway-message`, `on-rest-request`, `on-rest-response`
 
 ## Current Status
 
 - The runtime (`dexplugin::runtime`) uses Wasmtime's Component Model API with async support and fuel metering.
 - The bundled `dexcord-logger` plugin implements the WIT `Guest` trait with `wit-bindgen`. Building it with `cargo build --target wasm32-unknown-unknown --release` produces a core WebAssembly module, which is then converted to a **validated Component Model component** using `wasm-tools component new` and `wasm-tools validate`. CI builds and validates both `dexcord-logger` and `dexcord-gateway-test` component artifacts.
-- `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
+- `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and can be loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
-- The `ui` and `native` capabilities are accepted by the manifest and capability validator, but no WIT interfaces or host bindings exist for them yet.
-- CLI plugin management: `dexcli plugin list`/`info`/`enable`/`disable`/`install`/`uninstall` work with persistent state in `plugin-state.json`.
-- Hot-reload: `PluginProxyInterceptor` supports adding/removing plugin instances at runtime without restarting the proxy.
+- The `ui` and `native` capabilities have WIT interfaces and are registered when the native layer is active, but every host function is a stub: it does nothing and returns `0`, `false`, or an error envelope. Plugins cannot draw UI or access memory yet.
+- **CLI plugin loading is broken**: the CLI never calls `PluginLoader::load_all`, so `dexcli proxy` and `launch` load no plugins, and `plugin list`/`info`/`enable`/`disable` and `status` see none. Only `plugin install`/`uninstall` take effect. The runtime and interceptor themselves work and are covered by tests.
+- Hot-reload: `PluginProxyInterceptor` has `add_plugin`/`remove_plugin`, but no command or file watcher uses them on a running proxy. Restart the proxy after changing plugins.
 
 ## Plugin Structure
 
@@ -102,8 +102,8 @@ The manifest is parsed as TOML. YAML syntax inside a TOML value is invalid. Supp
 | `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map |
 | `timers` | Clock access (`now-millis`) | Both | Low | WIT import registered |
 | `web-socket` | External WebSocket connections | Proxy | Medium | WIT import registered; returns `{"error"}` because transport is not wired |
-| `ui` | Inject GPUI elements | Native | High | WIT interface `ui` with `div-new`, `div-set-text`, `div-add-child`, `div-into-any-element`, `registry-insert`, `registry-remove`; requires native layer |
-| `native` | Direct FFI access | Native | Critical | WIT interface `native` with `call`, `get-function-address`, `read-memory`, `write-memory`; requires native layer |
+| `ui` | Inject GPUI elements | Native | High | WIT interface `ui` registered in native mode; all functions are stubs |
+| `native` | Direct FFI access | Native | Critical | WIT interface `native` registered in native mode; all functions are stubs |
 
 `log` and `settings` are always available and do not require a capability. The runtime registers only the host-import interfaces matching declared capabilities, so a plugin that imports an undeclared interface fails instantiation.
 
@@ -189,8 +189,8 @@ world plugin {
 - **`timers`**: `now-millis` returns milliseconds since the Unix epoch.
 - **`http`**: per the WIT comment, the request envelope is JSON `{"method","url","headers","body"}` and the response envelope is `{"status","headers","body"}` or `{"error"}`. In the current build the transport is not wired, so calls return an error envelope (`{"error": ...}`).
 - **`websocket`**: `connect`/`send` return JSON envelopes; in the current build the transport is not wired and calls return `{"error": ...}`. `close` is a no-op.
-- **`ui`**: Native UI injection interface (requires `ui` capability and native layer). Functions: `div-new` creates a Div element (returns pointer as u64), `div-set-text` sets text content, `div-add-child` adds child element, `div-into-any-element` converts Div to AnyElement, `registry-insert`/`registry-remove` manage elements in UI registries. Returns `0` (null pointer) when native layer not available.
-- **`native`**: Direct FFI access interface (requires `native` capability and native layer). Functions: `call` invokes recovered function by name with JSON args, `get-function-address` returns function pointer, `read-memory`/`write-memory` access process memory. Returns errors when native layer not available. **USE WITH EXTREME CAUTION** - can crash Discord.
+- **`ui`**: Intended for native UI injection (requires `ui` capability and native layer): `div-new`, `div-set-text`, `div-add-child`, `div-into-any-element`, `registry-insert`, `registry-remove`. **Not wired yet**: `div-new` and `div-into-any-element` return `0` and the other calls do nothing.
+- **`native`**: Intended for direct FFI access (requires `native` capability and native layer): `call`, `get-function-address`, `read-memory`, `write-memory`. **Not wired yet**: `call` and `read-memory` return an error envelope, `get-function-address` returns `0`, and `write-memory` returns `false`. Once wired it will be able to crash Discord.
 
 ## Entry Point and Exports
 
@@ -339,7 +339,7 @@ The intended flow is:
 
 1. Build a Component Model `.wasm` file
 2. Publish a release containing `dexcord-plugin.toml` and the `.wasm`
-3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies manifest and `plugin.wasm` to the plugins data directory
+3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies the manifest and component to the plugins data directory. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
 4. Dexcord validates manifest, capabilities, and compatibility
 
 Auto-update check for plugins (GitHub releases) is planned for Milestone 4.
