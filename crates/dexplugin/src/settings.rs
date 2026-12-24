@@ -42,7 +42,12 @@ impl PluginSettings {
         let path = self.setting_path(&manifest.name);
         if path.exists() {
             let content = std::fs::read_to_string(&path)?;
-            let setting: PluginSetting = serde_json::from_str(&content)?;
+            let mut setting: PluginSetting = serde_json::from_str(&content)?;
+            let outdated = setting.schema_version < manifest.settings_version;
+            if outdated {
+                setting.values = upgrade_values(manifest, setting.values);
+                setting.schema_version = manifest.settings_version;
+            }
             if let Some(schema) = &manifest.settings_schema {
                 validate_against_schema(schema, &setting.values).map_err(|e| {
                     DexError::plugin(format!(
@@ -52,6 +57,11 @@ impl PluginSettings {
                 })?;
             }
             self.settings.insert(manifest.name.clone(), setting);
+            if outdated {
+                // Keep the previous file so a bad upgrade can be undone by hand.
+                std::fs::write(path.with_extension("json.bak"), content)?;
+                self.save(&manifest.name)?;
+            }
         } else if let Some(defaults) = &manifest.default_settings {
             if let Some(schema) = &manifest.settings_schema {
                 validate_against_schema(schema, defaults).map_err(|e| {
@@ -65,7 +75,7 @@ impl PluginSettings {
             let setting = PluginSetting {
                 plugin_name: manifest.name.clone(),
                 values: defaults.clone(),
-                schema_version: 1,
+                schema_version: manifest.settings_version,
             };
             self.settings.insert(manifest.name.clone(), setting);
             self.save(&manifest.name)?;
@@ -168,6 +178,34 @@ impl PluginSettings {
     fn setting_path(&self, plugin_name: &str) -> PathBuf {
         self.data_dir.join(format!("{}.json", plugin_name))
     }
+}
+
+/// Carry stored settings over to the manifest's current layout: stored values
+/// win, new defaults are added, and keys a closed schema no longer declares are
+/// dropped.
+fn upgrade_values(manifest: &PluginManifest, mut values: Value) -> Value {
+    let Some(object) = values.as_object_mut() else {
+        return values;
+    };
+
+    if let Some(schema) = &manifest.settings_schema {
+        if schema.get("additionalProperties").and_then(Value::as_bool) == Some(false) {
+            let properties = schema.get("properties").and_then(Value::as_object);
+            object.retain(|key, _| properties.is_some_and(|known| known.contains_key(key)));
+        }
+    }
+
+    if let Some(defaults) = manifest
+        .default_settings
+        .as_ref()
+        .and_then(Value::as_object)
+    {
+        for (key, default) in defaults {
+            object.entry(key.clone()).or_insert_with(|| default.clone());
+        }
+    }
+
+    values
 }
 
 /// Validate a JSON value against the supported subset of JSON Schema used by
