@@ -7,13 +7,13 @@ A Vencord-like mod for Discord's official native Rust client **"Phoenix"** (GPUI
 
 ## Status
 
-Dexcord is early-stage. The proxy and the plugin runtime library work, but the CLI currently loads no plugins, and the native injection layer is a skeleton and does not yet change the Discord UI.
+Dexcord is early-stage. The proxy and the plugin runtime library work, but the native injection layer is a skeleton and does not yet change the Discord UI.
 
 | Area | State | What that means |
 |------|-------|-----------------|
 | Proxy (`dexproxy`) | Works, validated on real Phoenix `2.0.101652` (2026-12-16) | HTTP CONNECT tunneling, SNI-based TLS interception, Gateway WebSocket and REST interception, metadata-only logging |
 | Plugin runtime (`dexplugin`) | Works | Component Model runtime, capability-gated host imports, fuel limits, settings schema validation, trap isolation. `http` and `web-socket` calls return an error; `ui` and `native` calls are stubs |
-| CLI (`dexcli`) | Partly broken | `proxy` and `launch` work as a proxy, but **no plugins are loaded** and `plugin list`/`info`/`enable`/`disable` see none (regression). `plugin install`/`uninstall` copy and delete files. `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
+| CLI (`dexcli`) | Partial | `proxy`, `launch` and `plugin list`/`info`/`enable`/`disable` load installed plugins. `plugin install`/`uninstall` copy and delete files. `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
 | Native layer (`dexnative`, `dexhost`, `dexside`) | Experimental, not validated on real Phoenix | DLL injection, string-based signature scan and GPUI FFI declarations exist. Plugins cannot draw UI yet, and a version mismatch does not disable the layer automatically |
 
 Use `dexcli launch --no-native` for real use; plain `dexcli launch` injects the experimental native layer. See [docs/threat-model.md](docs/threat-model.md#gaps-and-residual-risks-not-yet-implemented) for the known gaps and the [Compatibility Table](#compatibility-table) for tested versions.
@@ -65,7 +65,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 
 > **Gate:** Milestone 1 real Phoenix validation is complete (2026-12-16, Phoenix `2.0.101652`), so Milestone 3 (native injection) work may begin when scheduled.
 
-### Milestone 2: Plugin Runtime & API — CLI regression open
+### Milestone 2: Plugin Runtime & API ✓
 - [x] Design Plugin API (WIT for WASM Component Model)
 - [x] Implement plugin loader (discovery, enable/disable, config)
 - [x] Capability system: `gateway`, `rest`, `http`, `storage`, `timers`, `web-socket`, `ui`, `native`
@@ -74,7 +74,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [x] **Acceptance**: Load/unload plugins, proxy-layer plugins work (completed 2026-12-17)
 - [x] Logger plugin componentized as valid Component Model component
 - [x] CLI `plugin install`/`uninstall`
-- [ ] CLI loads installed plugins (regression; see [Current Status](docs/plugin-api.md#current-status))
+- [x] CLI loads installed plugins
 - [x] `add_plugin`/`remove_plugin` on `PluginProxyInterceptor` (library API only; a running proxy cannot reload plugins yet)
 - [x] End-to-end tests: logger component + gateway-test component both validated
 

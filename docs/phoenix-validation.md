@@ -17,7 +17,6 @@ The procedure verifies:
 
 Check these before running the procedure so the result is recorded accurately:
 
-- **Plugin steps cannot pass at present**: the CLI does not load plugins (see [Current Status](plugin-api.md#current-status)). The `plugin info` output in Step 3, the plugin log lines in Step 4, and the modification/suppression evidence will not appear; run the proxy-only pass and record the plugin items as blocked. The 2026-12-16 result predates this regression.
 - `dexcli launch --no-native` now starts the proxy as a separate child process, waits for it to listen, and launches Phoenix with `--proxy-server=http://<bind>:<port>`. It uses `[proxy]` `bind_addr` and `port` from `config.toml`; pass `--discord-path` or configure `proxy.discord_path` if auto-detection cannot find Phoenix. Proxy plugins are loaded by default; pass `--no-plugins` for the minimal safe mode.
 - `launch` starts Phoenix immediately after the proxy is ready, so trust the CA and run the preflight before using it (the persistent CA files in the validation directory are reused).
 - `proxy` uses its command-line `--bind` / `--port` values (default `127.0.0.1:8080`), which override `[proxy]` values in `config.toml`. Pass them explicitly in the proxy command.

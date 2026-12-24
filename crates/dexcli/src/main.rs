@@ -1,9 +1,8 @@
 //! Dexcord CLI entry point.
 
 use clap::{Parser, Subcommand};
-use dexcli::{launch, run_launch};
+use dexcli::{enabled_plugins, launch, open_plugin_loader, run_launch};
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
-use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{resolve_wasm_path, PluginManifest};
 use dexproxy::PluginProxyInterceptor;
 use std::path::PathBuf;
@@ -282,20 +281,9 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
         dexproxy::run(full_config).await
     } else {
         // Load plugins and create interceptor (respecting enable/disable state)
-        let plugins_dir = dexcore::data_dir().join("plugins");
-        let builtin_dir = dexcore::data_dir().join("builtin-plugins");
-        let loader = PluginLoader::new(plugins_dir, builtin_dir, false)?;
-        let loaded_plugins = loader
-            .plugins()
-            .into_iter()
-            .filter_map(|manifest| {
-                if loader.is_enabled(&manifest.name) {
-                    loader.get_loaded(&manifest.name)
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let loader = open_plugin_loader(&dexcore::data_dir())?;
+        let loaded_plugins = enabled_plugins(&loader);
+        info!("Loading {} enabled plugin(s)", loaded_plugins.len());
 
         let interceptor = PluginProxyInterceptor::from_plugins(loaded_plugins).await?;
         let interceptor = std::sync::Arc::new(interceptor);
@@ -312,15 +300,12 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
 
 async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<()> {
     let plugins_dir = dexcore::data_dir().join("plugins");
-    let builtin_dir = dexcore::data_dir().join("builtin-plugins");
-    std::fs::create_dir_all(&plugins_dir)?;
-    std::fs::create_dir_all(&builtin_dir)?;
-
-    let loader = PluginLoader::new(plugins_dir.clone(), builtin_dir, false)?;
+    let loader = open_plugin_loader(&dexcore::data_dir())?;
 
     match command {
         PluginCommands::List => {
-            let plugins = loader.plugins();
+            let mut plugins = loader.plugins();
+            plugins.sort_by(|a, b| a.name.cmp(&b.name));
             if plugins.is_empty() {
                 println!("No plugins installed.");
             } else {
@@ -463,16 +448,7 @@ async fn cmd_status(config: &DexConfig) -> DexResult<()> {
     println!("Proxy:   {}:{}", config.proxy.bind_addr, config.proxy.port);
     println!("Native:  Not loaded");
 
-    let plugins_dir = dexcore::data_dir().join("plugins");
-    let builtin_dir = dexcore::data_dir().join("builtin-plugins");
-    let loader = PluginLoader::new(plugins_dir, builtin_dir, false).unwrap_or_else(|_| {
-        PluginLoader::new(
-            dexcore::data_dir().join("plugins"),
-            dexcore::data_dir().join("builtin-plugins"),
-            false,
-        )
-        .expect("fallback loader")
-    });
+    let loader = open_plugin_loader(&dexcore::data_dir())?;
     let plugins = loader.plugins();
     println!("Plugins: {} installed", plugins.len());
     for plugin in plugins {
