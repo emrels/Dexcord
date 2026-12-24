@@ -15,6 +15,7 @@ dexcore = { path = "../crates/dexcore" }
 dexproxy = { path = "../crates/dexproxy" }
 dexplugin = { path = "../crates/dexplugin" }
 dexcli = { path = "../crates/dexcli" }
+dexnative = { path = "../crates/dexnative" }
 
 # Test dependencies
 tokio = { version = "1.0", features = ["full"] }

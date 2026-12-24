@@ -14,7 +14,7 @@ Dexcord is early-stage. The proxy and the plugin runtime library work, but the n
 | Proxy (`dexproxy`) | Works, validated on real Phoenix `2.0.101652` (2026-12-16) | HTTP CONNECT tunneling, SNI-based TLS interception, Gateway WebSocket and REST interception, metadata-only logging |
 | Plugin runtime (`dexplugin`) | Works | Component Model runtime, capability-gated host imports, fuel limits, settings schema validation, trap isolation. `http` and `web-socket` calls return an error; `ui` and `native` calls are stubs |
 | CLI (`dexcli`) | Partial | `proxy`, `launch` and `plugin list`/`info`/`enable`/`disable` load installed plugins. `plugin install`/`uninstall` copy and delete files. `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
-| Native layer (`dexnative`, `dexhost`, `dexside`) | Experimental, not validated on real Phoenix | DLL injection, string-based signature scan and GPUI FFI declarations exist. Plugins cannot draw UI yet, and a version mismatch does not disable the layer automatically |
+| Native layer (`dexnative`, `dexhost`, `dexside`) | Disabled | DLL injection, signature scan and GPUI FFI declarations exist, but no Discord build is verified yet, so the layer refuses to start and the host runs without it. Plugins cannot draw UI yet |
 
 Use `dexcli launch --no-native` for real use; plain `dexcli launch` injects the experimental native layer. See [docs/threat-model.md](docs/threat-model.md#gaps-and-residual-risks-not-yet-implemented) for the known gaps and the [Compatibility Table](#compatibility-table) for tested versions.
 
@@ -88,7 +88,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [x] Plugin capability `ui`/`native` gates access to the host interfaces
 - [ ] Recover GPUI functions and UI registries reliably from a real Phoenix binary
 - [ ] Connect the `ui`/`native` host functions to `dexnative`
-- [ ] Automatic disable on signature or version mismatch
+- [x] Automatic disable on unverified Discord builds
 - [ ] Deploy and verify the side-load DLL from `dexcli install --native`
 - [ ] **Acceptance**: A plugin draws UI in real Phoenix, and a mismatch falls back to proxy-only mode
 
