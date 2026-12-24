@@ -17,6 +17,7 @@ The procedure verifies:
 
 Check these before running the procedure so the result is recorded accurately:
 
+- **Plugin steps cannot pass at present**: the CLI does not load plugins (see [Current Status](plugin-api.md#current-status)). The `plugin info` output in Step 3, the plugin log lines in Step 4, and the modification/suppression evidence will not appear; run the proxy-only pass and record the plugin items as blocked. The 2026-12-16 result predates this regression.
 - `dexcli launch --no-native` now starts the proxy as a separate child process, waits for it to listen, and launches Phoenix with `--proxy-server=http://<bind>:<port>`. It uses `[proxy]` `bind_addr` and `port` from `config.toml`; pass `--discord-path` or configure `proxy.discord_path` if auto-detection cannot find Phoenix. Proxy plugins are loaded by default; pass `--no-plugins` for the minimal safe mode.
 - `launch` starts Phoenix immediately after the proxy is ready, so trust the CA and run the preflight before using it (the persistent CA files in the validation directory are reused).
 - `proxy` uses its command-line `--bind` / `--port` values (default `127.0.0.1:8080`), which override `[proxy]` values in `config.toml`. Pass them explicitly in the proxy command.
@@ -24,7 +25,7 @@ Check these before running the procedure so the result is recorded accurately:
 - Proxy startup, `Gateway connection`, and `Gateway WebSocket tunnel established` are logged at `info`. `HTTP CONNECT request`, `Gateway frame`, `REST connection`, and `REST request proxied` are logged at `debug`; set `RUST_LOG=debug` in the proxy terminal to capture them. Plugin `log` messages at level `2` (including the gateway test plugin's modification/suppression lines) are also logged at `info`.
 - `dexcore` logging initialization currently uses default logging settings, so the JSON file log is also written to the data directory's `logs\dexcord.log` with the same filter. At `debug` this file can contain request paths (including IDs or webhook tokens in path segments) and error URLs; do not copy or upload the raw log file.
 - The proxy only MITM-intercepts `discord.com`, `discord.gg`, `discordapp.com`, and `discord.media` host suffixes. Other HTTPS hosts are tunneled without decryption.
-- `dexcli` has no installer yet, so the CA must be trusted and removed manually for this test. Only trust it in the current user's Root store for the duration of the test, never in the machine-wide store.
+- `dexcli` does not manage the CA, so it must be trusted and removed manually for this test. Only trust it in the current user's Root store for the duration of the test, never in the machine-wide store.
 - The gateway test fixture plugin must be built into a Component Model component before loading; the core Wasm module alone is not loadable. `wasm-tools` is required for this conversion (see Prerequisites).
 
 ## Prerequisites
@@ -214,7 +215,7 @@ Expected REST evidence:
 - A normal status such as `200` for client requests.
 - Record only method, host, and status for REST evidence unless the path is redacted. Path segments can contain channel/guild/user IDs or webhook tokens; never record full webhook URLs.
 
-Pass criteria:
+Pass criteria (the two plugin criteria are blocked while [plugin loading is broken](plugin-api.md#current-status)):
 
 - Proxy logs show Phoenix traffic for both Gateway and REST paths.
 - At least one Gateway frame metadata line is observed (normally both directions after login; at minimum record which directions were seen).
@@ -274,7 +275,7 @@ Repeat once with `--no-plugins` to confirm minimal safe mode starts the proxy wi
 | Gateway tunnel fails upstream | Check network/VPN/proxy environment, system time (certificate validity is 2025–2035 for the CA and 2025–2028 for leaves), and the exact upstream error line. |
 | REST requests fail or hang | Record method, host, status/error type, and only a redacted path if needed; check whether the client still works without the proxy. |
 | Phoenix does not accept `--proxy-server` | Use the temporary Windows system proxy option (or record that proxy routing could not be established). |
-| Logger Plugin load error mentioning component/instantiation | Expected for the current core-Wasm logger. Do not copy core modules into the plugin directory; use a Component Model plugin such as the built `dexcord-gateway-test`. |
+| Logger plugin load error mentioning component/instantiation | The installed file is the core module. Convert it with `wasm-tools component new` and install the resulting `.component.wasm` as `plugin.wasm` (see [Building](plugin-api.md#building)). |
 
 ## Cleanup
 

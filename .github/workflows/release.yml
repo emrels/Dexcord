@@ -112,8 +112,18 @@ jobs:
           # CLI binary
           $cli = "target/release/dexcli.exe"
           if (Test-Path $cli) {
-            Copy-Item $cli "dexcli-v$env:FULL_VERSION-windows-x64.exe"
+            Copy-Item $cli "dexcord-v$env:FULL_VERSION-windows-x64.exe"
             Write-Host "Packaged CLI: dexcord-v$env:FULL_VERSION-windows-x64.exe"
+          }
+
+      - name: Get last tag
+        id: get-last-tag
+        run: |
+          $tags = git tag -l "v*" --sort=-v:refname
+          if ($tags.Count -gt 1) {
+            echo "tag=$($tags[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            echo "tag=" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           }
 
       - name: Generate changelog
@@ -136,16 +146,6 @@ jobs:
             }
           fromTag: ${{ steps.get-last-tag.outputs.tag }}
           toTag: v${{ env.FULL_VERSION }}
-
-      - name: Get last tag
-        id: get-last-tag
-        run: |
-          $tags = git tag -l "v*" --sort=-v:refname
-          if ($tags.Count -gt 1) {
-            echo "tag=$($tags[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          } else {
-            echo "tag=" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          }
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
