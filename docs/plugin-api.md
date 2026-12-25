@@ -383,3 +383,22 @@ cargo test --manifest-path dev/Cargo.toml
 ```
 
 Runtime tests build in-memory WAT components and exercise the WIT contract, capability gating, fuel limits, settings/storage, and trap isolation. Proxy interceptor tests cover Gateway frame modification, suppression, and binary frame-kind preservation; real-client validation of the fixture plugin is documented in [docs/phoenix-validation.md](phoenix-validation.md). There is no stand-in fake Discord gateway; proxy tests use local mock upstream servers.
+
+## Plugin UI (proposal, not implemented)
+
+The `ui` and `native` interfaces cannot be built as written, and `dexcord-theme`, `dexcord-ui-hider` and a message editor wait on what replaces them. This section is a proposal awaiting a maintainer decision.
+
+What the verified build allows:
+
+- GPUI's element builders are inlined, so there is no `div` to create. Dexcord draws its menu from quads.
+- A primitive cannot be added or dropped while Discord draws a frame (it corrupts GPUI's view cache and crashes), and a primitive does not say which element it belongs to.
+- Plugins run in the proxy process, not inside Discord.
+
+Proposal:
+
+1. **Plugins declare data, Dexcord draws it.** A plugin never gets an element, an address or memory. Settings pages already work this way (see [Settings](#settings)).
+2. **Remove `ui` and `native` from the WIT contract.** Every function is a stub today, and `native.read-memory`/`write-memory` would undo the sandbox. This changes the contract, so it needs a new WIT version.
+3. **Themes stay data files** (`themes/*.json`), and the `dexcord-theme` stub is deleted.
+4. **Delete `dexcord-ui-hider`.** There is no safe way to find or remove one element.
+5. **A message editor needs no UI**: it is a `rest` plugin that rewrites the body of a message the user is sending, for example with the user's own text replacements. It holds content in memory only, never logs it, and never sends anything by itself.
+
