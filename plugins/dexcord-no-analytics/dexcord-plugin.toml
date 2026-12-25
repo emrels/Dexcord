@@ -10,5 +10,14 @@ enabled_by_default = true
 
 [settings_schema]
 type = "object"
-properties = {}
 additionalProperties = false
+
+[settings_schema.properties.science]
+type = "boolean"
+title = "Block usage analytics"
+default = true
+
+[settings_schema.properties.metrics]
+type = "boolean"
+title = "Block performance metrics"
+default = true

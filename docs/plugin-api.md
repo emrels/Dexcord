@@ -15,7 +15,7 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - The runtime (`dexplugin::runtime`) uses Wasmtime's Component Model API with async support and fuel metering.
 - The bundled `dexcord-logger` plugin implements the WIT `Guest` trait with `wit-bindgen`. Building it with `cargo build --target wasm32-unknown-unknown --release` produces a core WebAssembly module, which is then converted to a **validated Component Model component** using `wasm-tools component new` and `wasm-tools validate`. CI builds and validates both `dexcord-logger` and `dexcord-gateway-test` component artifacts.
 - `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and can be loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
-- `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty ones. It is tested through the proxy interceptor but not yet against real Discord.
+- `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty ones; each of the two is a setting. It is tested through the proxy interceptor but not yet against real Discord.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
 - The `ui` and `native` capabilities have WIT interfaces and are registered when the native layer is active, but every host function is a stub: it does nothing and returns `0`, `false`, or an error envelope. Plugins cannot draw UI or access memory yet.
 - `dexcli proxy` and `launch` load every enabled plugin that has the `gateway` or `rest` capability; a plugin that fails to instantiate is logged and skipped.
@@ -49,7 +49,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `version` | Yes | — | Semantic version, validated |
 | `description` | Yes | — | Required human-readable description (must be present in TOML; not length-validated) |
 | `author` | No | — | Optional metadata |
-| `repository` | No | — | Optional URL |
+| `repository` | No | — | Optional URL; a GitHub one enables the [update check](#update-check) |
 | `capabilities` | No | `[]` | Serde kebab-case capability names: `gateway`, `rest`, `ui`, `native`, `http`, `storage`, `timers`, `web-socket` (the WIT interface name remains `websocket`) |
 | `entry` | No | `"init"` | Runtime uses the final `::` segment as the WIT export name (`"my_plugin::init"` → `"init"`) |
 | `wasm_file` | No | — | Optional explicit component file name; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
@@ -85,9 +85,33 @@ type = "string"
 default = "value"
 ```
 
+### Settings
+
+Every property of `settings_schema` is one setting. Its value is the stored one, else the one in `default_settings`, else the property's own `default`. A plugin reads it with `settings.get`: strings as they are, everything else as JSON (`"true"`, `"3"`). Values are stored in `plugin-settings/<name>.json` in the data directory and read when the proxy starts.
+
+The in-client menu offers a settings page for a plugin with at least one property, labelled with the property's `title` (or its name):
+
+| Property | Control |
+|----------|---------|
+| `type = "boolean"` | switch |
+| `enum` | button that steps through the values |
+| `type = "integer"` with `minimum` and `maximum` | `-` / `+` |
+| anything else | shown, edited in the settings file |
+
 When the stored settings are older than `settings_version`, loading keeps the stored values, adds new defaults, drops keys a schema with `additionalProperties = false` no longer declares, and keeps the previous file as `<name>.json.bak`. If the result does not satisfy the schema, the file is left unchanged and an error is logged.
 
 The manifest is parsed as TOML. YAML syntax inside a TOML value is invalid. Supported settings-schema keywords are `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, and `maxLength`.
+
+### Update Check
+
+`dexcli plugin updates` compares each installed plugin's `version` with the tag of the latest release of its `repository` (`1.2.0` or `v1.2.0`) and prints the release page of a newer one. Only `https://github.com/<owner>/<name>` repositories are asked. Nothing is downloaded or installed. To have the proxy log newer versions when it starts, set in `config.toml`:
+
+```toml
+[plugins]
+check_updates = true
+```
+
+A repository that holds several plugins has one latest release, so their versions must move together.
 
 ### API Versioning
 
@@ -188,7 +212,7 @@ world plugin {
 ### Host Interface Behaviour
 
 - **`log`**: levels `0`=trace, `1`=debug, `2`=info, `3`=warn, `4`=error (other values map to error). Messages are truncated at 8 KiB. Never log tokens or message content.
-- **`settings`**: plugin-scoped string key/value map; missing keys return an empty string. Values live in the plugin store in memory and are not yet connected to the on-disk `dexplugin::settings::PluginSettings` store, which supports JSON persistence, schema validation, and migration in `dexplugin`/`PluginLoader`.
+- **`settings`**: plugin-scoped string key/value map; missing keys return an empty string. The proxy fills it from the stored settings when it starts a plugin (see [Settings](#settings)); what a plugin writes with `set` stays in memory and is not persisted.
 - **`storage`**: same string key/value semantics plus `delete`, gated by the `storage` capability.
 - **`timers`**: `now-millis` returns milliseconds since the Unix epoch.
 - **`http`**: per the WIT comment, the request envelope is JSON `{"method","url","headers","body"}` and the response envelope is `{"status","headers","body"}` or `{"error"}`. In the current build the transport is not wired, so calls return an error envelope (`{"error": ...}`).
@@ -359,3 +383,22 @@ cargo test --manifest-path dev/Cargo.toml
 ```
 
 Runtime tests build in-memory WAT components and exercise the WIT contract, capability gating, fuel limits, settings/storage, and trap isolation. Proxy interceptor tests cover Gateway frame modification, suppression, and binary frame-kind preservation; real-client validation of the fixture plugin is documented in [docs/phoenix-validation.md](phoenix-validation.md). There is no stand-in fake Discord gateway; proxy tests use local mock upstream servers.
+
+## Plugin UI (proposal, not implemented)
+
+The `ui` and `native` interfaces cannot be built as written, and `dexcord-theme`, `dexcord-ui-hider` and a message editor wait on what replaces them. This section is a proposal awaiting a maintainer decision.
+
+What the verified build allows:
+
+- GPUI's element builders are inlined, so there is no `div` to create. Dexcord draws its menu from quads.
+- A primitive cannot be added or dropped while Discord draws a frame (it corrupts GPUI's view cache and crashes), and a primitive does not say which element it belongs to.
+- Plugins run in the proxy process, not inside Discord.
+
+Proposal:
+
+1. **Plugins declare data, Dexcord draws it.** A plugin never gets an element, an address or memory. Settings pages already work this way (see [Settings](#settings)).
+2. **Remove `ui` and `native` from the WIT contract.** Every function is a stub today, and `native.read-memory`/`write-memory` would undo the sandbox. This changes the contract, so it needs a new WIT version.
+3. **Themes stay data files** (`themes/*.json`), and the `dexcord-theme` stub is deleted.
+4. **Delete `dexcord-ui-hider`.** There is no safe way to find or remove one element.
+5. **A message editor needs no UI**: it is a `rest` plugin that rewrites the body of a message the user is sending, for example with the user's own text replacements. It holds content in memory only, never logs it, and never sends anything by itself.
+

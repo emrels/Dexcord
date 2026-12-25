@@ -9,6 +9,7 @@ use dexcore::DexResult;
 use dexplugin::manifest::LoadedPlugin;
 use dexplugin::runtime::{PluginInstance, PluginRuntime, RuntimeOptions};
 use http::HeaderMap;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, error, warn};
@@ -70,11 +71,13 @@ impl PluginProxyInterceptor {
     /// 1. Creates a `PluginRuntime` in proxy mode (native_enabled = false)
     /// 2. Instantiates all plugins that have `gateway` or `rest` capability
     /// 3. Returns an interceptor holding those instances
-    pub async fn from_plugins(plugins: Vec<LoadedPlugin>) -> DexResult<Self> {
+    pub async fn from_plugins(
+        plugins: Vec<(LoadedPlugin, HashMap<String, String>)>,
+    ) -> DexResult<Self> {
         let runtime = PluginRuntime::with_options(RuntimeOptions::default())?;
         let mut interceptor = Self::new();
 
-        for plugin in plugins {
+        for (plugin, settings) in plugins {
             let capabilities = plugin.manifest.capabilities.to_vec();
             let has_gateway = capabilities.contains(&dexplugin::capability::Capability::Gateway);
             let has_rest = capabilities.contains(&dexplugin::capability::Capability::Rest);
@@ -91,7 +94,7 @@ impl PluginProxyInterceptor {
                 continue;
             }
 
-            match runtime.instantiate(&plugin).await {
+            match runtime.instantiate_with_settings(&plugin, settings).await {
                 Ok(instance) => {
                     debug!(plugin = %plugin.manifest.name, "Plugin instantiated for proxy interception");
                     interceptor.add_plugin(instance);

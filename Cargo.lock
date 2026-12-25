@@ -757,6 +757,9 @@ dependencies = [
  "dexcore",
  "dexplugin",
  "dexproxy",
+ "reqwest",
+ "semver",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",
@@ -788,6 +791,7 @@ dependencies = [
  "dexcore",
  "dexnative",
  "dexplugin",
+ "serde_json",
  "tracing",
  "windows",
 ]

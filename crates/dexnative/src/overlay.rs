@@ -1,6 +1,9 @@
 //! Draws the management menu from inside Discord: entry detours capture and
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
+mod input;
+mod window;
+
 use crate::audio;
 use crate::builds::Build;
 use crate::ui::frame::FrameExtent;
@@ -10,23 +13,20 @@ use crate::ui::text::TextPainter;
 use crate::ui::theme::{Theme, QUAD_SIZE};
 use crate::ui::titlebar::TitleBar;
 use dexcore::{DexError, DexResult};
+use input::window_proc;
 use once_cell::sync::OnceCell;
 use parking_lot::{Mutex, RwLock};
 use retour::RawDetour;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
+use window::{client_size, main_window, scale};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
-use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Smallest client area taken to be Discord's main window.
-const MIN_WIDTH: i32 = 800;
-const MIN_HEIGHT: i32 = 450;
+pub use window::has_window;
 
 type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
 type InsertFn = unsafe extern "system-unwind" fn(usize, *const u8) -> usize;
@@ -67,6 +67,8 @@ static ENABLE: AtomicU32 = AtomicU32::new(0);
 static PAINTED: AtomicBool = AtomicBool::new(false);
 static MOVING: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+/// Bits of the `f32` display scale of the frame being drawn.
+static SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
 static ORIGINAL_PROC: AtomicIsize = AtomicIsize::new(0);
 /// Set while a frame is painted, and what it has shown so far.
 static PAINTING: AtomicBool = AtomicBool::new(false);
@@ -84,10 +86,10 @@ fn failed(message: impl std::fmt::Display) -> DexError {
     }
 }
 
-/// Recolor what Discord draws with `theme` from the next full redraw on. A
+/// Restyle what Discord draws with `theme` from the next full redraw on. A
 /// theme without any replacement leaves Discord as it is.
 pub fn set_theme(theme: Theme) {
-    let changes = theme.surface.is_some() || theme.accent.is_some();
+    let changes = theme.changes_anything();
     *THEME.write() = changes.then_some(theme);
 }
 
@@ -221,7 +223,8 @@ unsafe fn forward(scene: usize, primitive: *const u8) -> usize {
     // quad defines are viewed, and `apply` ignores other primitives.
     unsafe {
         std::ptr::copy_nonoverlapping(primitive, copy.as_mut_ptr().cast(), size_of::<Primitive>());
-        theme.apply(&mut *copy.as_mut_ptr().cast::<[u8; QUAD_SIZE]>());
+        let scale = f32::from_bits(SCALE.load(Relaxed));
+        theme.apply(&mut *copy.as_mut_ptr().cast::<[u8; QUAD_SIZE]>(), scale);
         original(scene, copy.as_ptr().cast())
     }
 }
@@ -240,7 +243,10 @@ unsafe extern "system-unwind" fn on_draw_roots(
     SCENE.store(0, Relaxed);
     EXTENT.take();
     if let Some((width, _)) = client_size() {
-        TITLE_BAR.set(TitleBar::new(width, Menu::button_in(width)));
+        let scale = scale();
+        SCALE.store(scale.to_bits(), Relaxed);
+        let button = Menu::button_in(width / scale).scaled(scale);
+        TITLE_BAR.set(TitleBar::new(width, button).with_scale(scale));
     }
     PAINTING.store(true, Relaxed);
     // SAFETY: published by `install` before the detour was enabled.
@@ -296,7 +302,10 @@ fn paint_frame() {
     let moving = state.menu.tick(elapsed.min(1.0 / 30.0));
 
     let State { menu, text, .. } = &mut *state;
-    menu.set_viewport(width, height);
+    // The menu is laid out in logical pixels, like the rest of Discord.
+    let scale = scale();
+    text.set_scale(scale);
+    menu.set_viewport(width / scale, height / scale);
     menu.set_title_bar(TITLE_BAR.get().shown());
     let mut quads: Vec<Quad> = Vec::new();
     menu.paint(text, &mut quads);
@@ -306,7 +315,7 @@ fn paint_frame() {
     // SAFETY: published by `install`.
     let insert: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
     for quad in &quads {
-        let primitive: Primitive = quad.to_primitive(mask);
+        let primitive: Primitive = quad.scaled(scale).to_primitive(mask);
         // SAFETY: `scene` received primitives during this frame and the value
         // has the verified quad layout.
         unsafe { insert(scene, primitive.0.as_ptr()) };
@@ -337,221 +346,4 @@ fn request_frame() {
     let window = HWND(WINDOW.load(Relaxed) as *mut _);
     // SAFETY: posting to a window of this process; failure only skips a frame.
     let _ = unsafe { PostMessageW(window, FORCE_FRAME.load(Relaxed), WPARAM(0), LPARAM(0)) };
-}
-
-fn client_size() -> Option<(f32, f32)> {
-    let window = HWND(WINDOW.load(Relaxed) as *mut _);
-    let mut rect = RECT::default();
-    // SAFETY: `rect` is a valid output location.
-    unsafe { GetClientRect(window, &mut rect) }.ok()?;
-    Some((rect.right as f32, rect.bottom as f32))
-}
-
-unsafe extern "system" fn window_proc(
-    window: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    let enable = ENABLE.load(Relaxed);
-    if enable != 0 && message == enable {
-        let enabled = DETOURS.get().is_some_and(|detours| {
-            // SAFETY: the trampolines are published, so the hooks may run at
-            // once; this thread is not inside either function's first bytes.
-            detours
-                .iter()
-                .all(|detour| unsafe { detour.enable() }.is_ok())
-        });
-        watch_keys();
-        return LRESULT(isize::from(enabled));
-    }
-    let handled = std::panic::catch_unwind(|| handle_message(window, message, wparam, lparam));
-    let lparam = match handled {
-        Ok(Handled::Consumed(result)) => return LRESULT(result),
-        Ok(Handled::Forward(lparam)) => lparam,
-        Err(_) => lparam,
-    };
-    // SAFETY: the stored value is the window's previous procedure.
-    let original: WNDPROC = unsafe { std::mem::transmute(ORIGINAL_PROC.load(Relaxed)) };
-    // SAFETY: forwards the message to that procedure.
-    unsafe { CallWindowProcW(original, window, message, wparam, lparam) }
-}
-
-/// GPUI takes key presses out of the message loop before the window procedure
-/// sees them, so the open menu takes them as they leave the queue.
-fn watch_keys() {
-    // SAFETY: a hook on the calling thread only, with a procedure that lives as
-    // long as the process. Without it the menu still closes with the mouse.
-    let hooked =
-        unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_queued), None, GetCurrentThreadId()) };
-    if let Err(e) = hooked {
-        tracing::warn!("Keys will reach Discord behind the open menu: {e}");
-    }
-}
-
-unsafe extern "system" fn on_queued(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && wparam.0 == PM_REMOVE.0 as usize {
-        // SAFETY: Windows passes the message being retrieved, which a hook may
-        // rewrite.
-        let message = unsafe { &mut *(lparam.0 as *mut MSG) };
-        if message.hwnd.0 as isize == WINDOW.load(Relaxed) {
-            let (kind, key) = (message.message, message.wParam.0);
-            if std::panic::catch_unwind(|| take_key(kind, key)).unwrap_or(false) {
-                // Nothing is typed either: characters come from the key press.
-                message.message = WM_NULL;
-            }
-        }
-    }
-    // SAFETY: forwards the hook's own arguments.
-    unsafe { CallNextHookEx(None, code, wparam, lparam) }
-}
-
-/// Whether the menu keeps this key message from Discord; `Esc` closes it.
-fn take_key(message: u32, key: usize) -> bool {
-    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
-        return false;
-    };
-    if !state.menu.takes_key(message, key) {
-        return false;
-    }
-    if message == WM_KEYDOWN && key == usize::from(VK_ESCAPE.0) {
-        state.menu.close();
-        request_frame();
-    }
-    true
-}
-
-enum Handled {
-    Consumed(isize),
-    Forward(LPARAM),
-}
-
-fn point_of(lparam: LPARAM) -> (i32, i32) {
-    let packed = lparam.0 as u32;
-    (
-        i32::from(packed as u16 as i16),
-        i32::from((packed >> 16) as u16 as i16),
-    )
-}
-
-fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Handled {
-    let pointer = matches!(
-        message,
-        WM_MOUSEMOVE
-            | WM_LBUTTONDOWN
-            | WM_LBUTTONUP
-            | WM_LBUTTONDBLCLK
-            | WM_RBUTTONDOWN
-            | WM_RBUTTONUP
-            | WM_MBUTTONDOWN
-            | WM_XBUTTONDOWN
-            | WM_MOUSEWHEEL
-            | WM_MOUSEHWHEEL
-            | WM_NCHITTEST
-    );
-    let forward = Handled::Forward(lparam);
-    if !pointer {
-        return forward;
-    }
-    let (mut x, mut y) = point_of(lparam);
-    if matches!(message, WM_NCHITTEST | WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
-        // These carry screen coordinates.
-        let mut point = POINT { x, y };
-        // SAFETY: `point` is a valid in/out location.
-        let _ = unsafe { ScreenToClient(window, &mut point) };
-        (x, y) = (point.x, point.y);
-    }
-    let (x, y) = (x as f32, y as f32);
-    let Some((width, height)) = client_size() else {
-        return forward;
-    };
-    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
-        return forward;
-    };
-    state.menu.set_viewport(width, height);
-    let captured = state.menu.captures(x, y);
-
-    match message {
-        WM_MOUSEMOVE => {
-            state.menu.pointer_moved(x, y);
-            if !MOVING.load(Relaxed) && state.menu.tick(0.0) {
-                request_frame();
-            }
-            // A drag that began in Discord (left button still held) goes on.
-            let dragging_discord = wparam.0 & 1 != 0 && !state.pressed;
-            if captured && !dragging_discord {
-                // Tell Discord the pointer left, so nothing below stays hovered.
-                return Handled::Forward(LPARAM(-1));
-            }
-        }
-        // The button sits on the draggable title bar; claim it as client area.
-        // Nothing else, so the window can still be resized by its edges.
-        WM_NCHITTEST if state.menu.on_button(x, y) => return Handled::Consumed(HTCLIENT as isize),
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let action = state.menu.click(x, y);
-            if state.menu.take_chime() {
-                audio::play();
-            }
-            if let Some(action) = action {
-                (state.on_action)(&action);
-            }
-            request_frame();
-            state.pressed = captured;
-            if captured {
-                return Handled::Consumed(0);
-            }
-        }
-        // Only the release of a press the menu took is its own.
-        WM_LBUTTONUP if state.pressed => {
-            state.pressed = false;
-            return Handled::Consumed(0);
-        }
-        WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL
-            if captured =>
-        {
-            return Handled::Consumed(0)
-        }
-        _ => {}
-    }
-    forward
-}
-
-/// The largest visible top-level window of this process.
-fn main_window() -> Option<HWND> {
-    unsafe extern "system" fn visit(window: HWND, best: LPARAM) -> BOOL {
-        let mut owner = 0;
-        let mut rect = RECT::default();
-        // SAFETY: `best` is the pointer passed to `EnumWindows` below, and the
-        // other arguments are valid output locations.
-        unsafe {
-            GetWindowThreadProcessId(window, Some(&mut owner));
-            if owner == GetCurrentProcessId()
-                && IsWindowVisible(window).as_bool()
-                && GetClientRect(window, &mut rect).is_ok()
-            {
-                let best = &mut *(best.0 as *mut (i64, usize));
-                let area = i64::from(rect.right) * i64::from(rect.bottom);
-                if area > best.0 {
-                    *best = (area, window.0 as usize);
-                }
-            }
-        }
-        TRUE
-    }
-
-    let mut best = (0i64, 0usize);
-    // SAFETY: `visit` only uses the pointer during this call.
-    unsafe { EnumWindows(Some(visit), LPARAM(&mut best as *mut _ as isize)) }.ok()?;
-    (best.1 != 0).then_some(HWND(best.1 as *mut _))
-}
-
-/// Whether this process shows its main window yet, not just the small one
-/// Discord displays while starting.
-pub fn has_window() -> bool {
-    main_window().is_some_and(|window| {
-        let mut rect = RECT::default();
-        // SAFETY: `rect` is a valid output location.
-        let shown = unsafe { GetClientRect(window, &mut rect) }.is_ok();
-        shown && rect.right >= MIN_WIDTH && rect.bottom >= MIN_HEIGHT
-    })
 }

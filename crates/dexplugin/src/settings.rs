@@ -115,6 +115,12 @@ impl PluginSettings {
         self.save(plugin_name)
     }
 
+    /// Forget what is held for a plugin, so that the next [`Self::load`] is the
+    /// only source of its values.
+    pub(crate) fn unload(&mut self, plugin_name: &str) {
+        self.settings.remove(plugin_name);
+    }
+
     /// Validate `values` against the plugin manifest schema, then store them.
     pub fn set_validated(&mut self, manifest: &PluginManifest, values: Value) -> DexResult<()> {
         if let Some(schema) = &manifest.settings_schema {
@@ -125,7 +131,23 @@ impl PluginSettings {
                 ))
             })?;
         }
-        self.set(&manifest.name, values)
+        self.replace(manifest, values)
+    }
+
+    /// Store `values` for a plugin, which the caller has checked.
+    pub(crate) fn replace(&mut self, manifest: &PluginManifest, values: Value) -> DexResult<()> {
+        // A file that could not be loaded may hold hand edits; keep it.
+        let path = self.setting_path(&manifest.name);
+        if !self.settings.contains_key(&manifest.name) && path.exists() {
+            std::fs::copy(&path, path.with_extension("json.bak"))?;
+        }
+        let setting = PluginSetting {
+            plugin_name: manifest.name.clone(),
+            values,
+            schema_version: manifest.settings_version,
+        };
+        self.settings.insert(manifest.name.clone(), setting);
+        self.save(&manifest.name)
     }
 
     /// Current settings schema version for a plugin.

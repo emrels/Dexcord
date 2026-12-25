@@ -13,6 +13,8 @@ mod data_dir;
 mod dexcli_launch;
 mod dexcli_plugins;
 #[cfg(test)]
+mod dexcli_updates;
+#[cfg(test)]
 mod dexcore;
 #[cfg(test)]
 mod dexnative_frame;
@@ -20,6 +22,10 @@ mod dexnative_frame;
 mod dexnative_gate;
 #[cfg(test)]
 mod dexnative_menu;
+#[cfg(test)]
+mod dexnative_scale;
+#[cfg(test)]
+mod dexnative_settings;
 #[cfg(test)]
 mod dexnative_sound;
 #[cfg(test)]
@@ -40,5 +46,7 @@ mod loader;
 mod manifest;
 #[cfg(test)]
 mod no_analytics_plugin;
+#[cfg(test)]
+mod setting_fields;
 #[cfg(test)]
 mod settings;

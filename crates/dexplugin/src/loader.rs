@@ -1,8 +1,9 @@
 //! Plugin loader and discovery.
 
+use crate::fields::{effective_values, runtime_values, setting_fields, SettingField};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::runtime::WIT_VERSION;
-use crate::settings::PluginSettings;
+use crate::settings::{validate_against_schema, PluginSettings};
 use dexcore::{DexError, DexResult};
 use parking_lot::RwLock;
 use std::collections::HashMap;
@@ -47,6 +48,13 @@ impl PluginLoader {
             state_path,
             settings,
         })
+    }
+
+    /// Keep plugin settings in `dir` instead of the default data directory.
+    /// Call before loading plugins.
+    pub fn with_settings_dir(mut self, dir: PathBuf) -> Self {
+        self.settings = Arc::new(RwLock::new(PluginSettings::with_dir(dir)));
+        self
     }
 
     /// Load all plugins from both directories.
@@ -254,6 +262,52 @@ impl PluginLoader {
             .get(name)
             .map(|p| p.enabled)
             .unwrap_or(false)
+    }
+
+    /// The settings in effect for a plugin, read afresh from its file.
+    fn current_settings(&self, manifest: &PluginManifest) -> serde_json::Value {
+        let mut settings = self.settings.write();
+        settings.unload(&manifest.name);
+        if let Err(e) = settings.load(manifest) {
+            tracing::warn!("Using default settings for plugin {}: {}", manifest.name, e);
+        }
+        effective_values(manifest, settings.get(&manifest.name))
+    }
+
+    /// A plugin's settings as it reads them.
+    pub fn runtime_settings(&self, name: &str) -> HashMap<String, String> {
+        self.get(name)
+            .map(|manifest| runtime_values(&self.current_settings(&manifest)))
+            .unwrap_or_default()
+    }
+
+    /// A plugin's settings as controls.
+    pub fn setting_fields(&self, name: &str) -> Vec<SettingField> {
+        self.get(name)
+            .map(|manifest| setting_fields(&manifest, &self.current_settings(&manifest)))
+            .unwrap_or_default()
+    }
+
+    /// Change one setting and persist it, if the schema allows the value.
+    pub fn set_setting(&self, name: &str, key: &str, value: serde_json::Value) -> DexResult<()> {
+        let manifest = self.get(name).ok_or_else(|| DexError::PluginNotFound {
+            name: name.to_string(),
+        })?;
+        let mut values = self.current_settings(&manifest);
+        if let Some(object) = values.as_object_mut() {
+            object.insert(key.to_string(), value.clone());
+        }
+        if let Some(schema) = &manifest.settings_schema {
+            validate_against_schema(schema, &values)?;
+        }
+        // Only what was stored and what changed is written, so that other
+        // properties keep following the plugin's defaults.
+        let mut settings = self.settings.write();
+        let mut stored = settings.get(name).unwrap_or_else(|| serde_json::json!({}));
+        if let Some(object) = stored.as_object_mut() {
+            object.insert(key.to_string(), value);
+        }
+        settings.replace(&manifest, stored)
     }
 
     /// Get plugin settings manager.

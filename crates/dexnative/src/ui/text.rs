@@ -23,9 +23,13 @@ struct Glyph {
 }
 
 /// Rasterizes one font and caches the runs of every glyph it has drawn.
+///
+/// Sizes and positions are logical pixels; glyphs are rasterized for the
+/// device pixels they end up on.
 pub struct TextPainter {
     font: Font,
     cache: HashMap<(char, u32), Glyph>,
+    scale: f32,
 }
 
 impl TextPainter {
@@ -35,7 +39,17 @@ impl TextPainter {
         Ok(Self {
             font,
             cache: HashMap::new(),
+            scale: 1.0,
         })
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Set how many device pixels one logical pixel covers.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
     }
 
     /// Advance width of `text` at `size` pixels.
@@ -55,31 +69,36 @@ impl TextPainter {
         color: Hsla,
         out: &mut Vec<Quad>,
     ) {
+        let scale = self.scale;
+        let pixels = size * scale;
         let mut pen = x;
         for character in text.chars() {
             let font = &self.font;
             let glyph = self
                 .cache
-                .entry((character, size.to_bits()))
-                .or_insert_with(|| rasterize(font, character, size));
-            if pen + glyph.metrics.advance_width - x > max_width {
+                .entry((character, pixels.to_bits()))
+                .or_insert_with(|| rasterize(font, character, pixels));
+            let advance = glyph.metrics.advance_width / scale;
+            if pen + advance - x > max_width {
                 break;
             }
 
-            let left = (pen + glyph.metrics.xmin as f32).round();
-            let top = baseline.round() - (glyph.metrics.height as i32 + glyph.metrics.ymin) as f32;
+            // Placed on whole device pixels, then expressed in logical ones.
+            let left = (pen * scale + glyph.metrics.xmin as f32).round();
+            let top = (baseline * scale).round()
+                - (glyph.metrics.height as i32 + glyph.metrics.ymin) as f32;
             for run in &glyph.runs {
                 out.push(Quad::fill(
                     Rect::new(
-                        left + f32::from(run.x),
-                        top + f32::from(run.y),
-                        f32::from(run.width),
-                        1.0,
+                        (left + f32::from(run.x)) / scale,
+                        (top + f32::from(run.y)) / scale,
+                        f32::from(run.width) / scale,
+                        1.0 / scale,
                     ),
                     color.fade(f32::from(run.step) / f32::from(ALPHA_STEPS)),
                 ));
             }
-            pen += glyph.metrics.advance_width;
+            pen += advance;
         }
     }
 }

@@ -1,0 +1,210 @@
+//! The page of one plugin's settings: its controls, layout, input and look.
+
+use super::menu::{Menu, MenuAction, PADDING, ROW};
+use super::palette::Palette;
+use super::quad::{Hsla, Quad, Rect};
+use super::style::{RAISED, TEXT, TEXT_DIM};
+use super::text::TextPainter;
+
+/// How one setting is shown and changed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Control {
+    Toggle(bool),
+    Choice {
+        options: Vec<String>,
+        selected: usize,
+    },
+    Number {
+        value: i64,
+        min: i64,
+        max: i64,
+    },
+    /// Shown, but not changeable from the menu.
+    Fixed(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Setting {
+    pub key: String,
+    pub label: String,
+    pub control: Control,
+}
+
+/// The value a setting was changed to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingValue {
+    Toggle(bool),
+    /// Index into the options of a [`Control::Choice`].
+    Choice(usize),
+    Number(i64),
+}
+
+impl Menu {
+    /// The plugin whose settings are shown, if not the list of plugins.
+    pub fn page(&self) -> Option<usize> {
+        self.page
+    }
+
+    /// Where the button opening the settings of plugin `index` sits.
+    pub fn options_rect(&self, index: usize) -> Rect {
+        Self::options_in(Self::row_rect(self.panel_rect(), index))
+    }
+
+    pub(super) fn options_in(row: Rect) -> Rect {
+        Rect::new(row.x + row.w - 138.0, row.y + 18.0, 64.0, 23.0)
+    }
+
+    /// Where setting `index` of the shown page sits.
+    pub fn setting_rect(&self, index: usize) -> Rect {
+        Self::row_rect(self.panel_rect(), index)
+    }
+
+    /// Where the `-` of number setting `index` sits.
+    pub fn minus_rect(&self, index: usize) -> Rect {
+        let area = Self::control_in(self.setting_rect(index));
+        Rect::new(area.x, area.y, 30.0, area.h)
+    }
+
+    /// Where the `+` of number setting `index` sits.
+    pub fn plus_rect(&self, index: usize) -> Rect {
+        let area = Self::control_in(self.setting_rect(index));
+        Rect::new(area.x + area.w - 30.0, area.y, 30.0, area.h)
+    }
+
+    /// Where the way back to the plugin list sits, in the panel's footer.
+    pub fn back_rect(&self) -> Rect {
+        let panel = self.panel_rect();
+        Rect::new(
+            panel.x + PADDING - 8.0,
+            panel.y + panel.h - 34.0,
+            72.0,
+            24.0,
+        )
+    }
+
+    fn control_in(row: Rect) -> Rect {
+        Rect::new(row.x + row.w - 146.0, row.y + 16.0, 132.0, 26.0)
+    }
+
+    /// Handle a click inside the panel while a settings page shows.
+    pub(super) fn click_page(&mut self, plugin: usize, x: f32, y: f32) -> Option<MenuAction> {
+        if self.back_rect().contains(x, y) {
+            self.page = None;
+            return None;
+        }
+        let count = self.rows.get(plugin)?.plugin.settings.len();
+        let index = (0..count).find(|i| self.setting_rect(*i).contains(x, y))?;
+        let minus = self.minus_rect(index).contains(x, y);
+        let plus = self.plus_rect(index).contains(x, y);
+        let row = &mut self.rows[plugin];
+        let setting = &mut row.plugin.settings[index];
+        let value = match &mut setting.control {
+            Control::Toggle(on) => {
+                *on = !*on;
+                row.knobs[index].target = f32::from(u8::from(*on));
+                SettingValue::Toggle(*on)
+            }
+            Control::Choice { options, selected } => {
+                *selected = (*selected + 1) % options.len().max(1);
+                SettingValue::Choice(*selected)
+            }
+            Control::Number { value, min, max } => {
+                let step = i64::from(plus) - i64::from(minus);
+                let next = value.saturating_add(step).clamp(*min, *max);
+                if next == *value {
+                    return None;
+                }
+                *value = next;
+                SettingValue::Number(next)
+            }
+            Control::Fixed(_) => return None,
+        };
+        Some(MenuAction::SetSetting {
+            plugin: row.plugin.name.clone(),
+            key: setting.key.clone(),
+            value,
+        })
+    }
+
+    pub(super) fn paint_page(
+        &self,
+        plugin: usize,
+        panel: Rect,
+        palette: Palette,
+        alpha: f32,
+        text: &mut TextPainter,
+        out: &mut Vec<Quad>,
+    ) {
+        let Some(row) = self.rows.get(plugin) else {
+            return;
+        };
+        let fixed = |s: &Setting| matches!(s.control, Control::Fixed(_));
+        let note = if row.plugin.settings.iter().any(fixed) {
+            "Applies when the proxy restarts; grey values are set in the file"
+        } else {
+            "Applies when the proxy restarts"
+        };
+        self.paint_header(&row.plugin.name, note, panel, palette, alpha, text, out);
+        for (index, setting) in row.plugin.settings.iter().enumerate() {
+            let area = Self::row_rect(panel, index);
+            let (x, y) = self.panel_pointer();
+            let lift = if area.contains(x, y) { 0.8 } else { 0.35 };
+            out.push(Quad::fill(area, RAISED.fade(alpha * lift)).rounded(14.0));
+            let at = (area.x + 14.0, area.y + 34.0);
+            let wide = area.w - 176.0;
+            text.draw(&setting.label, at, 15.0, wide, TEXT.fade(alpha), out);
+
+            match &setting.control {
+                Control::Toggle(_) => {
+                    let track = Rect::new(area.x + area.w - 62.0, area.y + 17.0, 46.0, 25.0);
+                    self.paint_switch(track, row.knobs[index].value, palette, alpha, out);
+                }
+                Control::Choice { options, selected } => {
+                    let chip = Self::control_in(area);
+                    let label = options.get(*selected).map(String::as_str);
+                    self.paint_chip(chip, label.unwrap_or_default(), alpha, text, out);
+                }
+                Control::Number { value, .. } => {
+                    let minus = self.minus_rect(index);
+                    let plus = self.plus_rect(index);
+                    self.paint_chip(minus, "-", alpha, text, out);
+                    self.paint_chip(plus, "+", alpha, text, out);
+                    let middle = Rect::new(minus.x + 34.0, minus.y, 64.0, minus.h);
+                    centered(&value.to_string(), middle, TEXT.fade(alpha), text, out);
+                }
+                Control::Fixed(value) => {
+                    let area = Self::control_in(area);
+                    centered(value, area, TEXT_DIM.fade(alpha), text, out);
+                }
+            }
+        }
+    }
+
+    /// A small rounded button with a centered label.
+    pub(super) fn paint_chip(
+        &self,
+        chip: Rect,
+        label: &str,
+        alpha: f32,
+        text: &mut TextPainter,
+        out: &mut Vec<Quad>,
+    ) {
+        let (x, y) = self.panel_pointer();
+        let lift = if chip.contains(x, y) { 1.0 } else { 0.55 };
+        out.push(Quad::fill(chip, RAISED.fade(lift * alpha)).rounded(chip.h / 2.0));
+        centered(label, chip, TEXT.fade(alpha), text, out);
+    }
+
+    /// Height the panel needs to show the settings of every plugin.
+    pub(super) fn pages_height(&self) -> f32 {
+        let longest = self.rows.iter().map(|r| r.plugin.settings.len()).max();
+        ROW * longest.unwrap_or(0) as f32
+    }
+}
+
+fn centered(label: &str, area: Rect, color: Hsla, text: &mut TextPainter, out: &mut Vec<Quad>) {
+    let wide = area.w - 8.0;
+    let left = area.x + ((area.w - text.width(label, 12.0)) / 2.0).max(4.0);
+    let baseline = area.y + area.h / 2.0 + 4.0;
+    text.draw(label, (left, baseline), 12.0, wide, color, out);
+}

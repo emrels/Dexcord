@@ -56,7 +56,7 @@ Plugin system infrastructure:
 - **Capability system**: Gates host imports and native capabilities; see [Capabilities](plugin-api.md#capabilities) for the table, runtime status and export-gating limitation
 - **Plugin loader**: Discovers, validates and loads WASM plugins
 - **Manifest**: `dexcord-plugin.toml` with metadata, capabilities and entry point; schema in [docs/plugin-api.md](plugin-api.md#manifest)
-- **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk; runtime `settings`/`storage` maps are per-instance in memory and not yet synchronized with that store
+- **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk. The proxy copies the stored values into each instance when it starts it; what a plugin writes, and all of `storage`, stays in memory
 - **Runtime**: Wasmtime Component Model for sandboxed execution
 - **WIT contract**: `dexcord:plugin@0.1.0` in `crates/dexplugin/wit/dexcord-plugin.wit`; see [WIT Contract](plugin-api.md#wit-contract)
 
@@ -64,24 +64,25 @@ Plugin system infrastructure:
 Draws Dexcord's own interface inside Discord:
 
 - **Hooks**: entry detours on GPUI's `Window::draw`, `Window::draw_roots` and `Scene::insert_primitive`; the button and menu go into the main window's scene as quad and shadow primitives when `draw_roots` returns, after everything of Discord's; the `insert_primitive` detour only looks and recolors, and never adds or drops one, because GPUI replays cached views by their position in the frame (gradients for color sweeps, blurred shadows for the light). While it animates, the window is marked dirty (`WindowInvalidator::set_dirty`) so GPUI draws the next frame from its view cache; the from-scratch redraw message is only used to start an interaction
-- **Themes**: the `insert_primitive` detour passes on a recolored copy of each quad (dark surfaces and the accent hue; lightness and alpha unchanged). Text and icons are other primitives and keep their colors
+- **Themes**: the `insert_primitive` detour passes on a restyled copy of each quad (dark surfaces and the accent hue with lightness and alpha unchanged; optionally one corner radius for rounded boxes). Each rule leaves its own result alone, because GPUI replays cached primitives through the same detour. Text and icons are other primitives and keep their colors
 - **Text**: glyphs are rasterized from Segoe UI and emitted as quads, so GPUI's text system is not used
-- **Menu**: opens in the middle of the window and is modal below the title bar; while open it also keeps key presses from Discord (taken in a `WH_GETMESSAGE` hook, because GPUI takes keys before the window procedure), and `Esc` or a click outside closes it. The closed menu's button is painted only in frames that show Discord's window buttons and nothing over the button's place, so it is absent with the title bar (full-screen video) and gives way to a popover or dialog backdrop, taking no clicks meanwhile. Opening sends a wave from the button that lights the window edges where it strikes them; the light rests after a few seconds without input so an idle menu does not keep redrawing
+- **Display scaling**: the menu is laid out in logical pixels; the overlay divides pointer positions and the window size by the window's DPI scale and multiplies the quads by it, glyphs are rasterized at device size, and the title bar search grows its thresholds. A window too low for the panel shrinks it to fit. Discord's own zoom setting is not taken into account, and a second window on a monitor with another scale gets the main window's theme radius
+- **Menu**: opens in the middle of the window and is modal below the title bar; while open it also keeps key presses from Discord (taken in a `WH_GETMESSAGE` hook, because GPUI takes keys before the window procedure), and `Esc` or a click outside closes it. A plugin with settings has its own page (`Esc` goes back from it); the panel keeps one size across pages. The closed menu's button is painted only in frames that show Discord's window buttons and nothing over the button's place, so it is absent with the title bar (full-screen video) and gives way to a popover or dialog backdrop, taking no clicks meanwhile. Opening sends a wave from the button that lights the window edges where it strikes them; the light rests after a few seconds without input so an idle menu does not keep redrawing
 - **Sound**: one opening chime is synthesized at startup (no audio file) and played with `PlaySoundW` from memory; the menu has a switch that turns it off
 - **Input**: the main window procedure is subclassed; clicks on a visible button, and everything below the title bar while the menu is open, are not passed to Discord. Key releases and `Alt+F4` always are
 - **Version detection**: `NativeLayer::initialize` accepts only builds whose BLAKE3 hash is on the verified list (currently Phoenix `2.0.102170` only); otherwise nothing is patched
 
 ### dexhost
 Injected DLL (`dexhost.dll`) loaded into Discord process:
-- **Bootstrap**: `DllMain` entry spawns an init thread, which checks the build, reads the installed plugins and installs the menu. Plugins are not instantiated inside Discord
+- **Bootstrap**: `DllMain` entry spawns an init thread, which checks the build, reads the installed plugins and their settings, installs the menu and writes what it changes. Plugins are not instantiated inside Discord
 
 ### dexside
 Side-load proxy DLL, built as `dwmapi.dll`, meant to forward DWM exports and load `dexhost.dll` from the same directory. No CLI command deploys it. `dwmapi.def` forwards each export to `dwmapi.<name>`, which is the DLL's own name, so forwarding is not expected to work as written (not tested).
 
 ### dexcli
-Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management (see the [loading limitation](plugin-api.md#current-status)), a placeholder `check` command, status reporting, and native layer deployment.
+Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management (see [Current Status](plugin-api.md#current-status)), a [plugin update check](plugin-api.md#update-check), a placeholder `check` command, status reporting, and native layer deployment.
 
-`dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Plugin loading is on by default but currently broken (see [Current Status](plugin-api.md#current-status)); `--no-plugins` turns it off explicitly.
+`dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Enabled plugins are loaded with their settings (see [Current Status](plugin-api.md#current-status)); `--no-plugins` turns that off.
 
 `dexcli launch` (without `--no-native`) does the same proxy launch and then injects `dexhost.dll` into Discord with `CreateRemoteThread` + `LoadLibraryW`. On a verified build the injected layer shows the management menu.
 
