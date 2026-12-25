@@ -144,12 +144,11 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 
 ```
 /
-├── .github/                # CI workflows, dependabot, hooks, deny.toml
+├── .github/                # CI workflows, hooks, deny.toml
 │   ├── workflows/
 │   │   ├── ci.yml          # Quality gate + dependency audit + Wasm checks
 │   │   ├── coverage.yml    # Code coverage (cargo-llvm-cov)
 │   │   └── release.yml     # Manual semantic version release
-│   ├── dependabot.yml      # Automated dependency updates
 │   ├── deny.toml           # cargo-deny policy (licenses, bans, advisories)
 │   ├── pre-commit-hook.sh  # POSIX shell pre-commit hook
 │   ├── pre-commit-hook.ps1 # PowerShell pre-commit hook

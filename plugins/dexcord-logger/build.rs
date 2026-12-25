@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use wit_bindgen_core::WorldGenerator;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Tell cargo to re-run if any .wit files change
     println!("cargo:rerun-if-changed=wit/");
@@ -21,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (main_pkg_id, _files) = resolve.push_path(&wit_dir)?;
 
     // Select the world to generate
-    let world = resolve.select_world(main_pkg_id, Some("logger"))?;
+    let world = resolve.select_world(&[main_pkg_id], Some("logger"))?;
 
     // Create the generator with options
     let mut opts = wit_bindgen_rust::Opts::default();
@@ -31,7 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Generate the bindings
     let mut files = Default::default();
-    generator.generate(&resolve, world, &mut files)?;
+    generator.generate(&mut resolve, world, &mut files)?;
 
     // Write the generated bindings to OUT_DIR
     let out_dir = std::env::var("OUT_DIR")?;

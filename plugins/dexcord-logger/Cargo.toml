@@ -11,11 +11,12 @@ crate-type = ["cdylib"]
 
 [dependencies]
 dlmalloc = { version = "0.2", features = ["global"] }
-wit-bindgen = { version = "0.36", features = ["macros"] }
+wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc"] }
 
 [build-dependencies]
-wit-bindgen-rust = { version = "0.36" }
-wit-parser = { version = "0.220" }
+wit-bindgen-core = { version = "0.64" }
+wit-bindgen-rust = { version = "0.64" }
+wit-parser = { version = "0.264" }
 
 [profile.release]
 strip = true

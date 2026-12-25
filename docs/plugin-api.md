@@ -243,6 +243,8 @@ Headers are serialized as string maps (only valid UTF-8 header values are forwar
 
 Plugins use `wit-bindgen` macros (`Guest` trait) and a `build.rs` that compiles the plugin WIT world. The bundled logger's `build.rs` parses `wit/` and generates `generated.rs` for the `logger` world.
 
+Declare `wit-bindgen` with `default-features = false, features = ["macros", "realloc"]`: its default `std` feature clashes with the `#[panic_handler]` of a `no_std` plugin. Keep the `wit-bindgen*` and `wit-parser` crates on matching releases.
+
 Skeleton (`src/lib.rs`):
 
 ```rust
@@ -309,7 +311,7 @@ world logger {
 - `capabilities = ["gateway"]`, `entry = "dexcord_logger::init"`, `min_api_version = "0.1.0"`.
 - On init, logs `"dexcord-logger: plugin initialized"`.
 - On each gateway frame, logs only direction and byte length (never payload content) and returns the payload unchanged.
-- Build script uses `wit-bindgen-rust` and `wit-parser` to generate bindings for the `logger` world.
+- Build script uses `wit-bindgen-core`, `wit-bindgen-rust` and `wit-parser` to generate bindings for the `logger` world.
 
 Do not copy logging patterns that include message content, tokens, or raw payloads.
 

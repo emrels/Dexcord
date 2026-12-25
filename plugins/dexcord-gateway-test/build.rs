@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use wit_bindgen_core::WorldGenerator;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=wit/");
     println!("cargo:rerun-if-changed=wit/dexcord-gateway-test.wit");
@@ -13,14 +15,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut resolve = wit_parser::Resolve::default();
     let (_plugin_pkg_id, _files) = resolve.push_path(&plugin_wit_dir)?;
     let (main_pkg_id, _files) = resolve.push_path(&wit_dir)?;
-    let world = resolve.select_world(main_pkg_id, Some("gateway-test"))?;
+    let world = resolve.select_world(&[main_pkg_id], Some("gateway-test"))?;
 
     let mut opts = wit_bindgen_rust::Opts::default();
     opts.generate_all = true;
     let mut generator = opts.build();
 
     let mut files = Default::default();
-    generator.generate(&resolve, world, &mut files)?;
+    generator.generate(&mut resolve, world, &mut files)?;
 
     let out_dir = std::env::var("OUT_DIR")?;
     let dst = PathBuf::from(out_dir).join("generated.rs");
