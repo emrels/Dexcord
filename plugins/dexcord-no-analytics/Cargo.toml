@@ -17,7 +17,7 @@ wit-bindgen = { version = "0.64", features = ["macros"] }
 
 [build-dependencies]
 wit-bindgen-rust = { version = "0.64" }
-wit-parser = { version = "0.220" }
+wit-parser = { version = "0.264" }
 
 [profile.release]
 strip = true
