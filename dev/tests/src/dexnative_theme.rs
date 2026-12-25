@@ -77,12 +77,12 @@ fn theme_files_are_added_after_the_built_in_ones() {
 fn clicking_a_theme_button_selects_it() {
     let names = vec!["Default".into(), "Forest".into()];
     let mut menu = Menu::new(Vec::new()).with_themes(names, 0);
-    let width = 1920.0;
-    let button = menu.button_rect(width);
-    menu.click(button.x + 1.0, button.y + 1.0, width);
+    menu.set_viewport(1920.0, 1080.0);
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
 
-    let chip = menu.theme_rect(width, 1);
-    let action = menu.click(chip.x + 1.0, chip.y + 1.0, width);
+    let chip = menu.theme_rect(1);
+    let action = menu.click(chip.x + 1.0, chip.y + 1.0);
 
     assert_eq!(action, Some(MenuAction::SetTheme(1)));
 }

@@ -1,4 +1,4 @@
-//! The quad primitive accepted by GPUI's `Scene::insert_primitive`.
+//! The quad and shadow primitives accepted by GPUI's `Scene::insert_primitive`.
 //!
 //! The layout was read from Discord Phoenix 2.0.102170 and is only valid for
 //! builds on the verified list.
@@ -6,7 +6,9 @@
 /// Size of GPUI's primitive value, of which a quad uses the first 0xA8 bytes.
 pub const PRIMITIVE_SIZE: usize = 0x100;
 
+const SHADOW_TAG: u32 = 2;
 const QUAD_TAG: u32 = 3;
+const LINEAR_GRADIENT: u32 = 1;
 
 /// Color as hue, saturation, lightness and alpha, each in `0.0..=1.0`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -61,7 +63,16 @@ impl Rect {
     }
 }
 
-/// A filled, optionally rounded and bordered rectangle.
+/// Two colors blended across a quad; `angle` is in CSS degrees, so 90 runs
+/// from left to right and 180 from top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gradient {
+    pub angle: f32,
+    pub from: Hsla,
+    pub to: Hsla,
+}
+
+/// A filled, optionally rounded and bordered rectangle, or its soft glow.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Quad {
     pub bounds: Rect,
@@ -69,6 +80,13 @@ pub struct Quad {
     pub radius: f32,
     pub border_width: f32,
     pub border_color: Hsla,
+    /// Replaces the solid background.
+    pub gradient: Option<Gradient>,
+    /// Gaussian blur radius. With one, the shape is drawn as a soft shadow of
+    /// the background color that reaches three radii beyond the bounds.
+    pub blur: Option<f32>,
+    /// Area the shape is limited to; the whole window without one.
+    pub clip: Option<Rect>,
 }
 
 impl Quad {
@@ -79,7 +97,27 @@ impl Quad {
             radius: 0.0,
             border_width: 0.0,
             border_color: Hsla::new(0.0, 0.0, 0.0, 0.0),
+            gradient: None,
+            blur: None,
+            clip: None,
         }
+    }
+
+    /// A soft light in the shape of `bounds`.
+    pub const fn glow(bounds: Rect, color: Hsla, blur: f32) -> Self {
+        let mut quad = Self::fill(bounds, color);
+        quad.blur = Some(blur);
+        quad
+    }
+
+    pub const fn gradient(mut self, angle: f32, from: Hsla, to: Hsla) -> Self {
+        self.gradient = Some(Gradient { angle, from, to });
+        self
+    }
+
+    pub const fn clipped(mut self, area: Rect) -> Self {
+        self.clip = Some(area);
+        self
     }
 
     pub const fn rounded(mut self, radius: f32) -> Self {
@@ -96,7 +134,18 @@ impl Quad {
     /// Encode as the primitive GPUI expects, clipped to `mask`.
     pub fn to_primitive(&self, mask: Rect) -> Primitive {
         let mut bytes = [0u8; PRIMITIVE_SIZE];
-        bytes[..4].copy_from_slice(&QUAD_TAG.to_le_bytes());
+        let word = |bytes: &mut [u8; PRIMITIVE_SIZE], offset: usize, value: u32| {
+            bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        let tag = if self.blur.is_some() {
+            SHADOW_TAG
+        } else {
+            QUAD_TAG
+        };
+        word(&mut bytes, 0, tag);
+        if self.blur.is_none() && self.gradient.is_some() {
+            word(&mut bytes, 0x30, LINEAR_GRADIENT);
+        }
 
         let mut put = |offset: usize, values: &[f32]| {
             for (index, value) in values.iter().enumerate() {
@@ -105,14 +154,40 @@ impl Quad {
             }
         };
         let bounds = self.bounds;
-        put(0x10, &[bounds.x, bounds.y, bounds.w, bounds.h]);
-        put(0x20, &[mask.x, mask.y, mask.w, mask.h]);
+        let mask = self.clip.unwrap_or(mask);
         let fill = self.background;
-        put(0x38, &[fill.h, fill.s, fill.l, fill.a]);
-        let border = self.border_color;
-        put(0x78, &[border.h, border.s, border.l, border.a]);
-        put(0x88, &[self.radius; 4]);
-        put(0x98, &[self.border_width; 4]);
+        if let Some(blur) = self.blur {
+            // The area painted holds the whole falloff; the shape that is
+            // blurred, and its corners, come separately.
+            let spread = blur * 3.0;
+            put(0x0c, &[blur]);
+            put(
+                0x10,
+                &[
+                    bounds.x - spread,
+                    bounds.y - spread,
+                    bounds.w + spread * 2.0,
+                    bounds.h + spread * 2.0,
+                ],
+            );
+            put(0x30, &[mask.x, mask.y, mask.w, mask.h]);
+            put(0x40, &[fill.h, fill.s, fill.l, fill.a]);
+            put(0x50, &[bounds.x, bounds.y, bounds.w, bounds.h]);
+            put(0x60, &[self.radius; 4]);
+        } else {
+            put(0x10, &[bounds.x, bounds.y, bounds.w, bounds.h]);
+            put(0x20, &[mask.x, mask.y, mask.w, mask.h]);
+            put(0x38, &[fill.h, fill.s, fill.l, fill.a]);
+            if let Some(Gradient { angle, from, to }) = self.gradient {
+                put(0x48, &[angle]);
+                put(0x4c, &[from.h, from.s, from.l, from.a, 0.0]);
+                put(0x60, &[to.h, to.s, to.l, to.a, 1.0]);
+            }
+            let border = self.border_color;
+            put(0x78, &[border.h, border.s, border.l, border.a]);
+            put(0x88, &[self.radius; 4]);
+            put(0x98, &[self.border_width; 4]);
+        }
 
         Primitive(bytes)
     }

@@ -46,7 +46,10 @@ pub fn initialize() -> DexResult<()> {
     let selected = themes.iter().position(|t| t.name == name).unwrap_or(0);
     dexnative::overlay::set_theme(themes[selected].clone());
     let names = themes.iter().map(|t| t.name.clone()).collect();
-    let menu = Menu::new(rows).with_themes(names, selected);
+    let accents = themes.iter().map(|t| t.accent).collect();
+    let menu = Menu::new(rows)
+        .with_themes(names, selected)
+        .with_accents(accents);
 
     let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf")?;
     let text = TextPainter::new(&font)?;

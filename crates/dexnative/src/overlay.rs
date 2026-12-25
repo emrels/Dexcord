@@ -16,7 +16,8 @@ use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Smallest client area taken to be Discord's main window.
@@ -274,8 +275,9 @@ fn paint_frame() {
     let moving = state.menu.tick(elapsed.min(1.0 / 30.0));
 
     let State { menu, text, .. } = &mut *state;
+    menu.set_viewport(width, height);
     let mut quads: Vec<Quad> = Vec::new();
-    menu.paint(width, text, &mut quads);
+    menu.paint(text, &mut quads);
     drop(state);
 
     let mask = Rect::new(0.0, 0.0, width, height);
@@ -338,6 +340,7 @@ unsafe extern "system" fn window_proc(
                 .iter()
                 .all(|detour| unsafe { detour.enable() }.is_ok())
         });
+        watch_keys();
         return LRESULT(isize::from(enabled));
     }
     let handled = std::panic::catch_unwind(|| handle_message(window, message, wparam, lparam));
@@ -350,6 +353,47 @@ unsafe extern "system" fn window_proc(
     let original: WNDPROC = unsafe { std::mem::transmute(ORIGINAL_PROC.load(Relaxed)) };
     // SAFETY: forwards the message to that procedure.
     unsafe { CallWindowProcW(original, window, message, wparam, lparam) }
+}
+
+/// GPUI takes key presses out of the message loop before the window procedure
+/// sees them, so `Esc` is caught as the message leaves the queue.
+fn watch_keys() {
+    // SAFETY: a hook on the calling thread only, with a procedure that lives as
+    // long as the process. Without it the menu still closes with the mouse.
+    let hooked =
+        unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_queued), None, GetCurrentThreadId()) };
+    if let Err(e) = hooked {
+        tracing::warn!("Esc will not close the menu: {e}");
+    }
+}
+
+unsafe extern "system" fn on_queued(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && wparam.0 == PM_REMOVE.0 as usize {
+        // SAFETY: Windows passes the message being retrieved, which a hook may
+        // rewrite.
+        let message = unsafe { &mut *(lparam.0 as *mut MSG) };
+        let escape = message.message == WM_KEYDOWN
+            && message.wParam.0 == usize::from(VK_ESCAPE.0)
+            && message.hwnd.0 as isize == WINDOW.load(Relaxed);
+        if escape && std::panic::catch_unwind(close_menu).unwrap_or(false) {
+            message.message = WM_NULL;
+        }
+    }
+    // SAFETY: forwards the hook's own arguments.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Close the menu if it is open; returns whether it was.
+fn close_menu() -> bool {
+    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
+        return false;
+    };
+    let open = state.menu.is_open();
+    if open {
+        state.menu.close();
+        request_frame();
+    }
+    open
 }
 
 enum Handled {
@@ -374,7 +418,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             | WM_LBUTTONDBLCLK
             | WM_RBUTTONDOWN
             | WM_RBUTTONUP
+            | WM_MBUTTONDOWN
             | WM_MOUSEWHEEL
+            | WM_MOUSEHWHEEL
             | WM_NCHITTEST
     );
     let forward = Handled::Forward(lparam);
@@ -382,25 +428,26 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         return forward;
     }
     let (mut x, mut y) = point_of(lparam);
-    if matches!(message, WM_NCHITTEST | WM_MOUSEWHEEL) {
-        // These two carry screen coordinates.
+    if matches!(message, WM_NCHITTEST | WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+        // These carry screen coordinates.
         let mut point = POINT { x, y };
         // SAFETY: `point` is a valid in/out location.
         let _ = unsafe { ScreenToClient(window, &mut point) };
         (x, y) = (point.x, point.y);
     }
     let (x, y) = (x as f32, y as f32);
-    let Some((width, _)) = client_size() else {
+    let Some((width, height)) = client_size() else {
         return forward;
     };
     let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
         return forward;
     };
-    let captured = state.menu.captures(x, y, width);
+    state.menu.set_viewport(width, height);
+    let captured = state.menu.captures(x, y);
 
     match message {
         WM_MOUSEMOVE => {
-            state.menu.pointer_moved(x, y, width);
+            state.menu.pointer_moved(x, y);
             if !MOVING.load(Relaxed) && state.menu.tick(0.0) {
                 request_frame();
             }
@@ -412,9 +459,12 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             }
         }
         // The button sits on the draggable title bar; claim it as client area.
-        WM_NCHITTEST if captured => return Handled::Consumed(HTCLIENT as isize),
+        // Nothing else, so the window can still be resized by its edges.
+        WM_NCHITTEST if state.menu.button_rect().contains(x, y) => {
+            return Handled::Consumed(HTCLIENT as isize)
+        }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let action = state.menu.click(x, y, width);
+            let action = state.menu.click(x, y);
             if let Some(action) = action {
                 (state.on_action)(&action);
             }
@@ -429,7 +479,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             state.pressed = false;
             return Handled::Consumed(0);
         }
-        WM_RBUTTONDOWN | WM_MOUSEWHEEL if captured => return Handled::Consumed(0),
+        WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL if captured => {
+            return Handled::Consumed(0)
+        }
         _ => {}
     }
     forward
