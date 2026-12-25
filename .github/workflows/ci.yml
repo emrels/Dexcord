@@ -157,12 +157,12 @@ jobs:
 
       - name: Test gateway-test component through proxy interceptor
         env:
-          DEXCORD_GATEWAY_TEST_WASM: plugins/dexcord-gateway-test/target/wasm32-unknown-unknown/release/dexcord_gateway_test.component.wasm
+          DEXCORD_GATEWAY_TEST_WASM: ${{ github.workspace }}/plugins/dexcord-gateway-test/target/wasm32-unknown-unknown/release/dexcord_gateway_test.component.wasm
         run: cargo test --manifest-path dev/Cargo.toml gateway_test_plugin_component
 
       - name: Test logger component through proxy interceptor
         env:
-          DEXCORD_LOGGER_WASM: plugins/dexcord-logger/target/wasm32-unknown-unknown/release/dexcord_logger.component.wasm
+          DEXCORD_LOGGER_WASM: ${{ github.workspace }}/plugins/dexcord-logger/target/wasm32-unknown-unknown/release/dexcord_logger.component.wasm
         run: cargo test --manifest-path dev/Cargo.toml logger_plugin_component
 
       - name: Build and componentize dexcord-no-analytics
