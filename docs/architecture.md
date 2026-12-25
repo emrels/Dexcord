@@ -47,7 +47,7 @@ Core infrastructure shared by all crates:
 Local proxy server that intercepts Discord's network traffic:
 - **Gateway interception**: WebSocket proxy for real-time events; plugin results preserve the original frame kind (text stays text; binary/ping/pong payloads are base64 in the plugin ABI and decoded back to the same frame kind; close/frame handled separately)
 - **REST interception**: HTTPS proxy for API requests
-- **TLS termination**: Generates certificates on-the-fly for MITM
+- **TLS termination**: Generates certificates on-the-fly for MITM; the CLI keeps the CA in the data directory so it can be trusted once
 - Runs as a separate process (safe, survives updates) and is started by `dexcli launch --no-native` when using safe mode
 - Covered by local mock upstream tests and real Phoenix validation (2026-12-16, Phoenix `2.0.101652`, proxy-only safe mode)
 

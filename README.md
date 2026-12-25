@@ -39,6 +39,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 
 | Phoenix Version | Date Tested | Proxy Works | Native Works | Notes |
 |-----------------|-------------|-------------|--------------|-------|
+| 2.0.102170      | 2026-12-25  | ✅ Verified | ✅ Menu verified | `dexcli launch`: Gateway connection through the proxy with a trusted CurrentUser CA, title bar menu drawn and clickable. Plugin effects on traffic not re-checked |
 | 2.0.101652      | 2026-12-16  | ✅ Verified | ❓ Untested | Proxy-only safe mode via `dexcli launch --no-native` + `--proxy-server`; CONNECT/Gateway/REST interception, Gateway frame metadata/modification/suppression, and cleanup/safe-mode recovery validated on a secondary account |
 | 2.0.101321      | 2026-12-14  | 🧪 Mock-tested | ❓ Untested | Network stack research done; proxy protocol paths covered by local mock tests, real account validation pending |
 
