@@ -19,15 +19,15 @@ fn rect(fields: &mut HashMap<usize, f32>, at: usize, [x, y, w, h]: [f32; 4]) {
     }
 }
 
-fn observe(bar: &mut TitleBar, kind: u32, fields: &HashMap<usize, f32>) -> bool {
-    bar.observe(kind, |at| fields.get(&at).copied().unwrap_or(0.0))
+fn observe(bar: &mut TitleBar, kind: u32, fields: &HashMap<usize, f32>) {
+    bar.observe(kind, |at| fields.get(&at).copied().unwrap_or(0.0));
 }
 
 /// The close button's icon as Discord paints it.
-fn window_button(bar: &mut TitleBar) -> bool {
+fn window_button(bar: &mut TitleBar) {
     let mut fields = HashMap::new();
     rect(&mut fields, 0x30, [1242.0, 10.0, 12.0, 12.0]);
-    observe(bar, 6, &fields)
+    observe(bar, 6, &fields);
 }
 
 fn quad(bar: &mut TitleBar, bounds: [f32; 4], alpha: f32) {
@@ -53,9 +53,7 @@ fn a_frame_without_window_buttons_has_no_title_bar() {
 fn the_bar_shows_until_a_layer_is_painted_over_it() {
     let mut bar = TitleBar::new(1264.0, BUTTON);
     quad(&mut bar, [0.0, 0.0, 1264.0, 751.0], 1.0);
-    // The button goes into the bar once, after its first window button.
-    assert!(window_button(&mut bar));
-    assert!(!window_button(&mut bar));
+    window_button(&mut bar);
     // Content below the bar, an invisible full-window quad and the bar's own
     // divider do not cover it.
     quad(&mut bar, [375.0, 32.0, 889.0, 719.0], 1.0);
@@ -89,9 +87,41 @@ fn a_hidden_button_cannot_be_clicked() {
 }
 
 #[test]
-fn closing_the_menu_leaves_the_button_in_the_bar() {
+fn a_layer_over_part_of_the_button_hides_it() {
+    let mut bar = TitleBar::new(1264.0, BUTTON);
+    window_button(&mut bar);
+    // A popover reaching a few pixels into the button, short of its middle.
+    // The button is painted on top of the frame, so it must give way.
+    quad(&mut bar, [1060.0, 0.0, 200.0, 300.0], 1.0);
+
+    assert!(!bar.shown());
+}
+
+fn painted(menu: &Menu, text: &mut TextPainter) -> usize {
+    let mut quads = Vec::new();
+    menu.paint(text, &mut quads);
+    quads.len()
+}
+
+fn painter() -> TextPainter {
     let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf").unwrap();
-    let mut text = TextPainter::new(&font).unwrap();
+    TextPainter::new(&font).unwrap()
+}
+
+#[test]
+fn the_closed_button_is_painted_only_while_the_bar_shows() {
+    let mut text = painter();
+    let mut menu = Menu::new(Vec::new());
+    menu.set_viewport(1264.0, 751.0);
+
+    assert!(painted(&menu, &mut text) > 0);
+    menu.set_title_bar(false);
+    assert_eq!(painted(&menu, &mut text), 0);
+}
+
+#[test]
+fn closing_the_menu_leaves_the_button_in_the_bar() {
+    let mut text = painter();
     let mut menu = Menu::new(Vec::new());
     menu.set_viewport(1264.0, 751.0);
     let button = menu.button_rect();
@@ -101,15 +131,15 @@ fn closing_the_menu_leaves_the_button_in_the_bar() {
     }
     menu.close();
 
-    // Frame by frame as the overlay draws: the bar first, then the step.
-    let mut bar = Vec::new();
+    // Frame by frame as the overlay draws: the step, then the painting.
+    let mut last = 0;
     for _ in 0..600 {
-        bar.clear();
-        menu.paint_in_bar(&mut text, &mut bar);
-        if !menu.tick(1.0 / 60.0) {
+        let moving = menu.tick(1.0 / 60.0);
+        last = painted(&menu, &mut text);
+        if !moving {
             break;
         }
     }
 
-    assert!(!bar.is_empty(), "the last frame has no button");
+    assert!(last > 0, "the last frame has no button");
 }

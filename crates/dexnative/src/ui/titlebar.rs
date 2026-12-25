@@ -1,11 +1,16 @@
 //! Follows the primitives of a frame to find Discord's title bar, so the
-//! Dexcord button is painted as a part of it and knows when it is covered.
+//! Dexcord button shows only where that bar does and hides when covered.
+//!
+//! It only looks: GPUI replays cached views by their position in the frame, so
+//! adding to or dropping from a frame while it is drawn corrupts later ones.
 
 use super::quad::Rect;
 
 const QUAD: u32 = 3;
 const ICON: u32 = 6;
 const IMAGE: u32 = 8;
+/// How far into the button something may reach without covering it.
+const EDGE: f32 = 4.0;
 
 /// Follows one frame, primitive by primitive, in the order they are painted.
 #[derive(Debug, Clone, Copy, Default)]
@@ -34,9 +39,7 @@ impl TitleBar {
     }
 
     /// Take the next primitive: its kind and its `f32` fields by byte offset.
-    /// Returns whether it is the one that reveals the bar; what belongs to the
-    /// bar is to be painted right after it, below all that follows.
-    pub fn observe(&mut self, kind: u32, field: impl Fn(usize) -> f32) -> bool {
+    pub fn observe(&mut self, kind: u32, field: impl Fn(usize) -> f32) {
         let rect = |at: usize| Rect::new(field(at), field(at + 4), field(at + 8), field(at + 12));
         match kind {
             // The window's own buttons (minimise, maximise, close) are the
@@ -47,7 +50,6 @@ impl TitleBar {
                     && icon.x + icon.w <= self.width
                     && icon.y + icon.h <= 48.0
                     && (6.0..=24.0).contains(&icon.w);
-                return self.found;
             }
             QUAD if self.found => {
                 // Solid background alpha, or that of either gradient stop.
@@ -62,16 +64,20 @@ impl TitleBar {
             IMAGE if self.found => self.covered |= self.over_button(rect(0x38), rect(0x48)),
             _ => {}
         }
-        false
     }
 
-    /// Whether a primitive with these bounds and content mask lies over the
-    /// middle of the button.
+    /// Whether a primitive with these bounds and content mask reaches over
+    /// the button, which is painted above the whole frame.
     fn over_button(&self, bounds: Rect, mask: Rect) -> bool {
-        let (x, y) = (
-            self.button.x + self.button.w / 2.0,
-            self.button.y + self.button.h / 2.0,
-        );
-        bounds.contains(x, y) && mask.contains(x, y)
+        let button = self.button;
+        let left = bounds.x.max(mask.x).max(button.x + EDGE);
+        let right = (bounds.x + bounds.w)
+            .min(mask.x + mask.w)
+            .min(button.x + button.w - EDGE);
+        let top = bounds.y.max(mask.y).max(button.y + EDGE);
+        let bottom = (bounds.y + bounds.h)
+            .min(mask.y + mask.h)
+            .min(button.y + button.h - EDGE);
+        left < right && top < bottom
     }
 }

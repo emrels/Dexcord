@@ -15,14 +15,6 @@ const WHITE: Hsla = Hsla::new(0.0, 0.0, 1.0, 1.0);
 const RADIUS: f32 = 24.0;
 
 impl Menu {
-    /// The closed menu's button, painted as a part of Discord's title bar so
-    /// that whatever covers the bar covers it too. Nothing while the menu shows.
-    pub fn paint_in_bar(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        if self.open.value <= 0.0 {
-            self.paint_button(self.palette(), text, out);
-        }
-    }
-
     fn palette(&self) -> Palette {
         Palette {
             accent: self.accents.get(self.theme).copied().flatten(),
@@ -30,7 +22,8 @@ impl Menu {
     }
 
     /// Append the quads that go on top of the frame, back to front: all of the
-    /// menu while it shows, nothing while it is closed.
+    /// menu while it shows, and only its button while it is closed and nothing
+    /// of Discord's covers the title bar there.
     pub fn paint(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let palette = self.palette();
         let button = self.button_rect();
@@ -44,8 +37,10 @@ impl Menu {
             strength: shown,
         }
         .paint(out);
-        if shown > 0.0 {
+        if shown > 0.0 || self.title_bar {
             self.paint_button(palette, text, out);
+        }
+        if shown > 0.0 {
             self.paint_panel(palette, shown, text, out);
         }
     }
