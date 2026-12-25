@@ -2,12 +2,7 @@
 
 #![no_std]
 
-extern crate alloc;
-
 use core::panic::PanicInfo;
-
-#[global_allocator]
-static ALLOC: wee_alloc::WeeAlloc = wee_alloc::WeeAlloc::INIT;
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {

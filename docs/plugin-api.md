@@ -254,7 +254,7 @@ use alloc::string::String;
 use alloc::format;
 
 #[global_allocator]
-static ALLOC: wee_alloc::WeeAlloc = wee_alloc::WeeAlloc::INIT;
+static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
