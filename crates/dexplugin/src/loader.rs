@@ -3,7 +3,7 @@
 use crate::fields::{effective_values, runtime_values, setting_fields, SettingField};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::runtime::WIT_VERSION;
-use crate::settings::{validate_against_schema, PluginSettings};
+use crate::settings::{replace_file, validate_against_schema, PluginSettings};
 use dexcore::{DexError, DexResult};
 use parking_lot::RwLock;
 use std::collections::HashMap;
@@ -357,6 +357,6 @@ fn load_states(path: &Path) -> DexResult<HashMap<String, bool>> {
 
 fn save_states(path: &Path, states: &HashMap<String, bool>) -> DexResult<()> {
     let content = serde_json::to_string_pretty(states)?;
-    std::fs::write(path, content)?;
+    replace_file(path, &content)?;
     Ok(())
 }

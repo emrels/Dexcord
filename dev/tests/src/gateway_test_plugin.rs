@@ -500,3 +500,118 @@ async fn interceptor_hot_reload_add_remove_plugins() {
         other => panic!("expected unmodified Text frame, got {other:?}"),
     }
 }
+
+/// Traps on an empty payload and passes anything else on as `SUPPRESS` does.
+const TRAPPING_COMPONENT: &str = r#"
+(component
+  (core module $m
+    (memory (export "memory") 1)
+    (func (export "init"))
+    (func (export "realloc") (param i32 i32 i32 i32) (result i32)
+      i32.const 64)
+    (func (export "on-gateway-message") (param i32 i32 i32 i32) (result i32)
+      local.get 3
+      i32.eqz
+      if
+        unreachable
+      end
+      i32.const 0))
+  (core instance $i (instantiate $m))
+  (func (export "init") (canon lift (core func $i "init")))
+  (func (export "on-gateway-message")
+    (param "direction" string)
+    (param "payload" string)
+    (result string)
+    (canon lift (core func $i "on-gateway-message")
+      (memory (core memory $i "memory"))
+      (realloc (core func $i "realloc")))))
+"#;
+
+#[tokio::test]
+async fn a_trapped_plugin_is_restarted_until_it_keeps_failing() {
+    let runtime = PluginRuntime::new().unwrap();
+    let plugin = loaded("trapping", &[Capability::Gateway], TRAPPING_COMPONENT);
+    let mut instance = runtime.instantiate(&plugin).await.unwrap();
+
+    assert!(instance.on_gateway_message("c2s", "").await.is_err());
+    assert_eq!(instance.on_gateway_message("c2s", "x").await.unwrap(), "");
+
+    for _ in 0..3 {
+        assert!(instance.on_gateway_message("c2s", "").await.is_err());
+    }
+    assert!(instance.on_gateway_message("c2s", "x").await.is_err());
+}
+
+#[tokio::test]
+async fn syncing_starts_and_stops_plugins_on_a_shared_interceptor() {
+    let wanted = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| {
+                (
+                    loaded(name, &[Capability::Gateway], SUPPRESS_COMPONENT),
+                    Default::default(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let interceptor = Arc::new(
+        PluginProxyInterceptor::from_plugins(wanted(&["one"]))
+            .await
+            .unwrap(),
+    );
+
+    // An update that cannot start leaves the running version in place.
+    let broken = loaded("one", &[Capability::Gateway], "(not wasm");
+    interceptor
+        .sync(vec![(broken, Default::default())])
+        .await
+        .unwrap();
+    assert_eq!(interceptor.plugin_names(), ["one"]);
+
+    interceptor.sync(wanted(&["one", "two"])).await.unwrap();
+    assert_eq!(interceptor.plugin_names(), ["one", "two"]);
+    interceptor.sync(wanted(&[])).await.unwrap();
+    assert!(interceptor.plugin_names().is_empty());
+}
+
+#[tokio::test]
+async fn a_watched_interceptor_follows_installs_and_switches() {
+    let data = tempfile::tempdir().unwrap();
+    let interceptor = Arc::new(PluginProxyInterceptor::new());
+    let watcher = tokio::spawn(dexcli::watch_plugins(
+        data.path().to_path_buf(),
+        dexcli::plugin_stamp(data.path()),
+        interceptor.clone(),
+    ));
+    let settle = |wanted: usize| {
+        let interceptor = interceptor.clone();
+        async move {
+            for _ in 0..100 {
+                if interceptor.plugin_names().len() == wanted {
+                    return true;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            false
+        }
+    };
+
+    let dir = data.path().join("plugins").join("live");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("plugin.wasm"), SUPPRESS_COMPONENT).unwrap();
+    std::fs::write(
+        dir.join("dexcord-plugin.toml"),
+        "name = \"live\"\nversion = \"0.1.0\"\ndescription = \"Test\"\n\
+         capabilities = [\"gateway\"]\n",
+    )
+    .unwrap();
+    assert!(settle(1).await, "installed plugin not started");
+
+    dexcli::open_plugin_loader(data.path())
+        .unwrap()
+        .disable("live")
+        .unwrap();
+    assert!(settle(0).await, "disabled plugin still running");
+    watcher.abort();
+}

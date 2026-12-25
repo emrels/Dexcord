@@ -286,3 +286,46 @@ mod tests {
         assert_eq!(pid.unwrap(), std::process::id());
     }
 }
+
+/// Ends the tied process when dropped, and when this process ends however
+/// it ends: Windows closes the job with the last handle to it.
+#[derive(Debug)]
+pub struct ChildGuard(HANDLE);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        // SAFETY: the job handle is owned by this value and closed once.
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+// SAFETY: a job handle may be used and closed from any thread.
+unsafe impl Send for ChildGuard {}
+
+/// Put the process behind `process` in a job that does not outlive the guard.
+pub fn tie_to_this_process(process: std::os::windows::io::RawHandle) -> DexResult<ChildGuard> {
+    use windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    let failed = |e: windows::core::Error| DexError::config(format!("Job object: {e}"));
+    // SAFETY: an unnamed job with default security.
+    let job = unsafe { CreateJobObjectW(None, None) }.map_err(failed)?;
+    let guard = ChildGuard(job);
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: `limits` is the structure this information class takes, with its
+    // size; the process handle is the caller's open child.
+    unsafe {
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            std::ptr::addr_of!(limits).cast(),
+            std::mem::size_of_val(&limits) as u32,
+        )
+        .map_err(failed)?;
+        AssignProcessToJobObject(job, HANDLE(process.cast())).map_err(failed)?;
+    }
+    Ok(guard)
+}

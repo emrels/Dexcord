@@ -22,6 +22,15 @@ pub const WIT_CONTRACT: &str = include_str!("../wit/dexcord-plugin.wit");
 /// Default fuel budget per plugin instance.
 pub const DEFAULT_FUEL_LIMIT: u64 = 50_000_000;
 
+/// Extra fuel for every byte of an event, so that a large body does not exhaust
+/// the budget of a plugin that only has to read it.
+const FUEL_PER_BYTE: u64 = 500;
+/// Most fuel an event's size can add, so that a looping plugin still ends soon.
+const MAX_EXTRA_FUEL: u64 = 2_000_000_000;
+
+/// Failed calls in a row after which a plugin is no longer restarted.
+const MAX_FAILURES: u32 = 3;
+
 /// Maximum number of bytes forwarded from a plugin log call.
 const MAX_LOG_MESSAGE_BYTES: usize = 8 * 1024;
 
@@ -167,61 +176,17 @@ impl PluginRuntime {
 
         let linker = self.build_linker(&capabilities)?;
 
-        let mut store = Store::new(
-            &self.engine,
-            PluginState {
-                manifest: plugin.manifest.clone(),
-                capabilities,
-                settings,
-                storage: HashMap::new(),
-            },
-        );
-
-        store.set_fuel(self.options.fuel_limit).map_err(|e| {
-            DexError::plugin(format!(
-                "Failed to set fuel for plugin '{}': {e}",
-                plugin.manifest.name
-            ))
-        })?;
-
-        let instance = linker
-            .instantiate_async(&mut store, &component)
-            .await
-            .map_err(|e| {
-                DexError::plugin(format!(
-                    "Failed to instantiate plugin '{}': {e:#}",
-                    plugin.manifest.name
-                ))
-            })?;
-
-        let entry_name = plugin.manifest.entry_function();
-        let entry = instance
-            .get_typed_func::<(), ()>(&mut store, entry_name)
-            .map_err(|e| {
-                DexError::plugin(format!(
-                    "Entry point '{entry_name}' not found in plugin '{}': {e:#}",
-                    plugin.manifest.name
-                ))
-            })?;
-
-        entry.call_async(&mut store, ()).await.map_err(|e| {
-            DexError::plugin(format!(
-                "Plugin '{}' trapped in entry '{}': {e:#}",
-                plugin.manifest.name, entry_name
-            ))
-        })?;
-        // The component model requires `post-return` after every successful
-        // call, even when the guest did not configure a post-return function.
-        entry.post_return_async(&mut store).await.map_err(|e| {
-            DexError::plugin(format!(
-                "Plugin '{}' failed post-return for entry '{}': {e:#}",
-                plugin.manifest.name, entry_name
-            ))
-        })?;
+        let state = PluginState {
+            manifest: plugin.manifest.clone(),
+            capabilities,
+            settings,
+            storage: HashMap::new(),
+        };
+        let fuel_limit = self.options.fuel_limit;
+        let (store, instance) = start(&self.engine, &component, &linker, state, fuel_limit).await?;
 
         debug!(
             plugin = %plugin.manifest.name,
-            entry = entry_name,
             interfaces = ?PluginRuntime::imported_interfaces(&store.data().capabilities, self.options.native_enabled),
             "Plugin instantiated"
         );
@@ -229,7 +194,10 @@ impl PluginRuntime {
         Ok(PluginInstance {
             store,
             instance,
-            fuel_limit: self.options.fuel_limit,
+            component,
+            linker,
+            fuel_limit,
+            failures: 0,
         })
     }
 
@@ -265,6 +233,47 @@ impl PluginRuntime {
 
         Ok(linker)
     }
+}
+
+/// Instantiate a component around `state` and run its entry point.
+async fn start(
+    engine: &Engine,
+    component: &Component,
+    linker: &Linker<PluginState>,
+    state: PluginState,
+    fuel_limit: u64,
+) -> DexResult<(Store<PluginState>, wasmtime::component::Instance)> {
+    let name = state.manifest.name.clone();
+    let entry_name = state.manifest.entry_function().to_string();
+    let mut store = Store::new(engine, state);
+    store
+        .set_fuel(fuel_limit)
+        .map_err(|e| DexError::plugin(format!("Failed to set fuel for plugin '{name}': {e}")))?;
+
+    let instance = linker
+        .instantiate_async(&mut store, component)
+        .await
+        .map_err(|e| DexError::plugin(format!("Failed to instantiate plugin '{name}': {e:#}")))?;
+    let entry = instance
+        .get_typed_func::<(), ()>(&mut store, &entry_name)
+        .map_err(|e| {
+            DexError::plugin(format!(
+                "Entry point '{entry_name}' not found in plugin '{name}': {e:#}"
+            ))
+        })?;
+    entry.call_async(&mut store, ()).await.map_err(|e| {
+        DexError::plugin(format!(
+            "Plugin '{name}' trapped in entry '{entry_name}': {e:#}"
+        ))
+    })?;
+    // The component model requires `post-return` after every successful
+    // call, even when the guest did not configure a post-return function.
+    entry.post_return_async(&mut store).await.map_err(|e| {
+        DexError::plugin(format!(
+            "Plugin '{name}' failed post-return for entry '{entry_name}': {e:#}"
+        ))
+    })?;
+    Ok((store, instance))
 }
 
 fn add_log_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
@@ -606,7 +615,12 @@ fn add_native_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
 pub struct PluginInstance {
     store: Store<PluginState>,
     instance: wasmtime::component::Instance,
+    component: Component,
+    linker: Linker<PluginState>,
     fuel_limit: u64,
+    /// Failed calls since the last successful one. A trap poisons the
+    /// instance, so the next call starts a new one.
+    failures: u32,
 }
 
 impl std::fmt::Debug for PluginInstance {
@@ -633,8 +647,12 @@ impl PluginInstance {
             .map_err(|e| DexError::plugin(format!("Function '{func_name}' not found: {e:#}")))
     }
 
-    /// Whether the plugin exports a function with the given name.
+    /// Whether the plugin takes calls to a function with the given name.
     pub fn has_export(&mut self, func_name: &str) -> bool {
+        // A stopped plugin takes no more events.
+        if self.failures >= MAX_FAILURES {
+            return false;
+        }
         self.instance.get_func(&mut self.store, func_name).is_some()
     }
 
@@ -655,26 +673,96 @@ impl PluginInstance {
             + Sync
             + 'static,
     {
+        self.call_sized(func_name, params, 0).await
+    }
+
+    /// [`Self::call`] for an event carrying `bytes` of data.
+    async fn call_sized<Params, Results>(
+        &mut self,
+        func_name: &str,
+        params: Params,
+        bytes: usize,
+    ) -> DexResult<Results>
+    where
+        Params: wasmtime::component::ComponentNamedList + wasmtime::component::Lower + Send + Sync,
+        Results: wasmtime::component::ComponentNamedList
+            + wasmtime::component::Lift
+            + Send
+            + Sync
+            + 'static,
+    {
         let plugin = self.store.data().manifest.name.clone();
-        self.refuel()?;
+        if self.failures >= MAX_FAILURES {
+            return Err(DexError::plugin(format!(
+                "Plugin '{plugin}' is stopped after {MAX_FAILURES} failures in a row"
+            )));
+        }
+        if self.failures > 0 {
+            self.restart().await?;
+        }
+        let extra = (bytes as u64)
+            .saturating_mul(FUEL_PER_BYTE)
+            .min(MAX_EXTRA_FUEL);
+        self.store
+            .set_fuel(self.fuel_limit.saturating_add(extra))
+            .map_err(|e| DexError::plugin(format!("Failed to refuel plugin: {e}")))?;
         let func = self.get_func::<Params, Results>(func_name)?;
 
-        let result = func
-            .call_async(&mut self.store, params)
-            .await
-            .map_err(|e| {
-                DexError::plugin(format!("Plugin '{plugin}' trapped in '{func_name}': {e:#}"))
-            })?;
+        let result = match func.call_async(&mut self.store, params).await {
+            Ok(result) => result,
+            Err(e) => {
+                self.failures += 1;
+                if self.failures == MAX_FAILURES {
+                    error!(plugin = %plugin, "Plugin stopped after repeated failures");
+                }
+                return Err(DexError::plugin(format!(
+                    "Plugin '{plugin}' trapped in '{func_name}': {e:#}"
+                )));
+            }
+        };
 
         // Required by the component model after every successful call. Errors
         // here mean the instance is poisoned, so surface them to the caller.
         func.post_return_async(&mut self.store).await.map_err(|e| {
+            self.failures += 1;
             DexError::plugin(format!(
                 "Plugin '{plugin}' failed post-return for '{func_name}': {e:#}"
             ))
         })?;
 
+        self.failures = 0;
         Ok(result)
+    }
+
+    /// Replace a poisoned instance, keeping its settings and storage.
+    async fn restart(&mut self) -> DexResult<()> {
+        let old = self.store.data();
+        let state = PluginState {
+            manifest: old.manifest.clone(),
+            capabilities: old.capabilities.clone(),
+            settings: old.settings.clone(),
+            storage: old.storage.clone(),
+        };
+        let engine = self.store.engine().clone();
+        match start(
+            &engine,
+            &self.component,
+            &self.linker,
+            state,
+            self.fuel_limit,
+        )
+        .await
+        {
+            Ok((store, instance)) => {
+                warn!(plugin = %self.manifest_name(), "Restarted a plugin after a failed call");
+                (self.store, self.instance) = (store, instance);
+                Ok(())
+            }
+            Err(e) => {
+                self.failures += 1;
+                Err(e)
+            }
+        }
     }
 
     /// Invoke `on-gateway-message` (`direction` is `"c2s"` or `"s2c"`).
@@ -686,9 +774,10 @@ impl PluginInstance {
         payload: &str,
     ) -> DexResult<String> {
         let (out,) = self
-            .call::<(String, String), (String,)>(
+            .call_sized::<(String, String), (String,)>(
                 GATEWAY_MESSAGE_EXPORT,
                 (direction.to_string(), payload.to_string()),
+                payload.len(),
             )
             .await?;
         Ok(out)
@@ -697,7 +786,11 @@ impl PluginInstance {
     /// Invoke `on-rest-request`. An empty result leaves the request unchanged.
     pub async fn on_rest_request(&mut self, request_json: &str) -> DexResult<String> {
         let (out,) = self
-            .call::<(String,), (String,)>(REST_REQUEST_EXPORT, (request_json.to_string(),))
+            .call_sized::<(String,), (String,)>(
+                REST_REQUEST_EXPORT,
+                (request_json.to_string(),),
+                request_json.len(),
+            )
             .await?;
         Ok(out)
     }
@@ -705,7 +798,11 @@ impl PluginInstance {
     /// Invoke `on-rest-response`. An empty result leaves the response unchanged.
     pub async fn on_rest_response(&mut self, response_json: &str) -> DexResult<String> {
         let (out,) = self
-            .call::<(String,), (String,)>(REST_RESPONSE_EXPORT, (response_json.to_string(),))
+            .call_sized::<(String,), (String,)>(
+                REST_RESPONSE_EXPORT,
+                (response_json.to_string(),),
+                response_json.len(),
+            )
             .await?;
         Ok(out)
     }

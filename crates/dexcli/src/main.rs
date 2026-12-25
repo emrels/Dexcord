@@ -2,8 +2,8 @@
 
 use clap::{Parser, Subcommand};
 use dexcli::{
-    configured_plugins, launch, log_updates, open_plugin_loader, persist_ca, print_updates,
-    run_launch,
+    configured_plugins, launch, log_updates, open_plugin_loader, persist_ca, plugin_stamp,
+    print_updates, run_launch, watch_plugins,
 };
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
 use dexplugin::manifest::{resolve_wasm_path, PluginManifest};
@@ -300,6 +300,7 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
         dexproxy::run(full_config).await
     } else {
         // Load plugins and create interceptor (respecting enable/disable state)
+        let stamp = plugin_stamp(&dexcore::data_dir());
         let loader = open_plugin_loader(&dexcore::data_dir())?;
         if config.plugins.check_updates {
             tokio::spawn(log_updates(loader.plugins()));
@@ -309,6 +310,11 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
 
         let interceptor = PluginProxyInterceptor::from_plugins(loaded_plugins).await?;
         let interceptor = std::sync::Arc::new(interceptor);
+        tokio::spawn(watch_plugins(
+            dexcore::data_dir(),
+            stamp,
+            interceptor.clone(),
+        ));
 
         let options = dexproxy::ProxyOptions {
             interceptor: Some(interceptor),
