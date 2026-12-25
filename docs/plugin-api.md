@@ -15,7 +15,7 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - The runtime (`dexplugin::runtime`) uses Wasmtime's Component Model API with async support and fuel metering.
 - The bundled `dexcord-logger` plugin implements the WIT `Guest` trait with `wit-bindgen`. Building it with `cargo build --target wasm32-unknown-unknown --release` produces a core WebAssembly module, which is then converted to a **validated Component Model component** using `wasm-tools component new` and `wasm-tools validate`. CI builds and validates both `dexcord-logger` and `dexcord-gateway-test` component artifacts.
 - `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and can be loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
-- `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty ones. It is tested through the proxy interceptor but not yet against real Discord.
+- `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty ones; each of the two is a setting. It is tested through the proxy interceptor but not yet against real Discord.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
 - The `ui` and `native` capabilities have WIT interfaces and are registered when the native layer is active, but every host function is a stub: it does nothing and returns `0`, `false`, or an error envelope. Plugins cannot draw UI or access memory yet.
 - `dexcli proxy` and `launch` load every enabled plugin that has the `gateway` or `rest` capability; a plugin that fails to instantiate is logged and skipped.
@@ -84,6 +84,19 @@ additionalProperties = false
 type = "string"
 default = "value"
 ```
+
+### Settings
+
+Every property of `settings_schema` is one setting. Its value is the stored one, else the one in `default_settings`, else the property's own `default`. A plugin reads it with `settings.get`: strings as they are, everything else as JSON (`"true"`, `"3"`). Values are stored in `plugin-settings/<name>.json` in the data directory and read when the proxy starts.
+
+The in-client menu offers a settings page for a plugin with at least one property, labelled with the property's `title` (or its name):
+
+| Property | Control |
+|----------|---------|
+| `type = "boolean"` | switch |
+| `enum` | button that steps through the values |
+| `type = "integer"` with `minimum` and `maximum` | `-` / `+` |
+| anything else | shown, edited in the settings file |
 
 When the stored settings are older than `settings_version`, loading keeps the stored values, adds new defaults, drops keys a schema with `additionalProperties = false` no longer declares, and keeps the previous file as `<name>.json.bak`. If the result does not satisfy the schema, the file is left unchanged and an error is logged.
 
@@ -188,7 +201,7 @@ world plugin {
 ### Host Interface Behaviour
 
 - **`log`**: levels `0`=trace, `1`=debug, `2`=info, `3`=warn, `4`=error (other values map to error). Messages are truncated at 8 KiB. Never log tokens or message content.
-- **`settings`**: plugin-scoped string key/value map; missing keys return an empty string. Values live in the plugin store in memory and are not yet connected to the on-disk `dexplugin::settings::PluginSettings` store, which supports JSON persistence, schema validation, and migration in `dexplugin`/`PluginLoader`.
+- **`settings`**: plugin-scoped string key/value map; missing keys return an empty string. The proxy fills it from the stored settings when it starts a plugin (see [Settings](#settings)); what a plugin writes with `set` stays in memory and is not persisted.
 - **`storage`**: same string key/value semantics plus `delete`, gated by the `storage` capability.
 - **`timers`**: `now-millis` returns milliseconds since the Unix epoch.
 - **`http`**: per the WIT comment, the request envelope is JSON `{"method","url","headers","body"}` and the response envelope is `{"status","headers","body"}` or `{"error"}`. In the current build the transport is not wired, so calls return an error envelope (`{"error": ...}`).

@@ -23,18 +23,19 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 }
 
-use generated::dexcord::plugin::log;
+use generated::dexcord::plugin::{log, settings};
 use generated::{export, Guest};
 
 struct NoAnalytics;
 
-/// The empty upload for an analytics endpoint, or `None` for any other path.
-fn empty_body(uri: &str) -> Option<&'static str> {
+/// The setting that controls an analytics endpoint and its empty upload, or
+/// `None` for any other path.
+fn empty_body(uri: &str) -> Option<(&'static str, &'static str)> {
     let path = uri.split('?').next()?;
     let mut segments = path.strip_prefix("/api/")?.split('/').skip(1);
     match segments.next()? {
-        "science" => Some(r#"{"events":[]}"#),
-        "metrics" => Some(r#"{"metrics":[]}"#),
+        "science" => Some(("science", r#"{"events":[]}"#)),
+        "metrics" => Some(("metrics", r#"{"metrics":[]}"#)),
         _ => None,
     }
 }
@@ -51,7 +52,10 @@ impl Guest for NoAnalytics {
         let replacement = request
             .get("uri")
             .and_then(|uri| uri.as_str())
-            .and_then(empty_body);
+            .and_then(empty_body)
+            // Blocking is on unless it was switched off.
+            .filter(|(setting, _)| settings::get(setting) != "false")
+            .map(|(_, body)| body);
         let (Some(body), Some(fields)) = (replacement, request.as_object_mut()) else {
             // An empty result leaves the request unchanged.
             return String::new();

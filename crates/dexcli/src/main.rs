@@ -1,7 +1,7 @@
 //! Dexcord CLI entry point.
 
 use clap::{Parser, Subcommand};
-use dexcli::{enabled_plugins, launch, open_plugin_loader, persist_ca, run_launch};
+use dexcli::{configured_plugins, launch, open_plugin_loader, persist_ca, run_launch};
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
 use dexplugin::manifest::{resolve_wasm_path, PluginManifest};
 use dexproxy::PluginProxyInterceptor;
@@ -295,7 +295,7 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
     } else {
         // Load plugins and create interceptor (respecting enable/disable state)
         let loader = open_plugin_loader(&dexcore::data_dir())?;
-        let loaded_plugins = enabled_plugins(&loader);
+        let loaded_plugins = configured_plugins(&loader);
         info!("Loading {} enabled plugin(s)", loaded_plugins.len());
 
         let interceptor = PluginProxyInterceptor::from_plugins(loaded_plugins).await?;

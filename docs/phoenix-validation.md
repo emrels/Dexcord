@@ -214,7 +214,7 @@ Expected REST evidence:
 - A normal status such as `200` for client requests.
 - Record only method, host, and status for REST evidence unless the path is redacted. Path segments can contain channel/guild/user IDs or webhook tokens; never record full webhook URLs.
 
-Pass criteria (the two plugin criteria are blocked while [plugin loading is broken](plugin-api.md#current-status)):
+Pass criteria (the two plugin criteria need the built `dexcord-gateway-test` installed):
 
 - Proxy logs show Phoenix traffic for both Gateway and REST paths.
 - At least one Gateway frame metadata line is observed (normally both directions after login; at minimum record which directions were seen).

@@ -41,4 +41,6 @@ mod manifest;
 #[cfg(test)]
 mod no_analytics_plugin;
 #[cfg(test)]
+mod setting_fields;
+#[cfg(test)]
 mod settings;

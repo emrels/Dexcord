@@ -25,7 +25,7 @@ mod generated {
 }
 
 // Use the generated bindings
-use generated::dexcord::plugin::log;
+use generated::dexcord::plugin::{log, settings};
 use generated::{export, Guest};
 
 /// Plugin state (minimal for this example)
@@ -45,12 +45,15 @@ impl Guest for DexcordLogger {
     /// Returns the modified payload, or empty string to suppress
     fn on_gateway_message(direction: String, payload: String) -> String {
         // Log only frame metadata; never log payload content or tokens.
-        let log_msg = format!(
-            "dexcord-logger: gateway [{}] {} bytes",
-            direction,
-            payload.len()
-        );
-        log::log(2, &log_msg);
+        let wanted = settings::get("direction");
+        if matches!(wanted.as_str(), "" | "both") || wanted == direction {
+            let log_msg = format!(
+                "dexcord-logger: gateway [{}] {} bytes",
+                direction,
+                payload.len()
+            );
+            log::log(2, &log_msg);
+        }
 
         // Return unmodified payload (pass through)
         payload

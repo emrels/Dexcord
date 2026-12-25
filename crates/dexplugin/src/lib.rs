@@ -1,6 +1,7 @@
 //! Dexcord plugin API, loader, and capability system.
 
 pub mod capability;
+pub mod fields;
 pub mod loader;
 pub mod manifest;
 pub mod runtime;
