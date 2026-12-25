@@ -3,7 +3,7 @@
 use crate::fields::{effective_values, runtime_values, setting_fields, SettingField};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::runtime::WIT_VERSION;
-use crate::settings::PluginSettings;
+use crate::settings::{validate_against_schema, PluginSettings};
 use dexcore::{DexError, DexResult};
 use parking_lot::RwLock;
 use std::collections::HashMap;
@@ -295,9 +295,19 @@ impl PluginLoader {
         })?;
         let mut values = self.current_settings(&manifest);
         if let Some(object) = values.as_object_mut() {
+            object.insert(key.to_string(), value.clone());
+        }
+        if let Some(schema) = &manifest.settings_schema {
+            validate_against_schema(schema, &values)?;
+        }
+        // Only what was stored and what changed is written, so that other
+        // properties keep following the plugin's defaults.
+        let mut settings = self.settings.write();
+        let mut stored = settings.get(name).unwrap_or_else(|| serde_json::json!({}));
+        if let Some(object) = stored.as_object_mut() {
             object.insert(key.to_string(), value);
         }
-        self.settings.write().set_validated(&manifest, values)
+        settings.replace(&manifest, stored)
     }
 
     /// Get plugin settings manager.

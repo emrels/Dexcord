@@ -36,7 +36,14 @@ impl Menu {
             self.paint_button(palette, text, out);
         }
         if shown > 0.0 {
+            let (fit, scale) = (self.fit(), text.scale());
+            let first = out.len();
+            text.set_scale(scale * fit);
             self.paint_panel(palette, shown, text, out);
+            text.set_scale(scale);
+            for quad in &mut out[first..] {
+                *quad = quad.scaled(fit);
+            }
         }
     }
 
@@ -101,7 +108,7 @@ impl Menu {
         out.push(Quad::fill(panel, PANEL.fade(alpha)).rounded(RADIUS));
 
         // A soft light that follows the pointer across the glass.
-        let (x, y) = self.pointer;
+        let (x, y) = self.panel_pointer();
         if panel.contains(x, y) {
             let spot = Rect::new(x - 40.0, y - 40.0, 80.0, 80.0);
             let color = palette.at(x / self.view.0 + self.flow * 0.1, 0.2 * alpha);
@@ -160,7 +167,7 @@ impl Menu {
         }
 
         let chip = self.sound_rect(panel);
-        let (x, y) = self.pointer;
+        let (x, y) = self.panel_pointer();
         let lift = if chip.contains(x, y) { 1.0 } else { 0.55 };
         out.push(Quad::fill(chip, RAISED.fade(lift * alpha)).rounded(12.0));
         // A small light that is lit while sounds are on.
@@ -303,7 +310,7 @@ impl Menu {
         let at = (panel.x + PADDING, self.themes_top(panel) + 20.0);
         let dim = TEXT_DIM.fade(alpha);
         text.draw("THEME", at, 12.0, panel.w, dim, out);
-        let (x, y) = self.pointer;
+        let (x, y) = self.panel_pointer();
         for (index, name) in self.themes.iter().enumerate() {
             let chip = self.chip_rect(panel, index);
             let selected = index == self.theme;

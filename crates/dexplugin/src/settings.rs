@@ -131,6 +131,11 @@ impl PluginSettings {
                 ))
             })?;
         }
+        self.replace(manifest, values)
+    }
+
+    /// Store `values` for a plugin, which the caller has checked.
+    pub(crate) fn replace(&mut self, manifest: &PluginManifest, values: Value) -> DexResult<()> {
         // A file that could not be loaded may hold hand edits; keep it.
         let path = self.setting_path(&manifest.name);
         if !self.settings.contains_key(&manifest.name) && path.exists() {

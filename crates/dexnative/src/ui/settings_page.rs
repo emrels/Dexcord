@@ -147,7 +147,7 @@ impl Menu {
         self.paint_header(&row.plugin.name, note, panel, palette, alpha, text, out);
         for (index, setting) in row.plugin.settings.iter().enumerate() {
             let area = Self::row_rect(panel, index);
-            let (x, y) = self.pointer;
+            let (x, y) = self.panel_pointer();
             let lift = if area.contains(x, y) { 0.8 } else { 0.35 };
             out.push(Quad::fill(area, RAISED.fade(alpha * lift)).rounded(14.0));
             let at = (area.x + 14.0, area.y + 34.0);
@@ -189,7 +189,7 @@ impl Menu {
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
-        let (x, y) = self.pointer;
+        let (x, y) = self.panel_pointer();
         let lift = if chip.contains(x, y) { 1.0 } else { 0.55 };
         out.push(Quad::fill(chip, RAISED.fade(lift * alpha)).rounded(chip.h / 2.0));
         centered(label, chip, TEXT.fade(alpha), text, out);

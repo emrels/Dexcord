@@ -159,3 +159,18 @@ fn back_returns_to_the_list_and_reopening_starts_there() {
     menu.click(button.x + 1.0, button.y + 1.0);
     assert_eq!(menu.page(), None);
 }
+
+#[test]
+fn a_low_window_shrinks_the_panel_and_keeps_it_usable() {
+    let mut menu = menu();
+    assert_eq!(menu.fit(), 1.0);
+    menu.set_viewport(960.0, 300.0);
+    let fit = menu.fit();
+    let panel = menu.panel_rect();
+
+    assert!(fit < 1.0);
+    assert!((panel.y + panel.h) * fit <= 300.0);
+    let options = menu.options_rect(0);
+    menu.click((options.x + 2.0) * fit, (options.y + 2.0) * fit);
+    assert_eq!(menu.page(), Some(0));
+}

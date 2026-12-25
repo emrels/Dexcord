@@ -1,6 +1,6 @@
 //! The Dexcord management menu: state, animation, layout and input.
 //!
-//! Pure logic in device pixels; it knows nothing about how quads reach Discord.
+//! Pure logic in logical pixels; it knows nothing about how quads reach Discord.
 
 use super::quad::Rect;
 use super::settings_page::{Control, Setting, SettingValue};
@@ -232,19 +232,38 @@ impl Menu {
         Self::button_in(self.view.0)
     }
 
-    /// Where the open panel rests, in the middle of the window.
-    pub fn panel_rect(&self) -> Rect {
+    /// How much the panel is shrunk to fit a window too low for it. The panel
+    /// and everything on it is laid out before shrinking: a point of the window
+    /// is that point divided by this in the panel's terms.
+    pub fn fit(&self) -> f32 {
+        ((self.view.1 - TITLE_BAR - 12.0) / self.panel_height()).clamp(0.1, 1.0)
+    }
+
+    /// The pointer in the panel's terms.
+    pub(super) fn panel_pointer(&self) -> (f32, f32) {
+        let fit = self.fit();
+        (self.pointer.0 / fit, self.pointer.1 / fit)
+    }
+
+    fn panel_height(&self) -> f32 {
         let mut height = HEADER + ROW * self.rows.len().max(1) as f32 + FOOTER;
         if !self.themes.is_empty() {
             let lines = self.themes.len().div_ceil(PER_LINE);
             height += THEME_LABEL + CHIP_LINE * lines as f32;
         }
         // One size for every page, so nothing moves under the pointer.
-        height = height.max(HEADER + self.pages_height() + FOOTER);
-        let width = PANEL_WIDTH.min(self.view.0 - 32.0);
+        height.max(HEADER + self.pages_height() + FOOTER)
+    }
+
+    /// Where the open panel rests, in the middle of the window.
+    pub fn panel_rect(&self) -> Rect {
+        let fit = self.fit();
+        let height = self.panel_height();
+        let (wide, high) = (self.view.0 / fit, self.view.1 / fit);
+        let width = PANEL_WIDTH.min(wide - 32.0);
         Rect::new(
-            ((self.view.0 - width) / 2.0).round(),
-            ((self.view.1 - height) / 2.0).max(TITLE_BAR + 6.0).round(),
+            ((wide - width) / 2.0).round(),
+            ((high - height) / 2.0).max((TITLE_BAR + 6.0) / fit).round(),
             width,
             height,
         )
@@ -301,6 +320,7 @@ impl Menu {
         let over_button = self.on_button(x, y);
         self.button_hover.target = f32::from(u8::from(over_button));
         let panel = self.panel_rect();
+        let (x, y) = self.panel_pointer();
         let open = self.is_open() && self.page.is_none();
         for (index, row) in self.rows.iter_mut().enumerate() {
             let over = open && Self::row_rect(panel, index).contains(x, y);
@@ -326,6 +346,7 @@ impl Menu {
             return None;
         }
         let panel = self.panel_rect();
+        let (x, y) = (x / self.fit(), y / self.fit());
         if !panel.contains(x, y) {
             self.close();
             return None;

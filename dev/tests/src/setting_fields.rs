@@ -157,3 +157,14 @@ fn an_unreadable_settings_file_is_backed_up_before_it_is_replaced() {
     assert_eq!(backup, "{ a hand edit gone wrong");
     assert_eq!(stored(data.path())["limit"], 1);
 }
+
+#[test]
+fn untouched_properties_are_not_written_down() {
+    let data = tempdir().unwrap();
+    install(data.path());
+
+    let loader = open_plugin_loader(data.path()).unwrap();
+    loader.set_setting("demo", "limit", json!(3)).unwrap();
+
+    assert_eq!(stored(data.path()), json!({ "limit": 3 }));
+}

@@ -43,6 +43,10 @@ impl TextPainter {
         })
     }
 
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
     /// Set how many device pixels one logical pixel covers.
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = scale;
