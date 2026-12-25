@@ -89,6 +89,13 @@ impl Theme {
     }
 }
 
+fn read_theme(path: &Path) -> std::io::Result<Theme> {
+    let bytes = std::fs::read(path)?;
+    // Windows editors often start UTF-8 files with a byte order mark.
+    let json = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    Ok(serde_json::from_slice(json)?)
+}
+
 /// The built-in themes, the first of which changes nothing, followed by the
 /// `*.json` themes in `dir`. Files that cannot be read as a theme are skipped.
 pub fn load_themes(dir: &Path) -> Vec<Theme> {
@@ -107,12 +114,10 @@ pub fn load_themes(dir: &Path) -> Vec<Theme> {
         .collect();
     files.sort();
     for path in files {
-        let parsed = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Theme>(&bytes).ok());
-        match parsed {
-            Some(theme) if themes.iter().all(|t| t.name != theme.name) => themes.push(theme),
-            _ => tracing::warn!("Skipping theme file {}", path.display()),
+        match read_theme(&path) {
+            Ok(theme) if themes.iter().all(|t| t.name != theme.name) => themes.push(theme),
+            Ok(theme) => tracing::warn!("Skipping second theme named '{}'", theme.name),
+            Err(e) => tracing::warn!("Skipping theme file {}: {e}", path.display()),
         }
     }
     themes

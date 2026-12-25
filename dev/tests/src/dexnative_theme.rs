@@ -58,7 +58,7 @@ fn theme_files_are_added_after_the_built_in_ones() {
     let dir = tempdir().unwrap();
     std::fs::write(
         dir.path().join("mine.json"),
-        r#"{"name":"Mine","accent":0.2}"#,
+        "\u{feff}{\"name\":\"Mine\",\"accent\":0.2}",
     )
     .unwrap();
     std::fs::write(dir.path().join("broken.json"), "not json").unwrap();
