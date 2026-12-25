@@ -23,7 +23,7 @@ const CAPTION_BUTTONS: f32 = 190.0;
 pub const REST_AFTER: f32 = 12.0;
 /// How much faster than written the opening plays: the wave, the edges and the
 /// panel's arrival. The colors keep flowing at their own pace.
-const PACE: f32 = 2.5;
+const PACE: f32 = 2.0;
 /// How long the flash of a switched plugin lasts.
 pub(super) const BURST: f32 = 0.5;
 
