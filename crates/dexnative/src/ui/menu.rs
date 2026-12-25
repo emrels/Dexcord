@@ -10,8 +10,8 @@ const HEADER: f32 = 64.0;
 const ROW: f32 = 64.0;
 const PADDING: f32 = 20.0;
 const BUTTON: Rect = Rect::new(0.0, 4.0, 88.0, 26.0);
-/// Room left for the window's minimize, maximize and close buttons.
-const CAPTION_BUTTONS: f32 = 150.0;
+/// Room left for Discord's help button and the window's caption buttons.
+const CAPTION_BUTTONS: f32 = 190.0;
 
 const SURFACE: Hsla = Hsla::new(0.66, 0.08, 0.11, 0.98);
 const RAISED: Hsla = Hsla::new(0.66, 0.08, 0.16, 1.0);
