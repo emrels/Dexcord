@@ -299,6 +299,9 @@ cargo run --bin dexcli -- check
 # Plugin listing/info
 cargo run --bin dexcli -- plugin list
 cargo run --bin dexcli -- plugin info <name>
+
+# Ask GitHub for newer plugin releases (contacts api.github.com)
+cargo run --bin dexcli -- plugin updates
 ```
 
 Plugin commands work on the plugins installed in the data directory; see [Current Status](plugin-api.md#current-status). `install` and `uninstall` change the Discord directory and `config.toml`; see [dexcli](architecture.md#dexcli) for exactly what they do.

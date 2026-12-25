@@ -1,7 +1,10 @@
 //! Dexcord CLI entry point.
 
 use clap::{Parser, Subcommand};
-use dexcli::{configured_plugins, launch, open_plugin_loader, persist_ca, run_launch};
+use dexcli::{
+    configured_plugins, launch, log_updates, open_plugin_loader, persist_ca, print_updates,
+    run_launch,
+};
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
 use dexplugin::manifest::{resolve_wasm_path, PluginManifest};
 use dexproxy::PluginProxyInterceptor;
@@ -116,6 +119,9 @@ enum PluginCommands {
 
     /// Show plugin info
     Info { name: String },
+
+    /// Ask GitHub whether installed plugins have newer releases
+    Updates,
 }
 
 #[tokio::main]
@@ -295,6 +301,9 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
     } else {
         // Load plugins and create interceptor (respecting enable/disable state)
         let loader = open_plugin_loader(&dexcore::data_dir())?;
+        if config.plugins.check_updates {
+            tokio::spawn(log_updates(loader.plugins()));
+        }
         let loaded_plugins = configured_plugins(&loader);
         info!("Loading {} enabled plugin(s)", loaded_plugins.len());
 
@@ -433,6 +442,7 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
                 println!("Plugin '{}' not found", name);
             }
         }
+        PluginCommands::Updates => print_updates(loader.plugins()).await?,
     }
     Ok(())
 }

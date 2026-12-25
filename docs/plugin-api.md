@@ -49,7 +49,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `version` | Yes | — | Semantic version, validated |
 | `description` | Yes | — | Required human-readable description (must be present in TOML; not length-validated) |
 | `author` | No | — | Optional metadata |
-| `repository` | No | — | Optional URL |
+| `repository` | No | — | Optional URL; a GitHub one enables the [update check](#update-check) |
 | `capabilities` | No | `[]` | Serde kebab-case capability names: `gateway`, `rest`, `ui`, `native`, `http`, `storage`, `timers`, `web-socket` (the WIT interface name remains `websocket`) |
 | `entry` | No | `"init"` | Runtime uses the final `::` segment as the WIT export name (`"my_plugin::init"` → `"init"`) |
 | `wasm_file` | No | — | Optional explicit component file name; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
@@ -101,6 +101,17 @@ The in-client menu offers a settings page for a plugin with at least one propert
 When the stored settings are older than `settings_version`, loading keeps the stored values, adds new defaults, drops keys a schema with `additionalProperties = false` no longer declares, and keeps the previous file as `<name>.json.bak`. If the result does not satisfy the schema, the file is left unchanged and an error is logged.
 
 The manifest is parsed as TOML. YAML syntax inside a TOML value is invalid. Supported settings-schema keywords are `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, and `maxLength`.
+
+### Update Check
+
+`dexcli plugin updates` compares each installed plugin's `version` with the tag of the latest release of its `repository` (`1.2.0` or `v1.2.0`) and prints the release page of a newer one. Only `https://github.com/<owner>/<name>` repositories are asked. Nothing is downloaded or installed. To have the proxy log newer versions when it starts, set in `config.toml`:
+
+```toml
+[plugins]
+check_updates = true
+```
+
+A repository that holds several plugins has one latest release, so their versions must move together.
 
 ### API Versioning
 

@@ -13,6 +13,8 @@ mod data_dir;
 mod dexcli_launch;
 mod dexcli_plugins;
 #[cfg(test)]
+mod dexcli_updates;
+#[cfg(test)]
 mod dexcore;
 #[cfg(test)]
 mod dexnative_frame;

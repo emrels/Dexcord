@@ -108,6 +108,10 @@ pub struct PluginsConfig {
 
     /// Allow unsigned plugins (dev mode)
     pub allow_unsigned: bool,
+
+    /// Ask GitHub for newer plugin releases when the proxy starts. Off by
+    /// default: nothing contacts anyone unless the user asks.
+    pub check_updates: bool,
 }
 
 impl Default for PluginsConfig {
@@ -117,6 +121,7 @@ impl Default for PluginsConfig {
             plugins_dir: None,
             builtin_plugins_dir: None,
             allow_unsigned: false,
+            check_updates: false,
         }
     }
 }

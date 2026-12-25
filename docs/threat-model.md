@@ -39,6 +39,7 @@ Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS
 - **Real Phoenix validation**: On 2026-12-16 with Phoenix `2.0.101652`, TLS interception with a manually trusted CurrentUser Root CA succeeded for Discord hosts, REST and Gateway traffic was intercepted, and no client-side certificate-pinning block was observed. This does not guarantee future Phoenix versions will not pin certificates.
 - **Connection limits**: The proxy caps concurrent connections (`MAX_CONNECTIONS = 1000`) and bounds HTTP head/body sizes.
 - **No telemetry**: No network calls are made to Dexcord-controlled endpoints.
+- **Update check is opt-in**: apart from proxying Discord's own traffic, Dexcord contacts a server only to check for plugin updates: on `plugin updates`, or at proxy start with `plugins.check_updates = true` (default `false`). It asks `api.github.com` for the latest release of each repository named in an installed manifest, sending a fixed `dexcord` user agent; GitHub sees the address it comes from. Only `https://github.com/<owner>/<name>` values are used, so a manifest cannot point the request at another host. Nothing is downloaded or installed, and the release tag is used only if it parses as a version.
 
 ### Plugin Sandbox
 

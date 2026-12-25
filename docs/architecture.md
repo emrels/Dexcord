@@ -79,7 +79,7 @@ Injected DLL (`dexhost.dll`) loaded into Discord process:
 Side-load proxy DLL, built as `dwmapi.dll`, meant to forward DWM exports and load `dexhost.dll` from the same directory. No CLI command deploys it. `dwmapi.def` forwards each export to `dwmapi.<name>`, which is the DLL's own name, so forwarding is not expected to work as written (not tested).
 
 ### dexcli
-Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management (see [Current Status](plugin-api.md#current-status)), a placeholder `check` command, status reporting, and native layer deployment.
+Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management (see [Current Status](plugin-api.md#current-status)), a [plugin update check](plugin-api.md#update-check), a placeholder `check` command, status reporting, and native layer deployment.
 
 `dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Enabled plugins are loaded with their settings (see [Current Status](plugin-api.md#current-status)); `--no-plugins` turns that off.
 
