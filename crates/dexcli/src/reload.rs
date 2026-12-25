@@ -15,6 +15,7 @@ pub type Stamp = Vec<(PathBuf, Option<SystemTime>, u64)>;
 pub fn plugin_stamp(data_dir: &Path) -> Stamp {
     let mut stamp = Stamp::new();
     visit(&data_dir.join("plugins"), 2, &mut stamp);
+    visit(&data_dir.join("builtin-plugins"), 2, &mut stamp);
     visit(&data_dir.join("plugin-settings"), 1, &mut stamp);
     stamp.sort();
     stamp
@@ -37,20 +38,30 @@ fn visit(dir: &Path, depth: u8, stamp: &mut Stamp) {
 
 /// Keep `interceptor` in step with the plugins under `data_dir`: switched on
 /// or off, reconfigured, installed or removed. Runs until dropped.
-pub async fn watch_plugins(data_dir: PathBuf, interceptor: Arc<PluginProxyInterceptor>) {
-    let mut seen = plugin_stamp(&data_dir);
+///
+/// `applied` is the stamp taken before the running plugins were loaded. A
+/// change is applied once the files have stayed the same for one interval, so
+/// that a copy in progress is not read.
+pub async fn watch_plugins(
+    data_dir: PathBuf,
+    mut applied: Stamp,
+    interceptor: Arc<PluginProxyInterceptor>,
+) {
+    let mut last = applied.clone();
     loop {
         tokio::time::sleep(INTERVAL).await;
         let now = plugin_stamp(&data_dir);
-        if now == seen {
+        let settled = now == last;
+        last = now;
+        if !settled || last == applied {
             continue;
         }
-        seen = now;
-        let applied = match open_plugin_loader(&data_dir) {
+        applied = last.clone();
+        let result = match open_plugin_loader(&data_dir) {
             Ok(loader) => interceptor.sync(configured_plugins(&loader)).await,
             Err(e) => Err(e),
         };
-        match applied {
+        match result {
             Ok(()) => tracing::info!("Plugin changes applied"),
             Err(e) => tracing::warn!("Keeping the running plugins: {e}"),
         }

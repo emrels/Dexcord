@@ -25,6 +25,8 @@ pub const DEFAULT_FUEL_LIMIT: u64 = 50_000_000;
 /// Extra fuel for every byte of an event, so that a large body does not exhaust
 /// the budget of a plugin that only has to read it.
 const FUEL_PER_BYTE: u64 = 500;
+/// Most fuel an event's size can add, so that a looping plugin still ends soon.
+const MAX_EXTRA_FUEL: u64 = 2_000_000_000;
 
 /// Failed calls in a row after which a plugin is no longer restarted.
 const MAX_FAILURES: u32 = 3;
@@ -645,8 +647,12 @@ impl PluginInstance {
             .map_err(|e| DexError::plugin(format!("Function '{func_name}' not found: {e:#}")))
     }
 
-    /// Whether the plugin exports a function with the given name.
+    /// Whether the plugin takes calls to a function with the given name.
     pub fn has_export(&mut self, func_name: &str) -> bool {
+        // A stopped plugin takes no more events.
+        if self.failures >= MAX_FAILURES {
+            return false;
+        }
         self.instance.get_func(&mut self.store, func_name).is_some()
     }
 
@@ -694,7 +700,9 @@ impl PluginInstance {
         if self.failures > 0 {
             self.restart().await?;
         }
-        let extra = (bytes as u64).saturating_mul(FUEL_PER_BYTE);
+        let extra = (bytes as u64)
+            .saturating_mul(FUEL_PER_BYTE)
+            .min(MAX_EXTRA_FUEL);
         self.store
             .set_fuel(self.fuel_limit.saturating_add(extra))
             .map_err(|e| DexError::plugin(format!("Failed to refuel plugin: {e}")))?;
@@ -704,6 +712,9 @@ impl PluginInstance {
             Ok(result) => result,
             Err(e) => {
                 self.failures += 1;
+                if self.failures == MAX_FAILURES {
+                    error!(plugin = %plugin, "Plugin stopped after repeated failures");
+                }
                 return Err(DexError::plugin(format!(
                     "Plugin '{plugin}' trapped in '{func_name}': {e:#}"
                 )));
@@ -713,6 +724,7 @@ impl PluginInstance {
         // Required by the component model after every successful call. Errors
         // here mean the instance is poisoned, so surface them to the caller.
         func.post_return_async(&mut self.store).await.map_err(|e| {
+            self.failures += 1;
             DexError::plugin(format!(
                 "Plugin '{plugin}' failed post-return for '{func_name}': {e:#}"
             ))

@@ -38,6 +38,7 @@ struct Origin {
     wasm: Vec<u8>,
     settings: HashMap<String, String>,
     capabilities: Vec<Capability>,
+    entry: String,
 }
 
 impl PluginProxyInterceptor {
@@ -114,6 +115,7 @@ impl PluginProxyInterceptor {
                 wasm: plugin.wasm_bytes.clone(),
                 settings: settings.clone(),
                 capabilities,
+                entry: plugin.manifest.entry.clone(),
             };
             let unchanged = running
                 .iter()
@@ -131,8 +133,12 @@ impl PluginProxyInterceptor {
                         origin: Some(Arc::new(origin)),
                     });
                 }
-                // A bad plugin shouldn't break the proxy.
-                Err(e) => error!(plugin = %name, "Failed to instantiate plugin: {}", e),
+                // A bad plugin shouldn't break the proxy, nor a bad update
+                // stop the version that was running.
+                Err(e) => {
+                    error!(plugin = %name, "Failed to instantiate plugin: {}", e);
+                    next.extend(running.iter().find(|slot| slot.name == name).cloned());
+                }
             }
         }
 

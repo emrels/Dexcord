@@ -561,6 +561,14 @@ async fn syncing_starts_and_stops_plugins_on_a_shared_interceptor() {
             .unwrap(),
     );
 
+    // An update that cannot start leaves the running version in place.
+    let broken = loaded("one", &[Capability::Gateway], "(not wasm");
+    interceptor
+        .sync(vec![(broken, Default::default())])
+        .await
+        .unwrap();
+    assert_eq!(interceptor.plugin_names(), ["one"]);
+
     interceptor.sync(wanted(&["one", "two"])).await.unwrap();
     assert_eq!(interceptor.plugin_names(), ["one", "two"]);
     interceptor.sync(wanted(&[])).await.unwrap();
@@ -573,10 +581,9 @@ async fn a_watched_interceptor_follows_installs_and_switches() {
     let interceptor = Arc::new(PluginProxyInterceptor::new());
     let watcher = tokio::spawn(dexcli::watch_plugins(
         data.path().to_path_buf(),
+        dexcli::plugin_stamp(data.path()),
         interceptor.clone(),
     ));
-    // Let the watcher take its first look at the empty directory.
-    tokio::task::yield_now().await;
     let settle = |wanted: usize| {
         let interceptor = interceptor.clone();
         async move {

@@ -88,7 +88,7 @@ impl PluginSettings {
         if let Some(setting) = self.settings.get(plugin_name) {
             let path = self.setting_path(plugin_name);
             let content = serde_json::to_string_pretty(setting)?;
-            std::fs::write(path, content)?;
+            replace_file(&path, &content)?;
         }
         Ok(())
     }
@@ -200,6 +200,14 @@ impl PluginSettings {
     fn setting_path(&self, plugin_name: &str) -> PathBuf {
         self.data_dir.join(format!("{}.json", plugin_name))
     }
+}
+
+/// Write `content` so that a reader sees the old file or the new one, never a
+/// part of it.
+pub(crate) fn replace_file(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    let partial = path.with_extension("tmp");
+    std::fs::write(&partial, content)?;
+    std::fs::rename(partial, path)
 }
 
 /// Carry stored settings over to the manifest's current layout: stored values
