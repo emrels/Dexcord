@@ -18,6 +18,7 @@ mod dexcore;
 mod dexnative_gate;
 #[cfg(test)]
 mod dexnative_menu;
+mod dexnative_theme;
 #[cfg(test)]
 mod dexplugin_runtime;
 #[cfg(test)]

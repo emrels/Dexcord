@@ -1,0 +1,119 @@
+//! Color themes applied to the quads Discord draws.
+
+use super::quad::Hsla;
+use serde::Deserialize;
+use std::path::Path;
+
+/// Bytes of a primitive that a quad defines.
+pub const QUAD_SIZE: usize = 0xA8;
+
+const QUAD_TAG: u32 = 3;
+const SOLID: u32 = 0;
+/// A tint must stay this unsaturated, so that a tinted surface is never taken
+/// for an accent when its color is mapped again.
+const MAX_SURFACE_SATURATION: f32 = 0.45;
+/// Dark colors up to this colorfulness are surfaces. Saturation alone says
+/// little here: Discord's near-black blues are 35-50% saturated.
+const MAX_SURFACE_CHROMA: f32 = 0.22;
+
+/// The tone given to Discord's dark, greyish surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Tint {
+    pub hue: f32,
+    pub saturation: f32,
+}
+
+/// Replacement tones; lightness and alpha are always Discord's own, so
+/// contrast is kept. Hues and saturations are in `0.0..=1.0`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Theme {
+    pub name: String,
+    #[serde(default)]
+    pub surface: Option<Tint>,
+    /// Hue replacing Discord's blurple.
+    #[serde(default)]
+    pub accent: Option<f32>,
+}
+
+impl Theme {
+    fn built_in(name: &str, surface: Option<(f32, f32)>, accent: Option<f32>) -> Self {
+        Self {
+            name: name.to_string(),
+            surface: surface.map(|(hue, saturation)| Tint { hue, saturation }),
+            accent,
+        }
+    }
+
+    /// Map one color. Applying it to its own result changes nothing, which
+    /// matters because GPUI replays cached primitives through the same path.
+    pub fn recolor(&self, color: Hsla) -> Hsla {
+        let chroma = color.s * (1.0 - (2.0 * color.l - 1.0).abs());
+        if chroma <= MAX_SURFACE_CHROMA && color.l < 0.45 {
+            if let Some(tint) = self.surface {
+                return Hsla {
+                    h: tint.hue.clamp(0.0, 1.0),
+                    s: tint.saturation.clamp(0.0, MAX_SURFACE_SATURATION),
+                    ..color
+                };
+            }
+        }
+        let blurple =
+            color.s >= 0.5 && (0.58..=0.70).contains(&color.h) && (0.35..=0.8).contains(&color.l);
+        match self.accent {
+            Some(hue) if blurple => Hsla {
+                h: hue.clamp(0.0, 1.0),
+                ..color
+            },
+            _ => color,
+        }
+    }
+
+    /// Recolor an encoded primitive in place if it is a quad.
+    pub fn apply(&self, quad: &mut [u8; QUAD_SIZE]) {
+        let word = |quad: &[u8; QUAD_SIZE], at: usize| {
+            u32::from_le_bytes([quad[at], quad[at + 1], quad[at + 2], quad[at + 3]])
+        };
+        if word(quad, 0) != QUAD_TAG {
+            return;
+        }
+        // Gradients and patterns keep their colors.
+        let solid = word(quad, 0x30) == SOLID;
+        for at in [solid.then_some(0x38), Some(0x78)].into_iter().flatten() {
+            let get = |offset: usize| f32::from_bits(word(quad, at + offset));
+            let color = self.recolor(Hsla::new(get(0), get(4), get(8), get(12)));
+            for (index, value) in [color.h, color.s].into_iter().enumerate() {
+                let start = at + index * 4;
+                quad[start..start + 4].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+    }
+}
+
+/// The built-in themes, the first of which changes nothing, followed by the
+/// `*.json` themes in `dir`. Files that cannot be read as a theme are skipped.
+pub fn load_themes(dir: &Path) -> Vec<Theme> {
+    let mut themes = vec![
+        Theme::built_in("Default", None, None),
+        Theme::built_in("Midnight", Some((0.60, 0.45)), Some(0.58)),
+        Theme::built_in("Forest", Some((0.40, 0.30)), Some(0.40)),
+        Theme::built_in("Rose", Some((0.93, 0.30)), Some(0.93)),
+        Theme::built_in("Amber", Some((0.08, 0.30)), Some(0.08)),
+    ];
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    files.sort();
+    for path in files {
+        let parsed = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Theme>(&bytes).ok());
+        match parsed {
+            Some(theme) if themes.iter().all(|t| t.name != theme.name) => themes.push(theme),
+            _ => tracing::warn!("Skipping theme file {}", path.display()),
+        }
+    }
+    themes
+}

@@ -3,8 +3,10 @@
 use dexcore::{data_dir, DexResult};
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow};
 use dexnative::ui::text::TextPainter;
+use dexnative::ui::theme::{load_themes, Theme};
 use dexnative::NativeLayer;
 use dexplugin::loader::PluginLoader;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::{info, warn};
@@ -38,8 +40,17 @@ pub fn initialize() -> DexResult<()> {
         })
         .collect::<Vec<_>>();
 
+    let themes = load_themes(&data_dir().join("themes"));
+    let chosen = data_dir().join("theme.txt");
+    let name = std::fs::read_to_string(&chosen).unwrap_or_default();
+    let selected = themes.iter().position(|t| t.name == name).unwrap_or(0);
+    dexnative::overlay::set_theme(themes[selected].clone());
+    let names = themes.iter().map(|t| t.name.clone()).collect();
+    let menu = Menu::new(rows).with_themes(names, selected);
+
     let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf")?;
-    install(&layer, Menu::new(rows), TextPainter::new(&font)?, loader)?;
+    let text = TextPainter::new(&font)?;
+    install(&layer, menu, text, loader, themes, chosen)?;
     info!("Menu installed for Discord {}", layer.build.version);
     Ok(())
 }
@@ -50,21 +61,32 @@ fn install(
     menu: Menu,
     text: TextPainter,
     loader: Arc<PluginLoader>,
+    themes: Vec<Theme>,
+    chosen: PathBuf,
 ) -> DexResult<()> {
     // The window appears a while after the process starts, or much later when
     // Discord starts minimised or in the tray.
     while !dexnative::overlay::has_window() {
         std::thread::sleep(Duration::from_millis(500));
     }
-    dexnative::overlay::install(layer.build, menu, text, move |action| {
-        let MenuAction::SetEnabled { name, enabled } = action;
-        let saved = if *enabled {
-            loader.enable(name)
-        } else {
-            loader.disable(name)
-        };
-        if let Err(e) = saved {
-            warn!("Could not save the state of plugin '{name}': {e}");
+    dexnative::overlay::install(layer.build, menu, text, move |action| match action {
+        MenuAction::SetEnabled { name, enabled } => {
+            let saved = if *enabled {
+                loader.enable(name)
+            } else {
+                loader.disable(name)
+            };
+            if let Err(e) = saved {
+                warn!("Could not save the state of plugin '{name}': {e}");
+            }
+        }
+        MenuAction::SetTheme(index) => {
+            if let Some(theme) = themes.get(*index) {
+                dexnative::overlay::set_theme(theme.clone());
+                if let Err(e) = std::fs::write(&chosen, &theme.name) {
+                    warn!("Could not save the theme choice: {e}");
+                }
+            }
         }
     })
 }

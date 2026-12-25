@@ -9,6 +9,10 @@ const PANEL_WIDTH: f32 = 420.0;
 const HEADER: f32 = 64.0;
 const ROW: f32 = 64.0;
 const PADDING: f32 = 20.0;
+/// Theme buttons: how many share a line, and the height of each line.
+const PER_LINE: usize = 3;
+const CHIP_LINE: f32 = 36.0;
+const THEME_LABEL: f32 = 30.0;
 const BUTTON: Rect = Rect::new(0.0, 4.0, 88.0, 26.0);
 /// Room left for Discord's help button and the window's caption buttons.
 const CAPTION_BUTTONS: f32 = 190.0;
@@ -33,7 +37,12 @@ pub struct PluginRow {
 /// Something the user asked for that the host has to carry out.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MenuAction {
-    SetEnabled { name: String, enabled: bool },
+    SetEnabled {
+        name: String,
+        enabled: bool,
+    },
+    /// Index into the names given to [`Menu::with_themes`].
+    SetTheme(usize),
 }
 
 /// A value easing towards its target.
@@ -72,6 +81,8 @@ pub struct Menu {
     rows: Vec<Row>,
     open: Spring,
     button_hover: Spring,
+    themes: Vec<String>,
+    theme: usize,
 }
 
 impl Menu {
@@ -88,7 +99,16 @@ impl Menu {
             rows,
             open: Spring::default(),
             button_hover: Spring::default(),
+            themes: Vec::new(),
+            theme: 0,
         }
+    }
+
+    /// Offer `names` as themes, `selected` being the one in use.
+    pub fn with_themes(mut self, names: Vec<String>, selected: usize) -> Self {
+        self.themes = names;
+        self.theme = selected;
+        self
     }
 
     pub fn is_open(&self) -> bool {
@@ -106,7 +126,11 @@ impl Menu {
     fn panel_rect(&self, width: f32) -> Rect {
         let button = self.button_rect(width);
         let x = (button.x + button.w - PANEL_WIDTH).max(8.0);
-        let height = HEADER + ROW * self.rows.len().max(1) as f32 + PADDING;
+        let mut height = HEADER + ROW * self.rows.len().max(1) as f32 + PADDING;
+        if !self.themes.is_empty() {
+            let lines = self.themes.len().div_ceil(PER_LINE);
+            height += THEME_LABEL + CHIP_LINE * lines as f32;
+        }
         Rect::new(x, button.y + button.h + 8.0, PANEL_WIDTH, height)
     }
 
@@ -116,6 +140,26 @@ impl Menu {
             panel.y + HEADER + ROW * index as f32,
             panel.w - 16.0,
             ROW - 4.0,
+        )
+    }
+
+    /// Where the theme section starts, below the plugin rows.
+    fn themes_top(&self, panel: Rect) -> f32 {
+        panel.y + HEADER + ROW * self.rows.len().max(1) as f32
+    }
+
+    /// Where the button of theme `index` is drawn.
+    pub fn theme_rect(&self, width: f32, index: usize) -> Rect {
+        self.chip_rect(self.panel_rect(width), index)
+    }
+
+    fn chip_rect(&self, panel: Rect, index: usize) -> Rect {
+        let w = (panel.w - PADDING * 2.0) / PER_LINE as f32;
+        Rect::new(
+            panel.x + PADDING + w * (index % PER_LINE) as f32,
+            self.themes_top(panel) + THEME_LABEL + CHIP_LINE * (index / PER_LINE) as f32,
+            w - 8.0,
+            CHIP_LINE - 8.0,
         )
     }
 
@@ -149,6 +193,11 @@ impl Menu {
         if !panel.contains(x, y) {
             self.open.target = 0.0;
             return None;
+        }
+        let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
+        if let Some(index) = chip {
+            self.theme = index;
+            return Some(MenuAction::SetTheme(index));
         }
         let index = (0..self.rows.len()).find(|i| Self::row_rect(panel, *i).contains(x, y))?;
         let row = &mut self.rows[index];
@@ -252,6 +301,19 @@ impl Menu {
                 16.0,
             );
             out.push(Quad::fill(knob, WHITE.fade(shown)).rounded(8.0));
+        }
+
+        if !self.themes.is_empty() {
+            let y = self.themes_top(panel) + 18.0;
+            text.draw("Theme", (left, y), 13.0, inner, dim, out);
+        }
+        for (index, name) in self.themes.iter().enumerate() {
+            let chip = self.chip_rect(panel, index);
+            let color = if index == self.theme { ACCENT } else { RAISED };
+            out.push(Quad::fill(chip, color.fade(shown)).rounded(8.0));
+            let x = chip.x + ((chip.w - text.width(name, 13.0)) / 2.0).max(6.0);
+            let label = TEXT.fade(shown);
+            text.draw(name, (x, chip.y + 18.0), 13.0, chip.w - 12.0, label, out);
         }
     }
 }
