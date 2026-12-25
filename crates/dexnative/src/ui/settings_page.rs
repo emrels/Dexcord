@@ -140,9 +140,9 @@ impl Menu {
         };
         let fixed = |s: &Setting| matches!(s.control, Control::Fixed(_));
         let note = if row.plugin.settings.iter().any(fixed) {
-            "Applies when the proxy restarts; grey values are set in the file"
+            "Applies within seconds; grey values are set in the file"
         } else {
-            "Applies when the proxy restarts"
+            "Applies within seconds"
         };
         self.paint_header(&row.plugin.name, note, panel, palette, alpha, text, out);
         for (index, setting) in row.plugin.settings.iter().enumerate() {

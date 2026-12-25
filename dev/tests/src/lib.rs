@@ -41,6 +41,8 @@ mod error;
 #[cfg(test)]
 mod gateway_test_plugin;
 #[cfg(test)]
+mod live_reload;
+#[cfg(test)]
 mod loader;
 #[cfg(test)]
 mod manifest;

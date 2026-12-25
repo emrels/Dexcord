@@ -190,6 +190,14 @@ pub async fn run_launch(
     let mut proxy = tokio::process::Command::new(&current_exe)
         .args(&args)
         .spawn()?;
+    // Without this a killed launcher leaves the proxy holding its port.
+    let _tied = match proxy.raw_handle().map(crate::injector::tie_to_this_process) {
+        Some(Err(e)) => {
+            tracing::warn!("The proxy may outlive a killed launcher: {e}");
+            None
+        }
+        guard => guard.and_then(Result::ok),
+    };
 
     if let Err(err) = wait_for_proxy_ready(&mut proxy, &authority, Duration::from_secs(10)).await {
         let _ = proxy.start_kill();

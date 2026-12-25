@@ -6,12 +6,13 @@ use crate::intercept::{
 };
 use base64::Engine as _;
 use dexcore::DexResult;
+use dexplugin::capability::{Capability, CapabilitySet};
 use dexplugin::manifest::LoadedPlugin;
 use dexplugin::runtime::{PluginInstance, PluginRuntime, RuntimeOptions};
 use http::HeaderMap;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 use tracing::{debug, error, warn};
 
 /// Bridge between the proxy layer and the plugin runtime.
@@ -20,93 +21,128 @@ use tracing::{debug, error, warn};
 /// exported functions (`on-gateway-message`, `on-rest-request`, `on-rest-response`).
 pub struct PluginProxyInterceptor {
     /// Running plugin instances that have the `gateway` or `rest` capability.
-    plugins: Vec<Arc<RwLock<PluginInstance>>>,
+    plugins: RwLock<Vec<Slot>>,
+}
+
+/// One running plugin.
+#[derive(Clone)]
+struct Slot {
+    instance: Arc<Mutex<PluginInstance>>,
+    name: String,
+    /// What it was started from; `None` for one handed in as an instance.
+    origin: Option<Arc<Origin>>,
+}
+
+#[derive(PartialEq)]
+struct Origin {
+    wasm: Vec<u8>,
+    settings: HashMap<String, String>,
+    capabilities: Vec<Capability>,
 }
 
 impl PluginProxyInterceptor {
     /// Create a new interceptor with no plugins.
     pub fn new() -> Self {
         Self {
-            plugins: Vec::new(),
+            plugins: RwLock::new(Vec::new()),
         }
     }
 
-    /// Add a plugin instance to the interceptor (hot-reload).
+    /// Add a plugin instance to the interceptor.
     pub fn add_plugin(&mut self, instance: PluginInstance) {
-        self.plugins.push(Arc::new(RwLock::new(instance)));
+        let slot = Slot {
+            name: instance.manifest_name().to_string(),
+            instance: Arc::new(Mutex::new(instance)),
+            origin: None,
+        };
+        self.plugins.get_mut().push(slot);
     }
 
-    /// Remove a plugin by manifest name (hot-reload).
+    /// Remove a plugin by manifest name.
     pub fn remove_plugin(&mut self, name: &str) -> bool {
-        let len_before = self.plugins.len();
-        self.plugins.retain(|p| {
-            // We need to check the manifest name - we can do this by blocking on the lock
-            // Since this is a hot-reload operation, we use try_read to avoid deadlocks
-            if let Ok(plugin) = p.try_read() {
-                plugin.manifest_name() != name
-            } else {
-                // If we can't acquire the lock, keep the plugin (it's currently in use)
-                true
-            }
-        });
-        self.plugins.len() < len_before
+        let plugins = self.plugins.get_mut();
+        let len_before = plugins.len();
+        plugins.retain(|slot| slot.name != name);
+        plugins.len() < len_before
     }
 
     /// Get names of all loaded plugins.
     pub fn plugin_names(&self) -> Vec<String> {
         self.plugins
-            .iter()
-            .filter_map(|p| {
-                p.try_read()
-                    .ok()
-                    .map(|plugin| plugin.manifest_name().to_string())
-            })
-            .collect()
+            .try_read()
+            .map(|plugins| plugins.iter().map(|slot| slot.name.clone()).collect())
+            .unwrap_or_default()
     }
 
-    /// Create a runtime, instantiate all enabled plugins with proxy capabilities,
-    /// and return a configured interceptor.
-    ///
-    /// This is a convenience function that:
-    /// 1. Creates a `PluginRuntime` in proxy mode (native_enabled = false)
-    /// 2. Instantiates all plugins that have `gateway` or `rest` capability
-    /// 3. Returns an interceptor holding those instances
+    /// Instantiate all `plugins` that have the `gateway` or `rest` capability,
+    /// without native access, and return an interceptor holding them.
     pub async fn from_plugins(
         plugins: Vec<(LoadedPlugin, HashMap<String, String>)>,
     ) -> DexResult<Self> {
+        let interceptor = Self::new();
+        interceptor.sync(plugins).await?;
+        Ok(interceptor)
+    }
+
+    /// Make the running plugins match `wanted`, while traffic flows. A plugin
+    /// whose component and settings are unchanged keeps running.
+    pub async fn sync(
+        &self,
+        wanted: Vec<(LoadedPlugin, HashMap<String, String>)>,
+    ) -> DexResult<()> {
         let runtime = PluginRuntime::with_options(RuntimeOptions::default())?;
-        let mut interceptor = Self::new();
+        let running = self.plugins.read().await.clone();
+        let mut next = Vec::new();
 
-        for (plugin, settings) in plugins {
+        for (plugin, settings) in wanted {
+            let name = plugin.manifest.name.clone();
             let capabilities = plugin.manifest.capabilities.to_vec();
-            let has_gateway = capabilities.contains(&dexplugin::capability::Capability::Gateway);
-            let has_rest = capabilities.contains(&dexplugin::capability::Capability::Rest);
-
-            if !has_gateway && !has_rest {
-                debug!(plugin = %plugin.manifest.name, "Skipping plugin without gateway/rest capability");
+            if !capabilities.contains(&Capability::Gateway)
+                && !capabilities.contains(&Capability::Rest)
+            {
+                debug!(plugin = %name, "Skipping plugin without gateway/rest capability");
+                continue;
+            }
+            // Proxy mode has no native capabilities.
+            let set: CapabilitySet = capabilities.iter().copied().collect();
+            if let Err(e) = set.check_availability(false) {
+                warn!(plugin = %name, "Plugin requires native layer, skipping: {}", e);
                 continue;
             }
 
-            // Check if plugin is compatible with proxy mode (no native capabilities)
-            let cap_set: dexplugin::capability::CapabilitySet = capabilities.into_iter().collect();
-            if let Err(e) = cap_set.check_availability(false) {
-                warn!(plugin = %plugin.manifest.name, "Plugin requires native layer, skipping: {}", e);
+            let origin = Origin {
+                wasm: plugin.wasm_bytes.clone(),
+                settings: settings.clone(),
+                capabilities,
+            };
+            let unchanged = running
+                .iter()
+                .find(|slot| slot.name == name && slot.origin.as_deref() == Some(&origin));
+            if let Some(slot) = unchanged {
+                next.push(slot.clone());
                 continue;
             }
-
             match runtime.instantiate_with_settings(&plugin, settings).await {
                 Ok(instance) => {
-                    debug!(plugin = %plugin.manifest.name, "Plugin instantiated for proxy interception");
-                    interceptor.add_plugin(instance);
+                    debug!(plugin = %name, "Plugin instantiated for proxy interception");
+                    next.push(Slot {
+                        instance: Arc::new(Mutex::new(instance)),
+                        name,
+                        origin: Some(Arc::new(origin)),
+                    });
                 }
-                Err(e) => {
-                    error!(plugin = %plugin.manifest.name, "Failed to instantiate plugin: {}", e);
-                    // Continue with other plugins - a bad plugin shouldn't break the proxy
-                }
+                // A bad plugin shouldn't break the proxy.
+                Err(e) => error!(plugin = %name, "Failed to instantiate plugin: {}", e),
             }
         }
 
-        Ok(interceptor)
+        *self.plugins.write().await = next;
+        Ok(())
+    }
+
+    async fn instances(&self) -> Vec<Arc<Mutex<PluginInstance>>> {
+        let plugins = self.plugins.read().await;
+        plugins.iter().map(|slot| slot.instance.clone()).collect()
     }
 }
 
@@ -121,11 +157,9 @@ impl ProxyInterceptor for PluginProxyInterceptor {
         &self,
         msg: GatewayMessage,
     ) -> BoxFuture<'_, InterceptAction<tokio_tungstenite::tungstenite::Message>> {
-        // Collect all plugins that have the gateway capability
-        let plugins = self.plugins.to_vec();
-
         Box::pin(async move {
             let mut current_frame = msg.frame;
+            let plugins = self.instances().await;
 
             // Close/frame messages bypass plugin interception.
             if matches!(
@@ -137,7 +171,7 @@ impl ProxyInterceptor for PluginProxyInterceptor {
             }
 
             for plugin_lock in plugins {
-                let mut plugin = plugin_lock.write().await;
+                let mut plugin = plugin_lock.lock().await;
 
                 // Check if plugin exports on-gateway-message
                 if !plugin.has_export(dexplugin::runtime::GATEWAY_MESSAGE_EXPORT) {
@@ -253,13 +287,12 @@ impl ProxyInterceptor for PluginProxyInterceptor {
     }
 
     fn on_rest_request(&self, req: RestRequest) -> BoxFuture<'_, RestRequestAction> {
-        let plugins = self.plugins.to_vec();
-
         Box::pin(async move {
             let mut current_req = req;
+            let plugins = self.instances().await;
 
             for plugin_lock in plugins {
-                let mut plugin = plugin_lock.write().await;
+                let mut plugin = plugin_lock.lock().await;
 
                 if !plugin.has_export(dexplugin::runtime::REST_REQUEST_EXPORT) {
                     continue;
@@ -315,13 +348,12 @@ impl ProxyInterceptor for PluginProxyInterceptor {
         _req: &'a RestRequest,
         resp: RestResponse,
     ) -> BoxFuture<'a, RestResponseAction> {
-        let plugins = self.plugins.to_vec();
-
         Box::pin(async move {
             let mut current_resp = resp;
+            let plugins = self.instances().await;
 
             for plugin_lock in plugins {
-                let mut plugin = plugin_lock.write().await;
+                let mut plugin = plugin_lock.lock().await;
 
                 if !plugin.has_export(dexplugin::runtime::REST_RESPONSE_EXPORT) {
                     continue;

@@ -56,7 +56,7 @@ Plugin system infrastructure:
 - **Capability system**: Gates host imports and native capabilities; see [Capabilities](plugin-api.md#capabilities) for the table, runtime status and export-gating limitation
 - **Plugin loader**: Discovers, validates and loads WASM plugins
 - **Manifest**: `dexcord-plugin.toml` with metadata, capabilities and entry point; schema in [docs/plugin-api.md](plugin-api.md#manifest)
-- **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk. The proxy copies the stored values into each instance when it starts it; what a plugin writes, and all of `storage`, stays in memory
+- **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk. The proxy copies the stored values into each instance when it starts it, and restarts the plugins whose files changed; what a plugin writes, and all of `storage`, stays in memory
 - **Runtime**: Wasmtime Component Model for sandboxed execution
 - **WIT contract**: `dexcord:plugin@0.1.0` in `crates/dexplugin/wit/dexcord-plugin.wit`; see [WIT Contract](plugin-api.md#wit-contract)
 
@@ -82,7 +82,7 @@ Side-load proxy DLL, built as `dwmapi.dll`, meant to forward DWM exports and loa
 ### dexcli
 Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management (see [Current Status](plugin-api.md#current-status)), a [plugin update check](plugin-api.md#update-check), a placeholder `check` command, status reporting, and native layer deployment.
 
-`dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Enabled plugins are loaded with their settings (see [Current Status](plugin-api.md#current-status)); `--no-plugins` turns that off.
+`dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Enabled plugins are loaded with their settings and follow later changes; the proxy child ends with the launcher (a Windows job object) (see [Current Status](plugin-api.md#current-status)); `--no-plugins` turns that off.
 
 `dexcli launch` (without `--no-native`) does the same proxy launch and then injects `dexhost.dll` into Discord with `CreateRemoteThread` + `LoadLibraryW`. On a verified build the injected layer shows the management menu.
 
