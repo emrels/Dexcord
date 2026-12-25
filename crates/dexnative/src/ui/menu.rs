@@ -21,6 +21,9 @@ const CAPTION_BUTTONS: f32 = 190.0;
 /// Seconds without input after which the light comes to rest, so that a menu
 /// left open does not keep Discord redrawing.
 pub const REST_AFTER: f32 = 12.0;
+/// How much faster than written the opening plays: the wave, the edges and the
+/// panel's arrival. The colors keep flowing at their own pace.
+const PACE: f32 = 2.5;
 /// How long the flash of a switched plugin lasts.
 pub(super) const BURST: f32 = 0.5;
 
@@ -256,7 +259,7 @@ impl Menu {
 
     /// Advance animations; returns whether another frame is needed.
     pub fn tick(&mut self, dt: f32) -> bool {
-        let mut moving = self.open.step(dt, 11.0);
+        let mut moving = self.open.step(dt, 24.0);
         moving |= self.button_hover.step(dt, 20.0);
         for row in &mut self.rows {
             moving |= row.knob.step(dt, 16.0);
@@ -267,7 +270,7 @@ impl Menu {
         // The light flows for as long as somebody is there to see it.
         self.idle += dt;
         if self.is_open() && self.idle < REST_AFTER {
-            self.age += dt;
+            self.age += dt * PACE;
             self.flow += dt;
             moving = true;
         }
