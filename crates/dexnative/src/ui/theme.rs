@@ -15,6 +15,10 @@ const MAX_SURFACE_SATURATION: f32 = 0.45;
 /// Dark colors up to this colorfulness are surfaces. Saturation alone says
 /// little here: Discord's near-black blues are 35-50% saturated.
 const MAX_SURFACE_CHROMA: f32 = 0.22;
+/// Largest corner radius a theme can ask for, in logical pixels.
+const MAX_RADIUS: f32 = 32.0;
+/// A radius this close to half the shorter side makes a circle or a pill.
+const ROUND_SLACK: f32 = 0.5;
 
 /// The tone given to Discord's dark, greyish surfaces.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -33,6 +37,10 @@ pub struct Theme {
     /// Hue replacing Discord's blurple.
     #[serde(default)]
     pub accent: Option<f32>,
+    /// Corner radius of Discord's rounded rectangles, in logical pixels.
+    /// Square corners stay square, circles and pills stay round.
+    #[serde(default)]
+    pub radius: Option<f32>,
 }
 
 impl Theme {
@@ -41,6 +49,7 @@ impl Theme {
             name: name.to_string(),
             surface: surface.map(|(hue, saturation)| Tint { hue, saturation }),
             accent,
+            radius: None,
         }
     }
 
@@ -68,14 +77,22 @@ impl Theme {
         }
     }
 
-    /// Recolor an encoded primitive in place if it is a quad.
-    pub fn apply(&self, quad: &mut [u8; QUAD_SIZE]) {
+    /// Whether this theme changes anything Discord draws.
+    pub fn changes_anything(&self) -> bool {
+        self.surface.is_some() || self.accent.is_some() || self.radius.is_some()
+    }
+
+    /// Restyle an encoded primitive in place if it is a quad, drawn at `scale`
+    /// device pixels per logical pixel. Like [`Self::recolor`], applying it to
+    /// its own result changes nothing.
+    pub fn apply(&self, quad: &mut [u8; QUAD_SIZE], scale: f32) {
         let word = |quad: &[u8; QUAD_SIZE], at: usize| {
             u32::from_le_bytes([quad[at], quad[at + 1], quad[at + 2], quad[at + 3]])
         };
         if word(quad, 0) != QUAD_TAG {
             return;
         }
+        self.reshape(quad, scale);
         // Gradients and patterns keep their colors.
         let solid = word(quad, 0x30) == SOLID;
         for at in [solid.then_some(0x38), Some(0x78)].into_iter().flatten() {
@@ -84,6 +101,25 @@ impl Theme {
             for (index, value) in [color.h, color.s].into_iter().enumerate() {
                 let start = at + index * 4;
                 quad[start..start + 4].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+    }
+
+    /// Give the rounded corners of a quad the theme's radius.
+    fn reshape(&self, quad: &mut [u8; QUAD_SIZE], scale: f32) {
+        let Some(radius) = self.radius.filter(|radius| radius.is_finite()) else {
+            return;
+        };
+        let target = radius.clamp(0.0, MAX_RADIUS) * scale;
+        let get = |quad: &[u8; QUAD_SIZE], at: usize| {
+            f32::from_le_bytes([quad[at], quad[at + 1], quad[at + 2], quad[at + 3]])
+        };
+        // Bounds are at 0x10, the radius of each corner from 0x88 on.
+        let round = get(quad, 0x18).min(get(quad, 0x1c)) / 2.0;
+        for at in [0x88, 0x8c, 0x90, 0x94] {
+            let corner = get(quad, at);
+            if corner > 0.0 && corner < round - ROUND_SLACK {
+                quad[at..at + 4].copy_from_slice(&target.min(round).to_le_bytes());
             }
         }
     }

@@ -18,6 +18,7 @@ fn theme() -> Theme {
             saturation: 0.9,
         }),
         accent: Some(0.9),
+        radius: None,
     }
 }
 
@@ -42,15 +43,78 @@ fn only_quads_are_rewritten() {
     let quad = Quad::fill(Rect::new(0.0, 0.0, 1.0, 1.0), SURFACE).bordered(1.0, BLURPLE);
     let bytes = quad.to_primitive(Rect::new(0.0, 0.0, 9.0, 9.0)).0;
     let mut themed: [u8; QUAD_SIZE] = bytes[..QUAD_SIZE].try_into().unwrap();
-    theme().apply(&mut themed);
+    theme().apply(&mut themed, 1.0);
     let at = |offset: usize| f32::from_le_bytes(themed[offset..offset + 4].try_into().unwrap());
     assert_eq!([at(0x38), at(0x78)], [0.4, 0.9]);
 
     let mut other: [u8; QUAD_SIZE] = bytes[..QUAD_SIZE].try_into().unwrap();
     other[0] = 7;
     let before = other;
-    theme().apply(&mut other);
+    theme().apply(&mut other, 1.0);
     assert_eq!(other, before);
+}
+
+/// The corner radius a 100x40 quad with `radius` ends up with.
+fn reshaped(theme: &Theme, radius: f32, scale: f32) -> f32 {
+    let area = Rect::new(0.0, 0.0, 100.0, 40.0);
+    let bytes = Quad::fill(area, SURFACE)
+        .rounded(radius)
+        .to_primitive(area)
+        .0;
+    let mut quad: [u8; QUAD_SIZE] = bytes[..QUAD_SIZE].try_into().unwrap();
+    theme.apply(&mut quad, scale);
+    let corners: Vec<f32> = [0x88, 0x8c, 0x90, 0x94]
+        .iter()
+        .map(|&at| f32::from_le_bytes(quad[at..at + 4].try_into().unwrap()))
+        .collect();
+    assert!(corners.iter().all(|corner| *corner == corners[0]));
+    corners[0]
+}
+
+#[test]
+fn rounded_corners_take_the_theme_radius() {
+    let soft = Theme {
+        radius: Some(4.0),
+        ..theme()
+    };
+
+    assert_eq!(reshaped(&soft, 8.0, 1.0), 4.0);
+    assert_eq!(reshaped(&soft, 8.0, 1.5), 6.0);
+    // Square corners and pills are shapes of their own.
+    assert_eq!(reshaped(&soft, 0.0, 1.0), 0.0);
+    assert_eq!(reshaped(&soft, 20.0, 1.0), 20.0);
+    assert_eq!(reshaped(&theme(), 8.0, 1.0), 8.0);
+}
+
+#[test]
+fn reshaping_twice_is_the_same_as_once() {
+    for radius in [0.0, 3.0, 19.8, 20.0, 30.0] {
+        let soft = Theme {
+            radius: Some(radius),
+            ..theme()
+        };
+        for start in [0.0, 2.0, 8.0, 20.0] {
+            let once = reshaped(&soft, start, 1.0);
+            assert_eq!(reshaped(&soft, once, 1.0), once, "{radius} from {start}");
+        }
+    }
+}
+
+#[test]
+fn a_radius_alone_is_a_change() {
+    let only = Theme {
+        surface: None,
+        accent: None,
+        radius: Some(2.0),
+        ..theme()
+    };
+    let nothing = Theme {
+        radius: None,
+        ..only.clone()
+    };
+
+    assert!(only.changes_anything());
+    assert!(!nothing.changes_anything());
 }
 
 #[test]

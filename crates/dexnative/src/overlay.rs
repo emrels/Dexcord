@@ -68,6 +68,8 @@ static ENABLE: AtomicU32 = AtomicU32::new(0);
 static PAINTED: AtomicBool = AtomicBool::new(false);
 static MOVING: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+/// Bits of the `f32` display scale of the frame being drawn.
+static SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
 static ORIGINAL_PROC: AtomicIsize = AtomicIsize::new(0);
 /// Set while a frame is painted, and what it has shown so far.
 static PAINTING: AtomicBool = AtomicBool::new(false);
@@ -85,10 +87,10 @@ fn failed(message: impl std::fmt::Display) -> DexError {
     }
 }
 
-/// Recolor what Discord draws with `theme` from the next full redraw on. A
+/// Restyle what Discord draws with `theme` from the next full redraw on. A
 /// theme without any replacement leaves Discord as it is.
 pub fn set_theme(theme: Theme) {
-    let changes = theme.surface.is_some() || theme.accent.is_some();
+    let changes = theme.changes_anything();
     *THEME.write() = changes.then_some(theme);
 }
 
@@ -222,7 +224,8 @@ unsafe fn forward(scene: usize, primitive: *const u8) -> usize {
     // quad defines are viewed, and `apply` ignores other primitives.
     unsafe {
         std::ptr::copy_nonoverlapping(primitive, copy.as_mut_ptr().cast(), size_of::<Primitive>());
-        theme.apply(&mut *copy.as_mut_ptr().cast::<[u8; QUAD_SIZE]>());
+        let scale = f32::from_bits(SCALE.load(Relaxed));
+        theme.apply(&mut *copy.as_mut_ptr().cast::<[u8; QUAD_SIZE]>(), scale);
         original(scene, copy.as_ptr().cast())
     }
 }
@@ -242,6 +245,7 @@ unsafe extern "system-unwind" fn on_draw_roots(
     EXTENT.take();
     if let Some((width, _)) = client_size() {
         let scale = scale();
+        SCALE.store(scale.to_bits(), Relaxed);
         let button = Menu::button_in(width / scale).scaled(scale);
         TITLE_BAR.set(TitleBar::new(width, button).with_scale(scale));
     }
