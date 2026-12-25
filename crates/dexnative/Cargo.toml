@@ -11,4 +11,5 @@ dexcore = { path = "../dexcore", version = "0.1.0" }
 goblin = { workspace = true }
 parking_lot = { workspace = true }
 blake3 = "1.5"
+fontdue = "0.9"
 tracing = { workspace = true }

@@ -1,0 +1,114 @@
+//! Text drawn as quads: glyphs are rasterized here and emitted as horizontal
+//! runs, so no access to GPUI's text system or glyph atlas is needed.
+
+use super::quad::{Hsla, Quad, Rect};
+use dexcore::{DexError, DexResult};
+use fontdue::{Font, FontSettings, Metrics};
+use std::collections::HashMap;
+
+/// Coverage is rounded to this many steps so neighbouring pixels merge.
+const ALPHA_STEPS: u16 = 8;
+
+/// One run of equally covered pixels, relative to the glyph's top-left.
+struct Run {
+    x: u16,
+    y: u16,
+    width: u16,
+    step: u8,
+}
+
+struct Glyph {
+    metrics: Metrics,
+    runs: Vec<Run>,
+}
+
+/// Rasterizes one font and caches the runs of every glyph it has drawn.
+pub struct TextPainter {
+    font: Font,
+    cache: HashMap<(char, u32), Glyph>,
+}
+
+impl TextPainter {
+    pub fn new(font_bytes: &[u8]) -> DexResult<Self> {
+        let font = Font::from_bytes(font_bytes, FontSettings::default())
+            .map_err(|reason| DexError::config(format!("Unusable UI font: {reason}")))?;
+        Ok(Self {
+            font,
+            cache: HashMap::new(),
+        })
+    }
+
+    /// Advance width of `text` at `size` pixels.
+    pub fn width(&self, text: &str, size: f32) -> f32 {
+        text.chars()
+            .map(|c| self.font.metrics(c, size).advance_width)
+            .sum()
+    }
+
+    /// Draw `text` with its baseline at `baseline`, stopping before `max_width`.
+    pub fn draw(
+        &mut self,
+        text: &str,
+        (x, baseline): (f32, f32),
+        size: f32,
+        max_width: f32,
+        color: Hsla,
+        out: &mut Vec<Quad>,
+    ) {
+        let mut pen = x;
+        for character in text.chars() {
+            let font = &self.font;
+            let glyph = self
+                .cache
+                .entry((character, size.to_bits()))
+                .or_insert_with(|| rasterize(font, character, size));
+            if pen + glyph.metrics.advance_width - x > max_width {
+                break;
+            }
+
+            let left = (pen + glyph.metrics.xmin as f32).round();
+            let top = baseline.round() - (glyph.metrics.height as i32 + glyph.metrics.ymin) as f32;
+            for run in &glyph.runs {
+                out.push(Quad::fill(
+                    Rect::new(
+                        left + f32::from(run.x),
+                        top + f32::from(run.y),
+                        f32::from(run.width),
+                        1.0,
+                    ),
+                    color.fade(f32::from(run.step) / f32::from(ALPHA_STEPS)),
+                ));
+            }
+            pen += glyph.metrics.advance_width;
+        }
+    }
+}
+
+fn rasterize(font: &Font, character: char, size: f32) -> Glyph {
+    let (metrics, coverage) = font.rasterize(character, size);
+    let mut runs: Vec<Run> = Vec::new();
+    for (y, row) in coverage.chunks(metrics.width.max(1)).enumerate() {
+        let mut x = 0;
+        while x < row.len() {
+            let step = quantize(row[x]);
+            let width = row[x..]
+                .iter()
+                .take_while(|c| quantize(**c) == step)
+                .count();
+            if step > 0 {
+                runs.push(Run {
+                    x: x as u16,
+                    y: y as u16,
+                    width: width as u16,
+                    step,
+                });
+            }
+            x += width;
+        }
+    }
+    Glyph { metrics, runs }
+}
+
+fn quantize(coverage: u8) -> u8 {
+    ((u16::from(coverage) * ALPHA_STEPS + 127) / 255) as u8
+}

@@ -3,6 +3,7 @@
 pub mod gpui;
 pub mod scan;
 pub mod signatures;
+pub mod ui;
 
 use dexcore::{DexError, DexResult};
 
