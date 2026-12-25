@@ -1,6 +1,8 @@
 //! Dexcord native layer: draws Dexcord's interface inside Discord's GPUI
 //! renderer on builds that were verified.
 
+#[cfg(windows)]
+mod audio;
 pub mod builds;
 #[cfg(windows)]
 pub mod overlay;

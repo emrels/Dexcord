@@ -134,11 +134,37 @@ impl Menu {
         let last = self.rows.len() + 1;
         self.paint_themes(rest, palette, alpha * enter(last), text, out);
 
-        let fade = alpha * enter(last + 1);
-        let hint = "Esc to close";
-        let x = rest.x + (rest.w - text.width(hint, 12.0)) / 2.0;
-        let dim = TEXT_DIM.fade(fade);
-        text.draw(hint, (x, rest.y + rest.h - 16.0), 12.0, rest.w, dim, out);
+        self.paint_footer(rest, palette, alpha * enter(last + 1), text, out);
+    }
+
+    fn paint_footer(
+        &self,
+        panel: Rect,
+        palette: Palette,
+        alpha: f32,
+        text: &mut TextPainter,
+        out: &mut Vec<Quad>,
+    ) {
+        let dim = TEXT_DIM.fade(alpha);
+        let at = (panel.x + PADDING, panel.y + panel.h - 17.0);
+        text.draw("Esc to close", at, 12.0, panel.w, dim, out);
+
+        let chip = self.sound_rect(panel);
+        let (x, y) = self.pointer;
+        let lift = if chip.contains(x, y) { 1.0 } else { 0.55 };
+        out.push(Quad::fill(chip, RAISED.fade(lift * alpha)).rounded(12.0));
+        // A small light that is lit while sounds are on.
+        let dot = Rect::new(chip.x + 11.0, chip.y + 9.0, 6.0, 6.0);
+        let (label, color) = if self.sound {
+            let color = palette.at(self.flow * 0.15, alpha);
+            out.push(Quad::glow(dot, color, 5.0).rounded(3.0));
+            ("Sound on", color)
+        } else {
+            ("Sound off", TRACK.fade(alpha))
+        };
+        out.push(Quad::fill(dot, color).rounded(3.0));
+        let at = (chip.x + 25.0, chip.y + 16.0);
+        text.draw(label, at, 12.0, chip.w - 29.0, TEXT.fade(alpha), out);
     }
 
     fn paint_header(

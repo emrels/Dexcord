@@ -44,6 +44,7 @@ pub enum MenuAction {
     },
     /// Index into the names given to [`Menu::with_themes`].
     SetTheme(usize),
+    SetSound(bool),
 }
 
 /// A value easing towards its target.
@@ -94,6 +95,9 @@ pub struct Menu {
     pub(super) age: f32,
     pub(super) flow: f32,
     idle: f32,
+    pub(super) sound: bool,
+    /// The chime was asked for and not yet taken by the host.
+    chime: bool,
 }
 
 impl Menu {
@@ -119,7 +123,20 @@ impl Menu {
             age: 0.0,
             flow: 0.0,
             idle: 0.0,
+            sound: true,
+            chime: false,
         }
+    }
+
+    /// Start with the opening chime on or off.
+    pub fn with_sound(mut self, sound: bool) -> Self {
+        self.sound = sound;
+        self
+    }
+
+    /// Whether the last input asks for the chime; answers once.
+    pub fn take_chime(&mut self) -> bool {
+        std::mem::take(&mut self.chime)
     }
 
     /// Offer `names` as themes, `selected` being the one in use.
@@ -182,6 +199,16 @@ impl Menu {
         )
     }
 
+    /// Where the sound switch sits, in the bottom right corner of the panel.
+    pub fn sound_rect(&self, panel: Rect) -> Rect {
+        Rect::new(
+            panel.x + panel.w - PADDING - 92.0,
+            panel.y + panel.h - 34.0,
+            92.0,
+            24.0,
+        )
+    }
+
     /// Where the theme section starts, below the plugin rows.
     pub(super) fn themes_top(&self, panel: Rect) -> f32 {
         panel.y + HEADER + ROW * self.rows.len().max(1) as f32
@@ -230,6 +257,7 @@ impl Menu {
             } else {
                 self.open.target = 1.0;
                 self.age = 0.0;
+                self.chime = self.sound;
             }
             return None;
         }
@@ -240,6 +268,10 @@ impl Menu {
         if !panel.contains(x, y) {
             self.close();
             return None;
+        }
+        if self.sound_rect(panel).contains(x, y) {
+            self.sound = !self.sound;
+            return Some(MenuAction::SetSound(self.sound));
         }
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
         if let Some(index) = chip {

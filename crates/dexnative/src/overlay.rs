@@ -1,6 +1,7 @@
 //! Draws the management menu from inside Discord: entry detours capture and
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
+use crate::audio;
 use crate::builds::Build;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::quad::{Primitive, Quad, Rect};
@@ -112,6 +113,7 @@ pub fn install(
         }
     }
 
+    audio::prepare();
     STATE
         .set(Mutex::new(State {
             menu,
@@ -465,6 +467,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let action = state.menu.click(x, y);
+            if state.menu.take_chime() {
+                audio::play();
+            }
             if let Some(action) = action {
                 (state.on_action)(&action);
             }
