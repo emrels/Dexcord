@@ -5,7 +5,6 @@ use super::menu::{Menu, Row, BURST, HEADER, PADDING, TITLE_BAR};
 use super::palette::{overshoot, smooth, Palette};
 use super::quad::{Hsla, Quad, Rect};
 use super::text::TextPainter;
-use std::f32::consts::TAU;
 
 const PANEL: Hsla = Hsla::new(0.68, 0.28, 0.075, 0.95);
 const RAISED: Hsla = Hsla::new(0.68, 0.22, 0.16, 1.0);
@@ -82,8 +81,6 @@ impl Menu {
             rest.w * scale,
             rest.h * scale,
         );
-        self.paint_halo(panel, palette, alpha, out);
-
         let shade = Hsla::new(0.68, 0.5, 0.02, 0.6 * alpha);
         out.push(Quad::glow(panel, shade, 28.0).rounded(RADIUS));
         // A gradient a little larger than the panel is its border.
@@ -142,32 +139,6 @@ impl Menu {
         let x = rest.x + (rest.w - text.width(hint, 12.0)) / 2.0;
         let dim = TEXT_DIM.fade(fade);
         text.draw(hint, (x, rest.y + rest.h - 16.0), 12.0, rest.w, dim, out);
-    }
-
-    /// Light spilling out from behind the panel, circling it.
-    fn paint_halo(&self, panel: Rect, palette: Palette, alpha: f32, out: &mut Vec<Quad>) {
-        // Brighter while the panel arrives.
-        let burst = 1.0 + 0.8 * (1.0 - smooth(0.2, 1.1, self.age));
-        let center = (panel.x + panel.w / 2.0, panel.y + panel.h / 2.0);
-        const LIGHTS: usize = 14;
-        for index in 0..LIGHTS {
-            let turn = index as f32 / LIGHTS as f32;
-            let angle = turn * TAU + self.flow * 0.5;
-            // On the outline of the panel, in the direction of `angle`.
-            let (sin, cos) = angle.sin_cos();
-            let reach =
-                (panel.w / 2.0 / cos.abs().max(0.001)).min(panel.h / 2.0 / sin.abs().max(0.001));
-            let pulse = 0.75 + 0.25 * (self.flow * 2.3 + turn * TAU * 3.0).sin();
-            let size = 78.0 * pulse * burst;
-            let light = Rect::new(
-                center.0 + cos * reach - size / 2.0,
-                center.1 + sin * reach - size / 2.0,
-                size,
-                size,
-            );
-            let color = palette.at(turn * 2.0 - self.flow * 0.1, 0.34 * alpha);
-            out.push(Quad::glow(light, color, 36.0).rounded(size / 2.0));
-        }
     }
 
     fn paint_header(
