@@ -70,6 +70,11 @@ enum Commands {
         #[arg(long)]
         no_native: bool,
 
+        /// Only add the menu: no proxy, so plugins do not run and no
+        /// certificate is needed
+        #[arg(long, conflicts_with_all = ["no_native", "no_plugins"])]
+        no_proxy: bool,
+
         /// Disable plugin loading (minimal safe mode)
         #[arg(long)]
         no_plugins: bool,
@@ -144,8 +149,15 @@ async fn main() -> DexResult<()> {
         Commands::Launch {
             discord_path,
             no_native,
+            no_proxy,
             no_plugins,
-        } => run_launch(discord_path, no_native, no_plugins, &config_path, &config).await,
+        } => {
+            if no_proxy {
+                launch::launch_menu_only(discord_path, &config).await
+            } else {
+                run_launch(discord_path, no_native, no_plugins, &config_path, &config).await
+            }
+        }
         Commands::Plugin { command } => cmd_plugin(command, &config).await,
         Commands::Check { discord_path } => cmd_check(discord_path, &config).await,
         Commands::Status => cmd_status(&config).await,

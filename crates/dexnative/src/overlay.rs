@@ -18,6 +18,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// Smallest client area taken to be Discord's main window.
+const MIN_WIDTH: i32 = 800;
+const MIN_HEIGHT: i32 = 450;
+
 /// GPUI's own "draw this window now" message.
 const FORCE_FRAME: u32 = WM_USER + 5;
 
@@ -345,7 +349,13 @@ fn main_window() -> Option<HWND> {
     (best.1 != 0).then_some(HWND(best.1 as *mut _))
 }
 
-/// Whether this process has a window the menu can be drawn into.
+/// Whether this process shows its main window yet, not just the small one
+/// Discord displays while starting.
 pub fn has_window() -> bool {
-    main_window().is_some()
+    main_window().is_some_and(|window| {
+        let mut rect = RECT::default();
+        // SAFETY: `rect` is a valid output location.
+        let shown = unsafe { GetClientRect(window, &mut rect) }.is_ok();
+        shown && rect.right >= MIN_WIDTH && rect.bottom >= MIN_HEIGHT
+    })
 }
