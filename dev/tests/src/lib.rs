@@ -31,4 +31,6 @@ mod loader;
 #[cfg(test)]
 mod manifest;
 #[cfg(test)]
+mod no_analytics_plugin;
+#[cfg(test)]
 mod settings;

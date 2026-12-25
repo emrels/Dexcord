@@ -7,14 +7,14 @@ A Vencord-like mod for Discord's official native Rust client **"Phoenix"** (GPUI
 
 ## Status
 
-Dexcord is early-stage. The proxy and the plugin runtime library work, but the native injection layer is a skeleton and does not yet change the Discord UI.
+Dexcord is early-stage. The proxy and plugin runtime work, and on one verified Discord build the native layer draws a management menu in the title bar.
 
 | Area | State | What that means |
 |------|-------|-----------------|
 | Proxy (`dexproxy`) | Works, validated on real Phoenix `2.0.101652` (2026-12-16) | HTTP CONNECT tunneling, SNI-based TLS interception, Gateway WebSocket and REST interception, metadata-only logging |
 | Plugin runtime (`dexplugin`) | Works | Component Model runtime, capability-gated host imports, fuel limits, settings schema validation, trap isolation. `http` and `web-socket` calls return an error; `ui` and `native` calls are stubs |
 | CLI (`dexcli`) | Partial | `proxy`, `launch` and `plugin list`/`info`/`enable`/`disable` load installed plugins. `plugin install`/`uninstall` copy and delete files. `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
-| Native layer (`dexnative`, `dexhost`, `dexside`) | Disabled | DLL injection, signature scan and GPUI FFI declarations exist, but no Discord build is verified yet, so the layer refuses to start and the host runs without it. Plugins cannot draw UI yet |
+| Native layer (`dexnative`, `dexhost`) | Works on Phoenix `2.0.102170` only | A **Dexcord** button in the title bar opens an animated menu that enables and disables plugins (effective when the proxy restarts). Drawn inside Discord's GPUI renderer. Every other build is refused and left untouched. DPI scaling is not handled. Plugins cannot draw UI of their own |
 
 Use `dexcli launch --no-native` for real use; plain `dexcli launch` injects the experimental native layer. See [docs/threat-model.md](docs/threat-model.md#gaps-and-residual-risks-not-yet-implemented) for the known gaps and the [Compatibility Table](#compatibility-table) for tested versions.
 
@@ -86,15 +86,15 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [x] First-pass signature scanning (string search heuristics)
 - [x] `dexnative` FFI declarations (`GpuiBindings`, `ElementBuilder`, `UiRegistry`)
 - [x] Plugin capability `ui`/`native` gates access to the host interfaces
-- [ ] Recover GPUI functions and UI registries reliably from a real Phoenix binary
+- [x] Recover the GPUI draw functions from a verified Phoenix binary
 - [ ] Connect the `ui`/`native` host functions to `dexnative`
 - [x] Automatic disable on unverified Discord builds
 - [ ] Deploy and verify the side-load DLL from `dexcli install --native`
 - [ ] **Acceptance**: A plugin draws UI in real Phoenix, and a mismatch falls back to proxy-only mode
 
 ### Milestone 4: Plugin Ecosystem & Polish
-- [ ] Example plugins: `dexcord-logger` (works), `dexcord-theme` and `dexcord-ui-hider` (stubs), `message-editor` (not started)
-- [ ] Plugin config UI (in-client via native, or external tool)
+- [ ] Example plugins: `dexcord-logger`, `dexcord-gateway-test` and `dexcord-no-analytics` (proxy plugins; no-analytics not yet tried on real Discord), `dexcord-theme` and `dexcord-ui-hider` (stubs), `message-editor` (not started)
+- [ ] Plugin config UI: in-client menu enables/disables plugins; per-plugin settings are not editable yet
 - [ ] Auto-update check for plugins (GitHub releases)
 - [x] Migration tool for plugin settings across versions
 - [ ] **Acceptance**: 3+ working example plugins, config UI works

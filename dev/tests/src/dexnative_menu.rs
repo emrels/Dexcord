@@ -113,9 +113,17 @@ fn dump_open_menu_primitives() {
     };
     let mut menu = Menu::new(vec![
         row("Logger", "Logs gateway and REST metadata", true),
-        row("Gateway test", "Validation fixture for frame changes", false),
+        row(
+            "Gateway test",
+            "Validation fixture for frame changes",
+            false,
+        ),
         row("Theme", "Custom colours for Discord", true),
-        row("UI hider", "Hides buttons and sections you do not need", false),
+        row(
+            "UI hider",
+            "Hides buttons and sections you do not need",
+            false,
+        ),
     ]);
     open(&mut menu);
     let mask = Rect::new(0.0, 0.0, WIDTH, 1032.0);

@@ -61,18 +61,16 @@ Plugin system infrastructure:
 - **WIT contract**: `dexcord:plugin@0.1.0` in `crates/dexplugin/wit/dexcord-plugin.wit`; see [WIT Contract](plugin-api.md#wit-contract)
 
 ### dexnative
-Native layer for GPUI interaction:
-- **Signature scanning**: Searches the `.text` section for known event and function name strings and nearby code. This is a heuristic that has not been validated on a real Phoenix binary
-- **GPUI FFI**: `GpuiBindings` calls whatever addresses the scan found, with assumed signatures; type layouts are placeholders
-- **Element builder**: Safe `ElementBuilder` API for constructing GPUI elements (`div()`, `text()`, `child()`, `build()`); `UiRegistry` for injecting into Discord's UI
-- **Version detection**: `NativeLayer::initialize` accepts only builds whose BLAKE3 hash is on the verified list (currently empty); otherwise the host runs without the native layer
+Draws Dexcord's own interface inside Discord:
+
+- **Hooks**: entry detours on GPUI's `Window::draw` and `Scene::insert_primitive`; after a frame is drawn the menu is appended to the main window's scene as quad primitives
+- **Text**: glyphs are rasterized from Segoe UI and emitted as quads, so GPUI's text system is not used
+- **Input**: the main window procedure is subclassed; clicks on the button and open panel are not passed to Discord
+- **Version detection**: `NativeLayer::initialize` accepts only builds whose BLAKE3 hash is on the verified list (currently Phoenix `2.0.102170` only); otherwise nothing is patched
 
 ### dexhost
 Injected DLL (`dexhost.dll`) loaded into Discord process:
-- **Bootstrap**: `DllMain` entry, spawns init thread, finds Discord binary, initializes the native layer (no version check yet)
-- **Plugin host**: Loads and instantiates WASM plugins via Wasmtime; supports both proxy-only and native-capable plugins
-- **Native bridge**: The `ui` and `native` host interfaces are registered for plugins but are stubs that do not call `dexnative` yet
-- **Host functions**: Provided by the `dexplugin` linker; `host_functions.rs` in this crate is still a placeholder
+- **Bootstrap**: `DllMain` entry spawns an init thread, which checks the build, reads the installed plugins and installs the menu. Plugins are not instantiated inside Discord
 
 ### dexside
 Side-load proxy DLL, built as `dwmapi.dll`, meant to forward DWM exports and load `dexhost.dll` from the same directory. No CLI command deploys it. `dwmapi.def` forwards each export to `dwmapi.<name>`, which is the DLL's own name, so forwarding is not expected to work as written (not tested).
@@ -82,7 +80,7 @@ Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for r
 
 `dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Plugin loading is on by default but currently broken (see [Current Status](plugin-api.md#current-status)); `--no-plugins` turns it off explicitly.
 
-`dexcli launch` (without `--no-native`) does the same proxy launch and then injects `dexhost.dll` into Discord with `CreateRemoteThread` + `LoadLibraryW`. The injected layer is experimental and cannot modify the UI yet.
+`dexcli launch` (without `--no-native`) does the same proxy launch and then injects `dexhost.dll` into Discord with `CreateRemoteThread` + `LoadLibraryW`. On a verified build the injected layer shows the management menu; this launch path has not been tried end to end.
 
 `dexcli install --native` copies `dexhost.dll` and a `.dexcord-native` marker file to the Discord directory and saves the Discord path to the config. It does not deploy `dwmapi.dll`, so nothing loads the DLL on a normal Discord start.
 

@@ -19,7 +19,7 @@ Dexcord's stated constraints (see `README.md`) are non-negotiable: no telemetry,
 ```
 Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS──>  Discord / Internet
        │
-       └── optional in-process dexhost.dll (Wasmtime plugins + native hooks)
+       └── optional in-process dexhost.dll (menu drawing and input hooks)
 ```
 
 1. **Proxy process boundary**: The proxy terminates TLS for configured Discord hosts. It is a single-user local process with no authentication on its listening socket.
@@ -54,7 +54,7 @@ Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS
 ### Native Layer (when present)
 
 - **Process isolation in proxy mode**: Safe mode never loads `dexhost.dll`.
-- **Version compatibility check API**: `dexnative::NativeLayer::check_compatibility` compares binary hashes. Nothing calls it yet (see [Native Layer and Host DLL](#native-layer-and-host-dll)).
+- **Verified-build gate**: the native layer patches Discord only when the BLAKE3 hash of `Discord.exe` is on the verified list and the target functions start with the expected bytes.
 - **Opt-in native mode**: `RuntimeOptions::native_enabled` defaults to `false`.
 
 ## Gaps and Residual Risks (Not Yet Implemented)
@@ -90,15 +90,14 @@ The following controls are planned or assumed in documentation but are **not cur
 
 ### Native Layer and Host DLL
 
-- **Signature scanning is heuristic**: `dexnative` searches `.text` for name strings and nearby code, and `GpuiBindings` calls the resulting addresses with assumed signatures. It is unreachable today because no build is on the verified list; it must be replaced before a build is added.
+- **In-process hooks**: the menu detours two GPUI functions and subclasses the main window, so a wrong layout can crash Discord. It sees drawing primitives and mouse messages, and records neither. There is no unload; restart Discord to remove it.
 - **Injection mechanisms**: Standard DLL injection via `CreateRemoteThread` + `LoadLibraryW` in `dexcli::injector`. The `dexside` crate builds a `dwmapi.dll` side-load proxy, but no command deploys it, and `dwmapi.def` forwards each export to the DLL's own name, so it is not expected to work as written (not tested).
-- **Verified-build gate**: `NativeLayer::initialize` refuses any `Discord.exe` whose BLAKE3 hash is not on the verified list (currently empty), before any address is derived. A Phoenix update therefore disables the native layer.
-- **`dexhost` plugin host**: `PluginHost` loads and instantiates plugins via Wasmtime inside Discord, with `ui`/`native` imports registered when the native layer initialized.
+- **No plugins inside Discord**: `dexhost` only reads plugin manifests and saves the enable/disable choice; plugins run in the proxy process.
 
 ### CLI, Installer, and Supply Chain
 
 - **Install/uninstall are partial**: `dexcli install --native` copies `dexhost.dll` and a marker file to the Discord directory; `dexcli uninstall` removes them and clears the saved Discord path. CA trust and removal in the CurrentUser Root store remain manual.
-- **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds and validates the logger and gateway test components. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
+- **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds and validates the logger, gateway test and no-analytics components. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
 - **Third-party references**: `phoenix-sigs` and `rekindle-desktop`/`rekindle-ui-hook` are references only. Verify license compatibility and audit any code before reuse; do not copy code from them without review.
 
 ## Safe Mode Guarantees

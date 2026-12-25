@@ -47,6 +47,7 @@ jobs:
           - dev/Cargo.toml
           - plugins/dexcord-logger/Cargo.toml
           - plugins/dexcord-gateway-test/Cargo.toml
+          - plugins/dexcord-no-analytics/Cargo.toml
           - plugins/dexcord-theme/Cargo.toml
           - plugins/dexcord-ui-hider/Cargo.toml
 
@@ -163,3 +164,15 @@ jobs:
         env:
           DEXCORD_LOGGER_WASM: plugins/dexcord-logger/target/wasm32-unknown-unknown/release/dexcord_logger.component.wasm
         run: cargo test --manifest-path dev/Cargo.toml logger_plugin_component
+
+      - name: Build and componentize dexcord-no-analytics
+        run: |
+          cargo build --manifest-path plugins/dexcord-no-analytics/Cargo.toml --target wasm32-unknown-unknown --release --locked
+          $out = "plugins/dexcord-no-analytics/target/wasm32-unknown-unknown/release"
+          wasm-tools component new "$out/dexcord_no_analytics.wasm" -o "$out/dexcord_no_analytics.component.wasm"
+          wasm-tools validate "$out/dexcord_no_analytics.component.wasm"
+
+      - name: Test no-analytics component through proxy interceptor
+        env:
+          DEXCORD_NO_ANALYTICS: ${{ github.workspace }}/plugins/dexcord-no-analytics/target/wasm32-unknown-unknown/release/dexcord_no_analytics.component.wasm
+        run: cargo test --manifest-path dev/Cargo.toml no_analytics -- --ignored

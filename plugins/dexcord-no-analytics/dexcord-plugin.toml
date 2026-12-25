@@ -1,0 +1,14 @@
+name = "dexcord-no-analytics"
+version = "0.1.0"
+description = "Empties Discord's analytics and metrics uploads"
+author = "Dexcord Team"
+repository = "https://github.com/emrels/Dexcord"
+capabilities = ["rest"]
+entry = "dexcord_no_analytics::init"
+min_api_version = "0.1.0"
+enabled_by_default = true
+
+[settings_schema]
+type = "object"
+properties = {}
+additionalProperties = false
