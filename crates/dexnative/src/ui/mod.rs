@@ -5,5 +5,6 @@ pub mod menu;
 mod paint;
 pub mod palette;
 pub mod quad;
+pub mod sound;
 pub mod text;
 pub mod theme;

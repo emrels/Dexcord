@@ -67,6 +67,7 @@ Draws Dexcord's own interface inside Discord:
 - **Themes**: the `insert_primitive` detour passes on a recolored copy of each quad (dark surfaces and the accent hue; lightness and alpha unchanged). Text and icons are other primitives and keep their colors
 - **Text**: glyphs are rasterized from Segoe UI and emitted as quads, so GPUI's text system is not used
 - **Menu**: opens in the middle of the window and is modal below the title bar; `Esc` (caught by a `WH_GETMESSAGE` hook, because GPUI takes keys before the window procedure) or a click outside closes it. Opening sends a wave from the button that lights the window edges where it strikes them; the light rests after a few seconds without input so an idle menu does not keep redrawing
+- **Sounds**: opening and closing cues are synthesized at startup (no audio files) and played with `PlaySoundW` from memory; the menu has a switch that turns them off
 - **Input**: the main window procedure is subclassed; clicks on the button and open panel are not passed to Discord
 - **Version detection**: `NativeLayer::initialize` accepts only builds whose BLAKE3 hash is on the verified list (currently Phoenix `2.0.102170` only); otherwise nothing is patched
 

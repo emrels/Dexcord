@@ -3,6 +3,7 @@
 //! Pure logic in device pixels; it knows nothing about how quads reach Discord.
 
 use super::quad::Rect;
+use super::sound::Cue;
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
 pub const TITLE_BAR: f32 = 34.0;
@@ -44,6 +45,7 @@ pub enum MenuAction {
     },
     /// Index into the names given to [`Menu::with_themes`].
     SetTheme(usize),
+    SetSound(bool),
 }
 
 /// A value easing towards its target.
@@ -94,6 +96,9 @@ pub struct Menu {
     pub(super) age: f32,
     pub(super) flow: f32,
     idle: f32,
+    pub(super) sound: bool,
+    /// Sound asked for and not yet taken by the host.
+    cue: Option<Cue>,
 }
 
 impl Menu {
@@ -119,7 +124,24 @@ impl Menu {
             age: 0.0,
             flow: 0.0,
             idle: 0.0,
+            sound: true,
+            cue: None,
         }
+    }
+
+    /// Start with the menu's sounds on or off.
+    pub fn with_sound(mut self, sound: bool) -> Self {
+        self.sound = sound;
+        self
+    }
+
+    /// The sound the last input asks for, once.
+    pub fn take_cue(&mut self) -> Option<Cue> {
+        self.cue.take()
+    }
+
+    fn sound_cue(&mut self, cue: Cue) {
+        self.cue = self.sound.then_some(cue);
     }
 
     /// Offer `names` as themes, `selected` being the one in use.
@@ -145,6 +167,9 @@ impl Menu {
     }
 
     pub fn close(&mut self) {
+        if self.is_open() {
+            self.sound_cue(Cue::Close);
+        }
         self.open.target = 0.0;
         self.idle = 0.0;
     }
@@ -179,6 +204,16 @@ impl Menu {
             panel.y + HEADER + ROW * index as f32,
             panel.w - 28.0,
             ROW - 6.0,
+        )
+    }
+
+    /// Where the sound switch sits, in the bottom right corner of the panel.
+    pub fn sound_rect(&self, panel: Rect) -> Rect {
+        Rect::new(
+            panel.x + panel.w - PADDING - 92.0,
+            panel.y + panel.h - 34.0,
+            92.0,
+            24.0,
         )
     }
 
@@ -230,6 +265,7 @@ impl Menu {
             } else {
                 self.open.target = 1.0;
                 self.age = 0.0;
+                self.sound_cue(Cue::Open);
             }
             return None;
         }
@@ -240,6 +276,12 @@ impl Menu {
         if !panel.contains(x, y) {
             self.close();
             return None;
+        }
+        if self.sound_rect(panel).contains(x, y) {
+            self.sound = !self.sound;
+            // Heard at once when switched on, as proof.
+            self.sound_cue(Cue::Close);
+            return Some(MenuAction::SetSound(self.sound));
         }
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
         if let Some(index) = chip {
