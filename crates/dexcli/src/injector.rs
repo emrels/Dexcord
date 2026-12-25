@@ -267,26 +267,6 @@ pub fn is_dll_loaded(pid: u32, dll_name: &str) -> DexResult<bool> {
     Ok(find_module_base_address(pid, dll_name)?.is_some())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_find_current_process() {
-        // Current process should be findable
-        let current_exe = std::env::current_exe().unwrap();
-        let name = current_exe
-            .file_name()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .to_string();
-        let pid = find_process_by_name(&name).unwrap();
-        assert!(pid.is_some());
-        assert_eq!(pid.unwrap(), std::process::id());
-    }
-}
-
 /// Ends the tied process when dropped, and when this process ends however
 /// it ends: Windows closes the job with the last handle to it.
 #[derive(Debug)]
@@ -328,4 +308,24 @@ pub fn tie_to_this_process(process: std::os::windows::io::RawHandle) -> DexResul
         AssignProcessToJobObject(job, HANDLE(process.cast())).map_err(failed)?;
     }
     Ok(guard)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_find_current_process() {
+        // Current process should be findable
+        let current_exe = std::env::current_exe().unwrap();
+        let name = current_exe
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        let pid = find_process_by_name(&name).unwrap();
+        assert!(pid.is_some());
+        assert_eq!(pid.unwrap(), std::process::id());
+    }
 }
