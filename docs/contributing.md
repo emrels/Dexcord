@@ -164,6 +164,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 ├── plugins/
 │   ├── dexcord-logger/
 │   ├── dexcord-gateway-test/
+│   ├── dexcord-no-analytics/
 │   ├── dexcord-theme/
 │   └── dexcord-ui-hider/
 ├── docs/
