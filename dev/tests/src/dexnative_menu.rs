@@ -101,3 +101,27 @@ fn quad_is_encoded_at_the_offsets_gpui_reads() {
     assert_eq!([at(0x38), at(0x44)], [0.1, 0.4]);
     assert_eq!([at(0x78), at(0x88), at(0xa4)], [0.5, 5.0, 6.0]);
 }
+
+/// Writes the open menu's primitives to `DEXCORD_MENU_DUMP` for a live preview.
+#[test]
+#[ignore = "manual preview helper"]
+fn dump_open_menu_primitives() {
+    let row = |name: &str, description: &str, enabled| PluginRow {
+        name: name.into(),
+        description: description.into(),
+        enabled,
+    };
+    let mut menu = Menu::new(vec![
+        row("Logger", "Logs gateway and REST metadata", true),
+        row("Gateway test", "Validation fixture for frame changes", false),
+        row("Theme", "Custom colours for Discord", true),
+        row("UI hider", "Hides buttons and sections you do not need", false),
+    ]);
+    open(&mut menu);
+    let mask = Rect::new(0.0, 0.0, WIDTH, 1032.0);
+    let bytes: Vec<u8> = paint(&menu, &mut painter())
+        .iter()
+        .flat_map(|quad| quad.to_primitive(mask).0)
+        .collect();
+    std::fs::write(std::env::var("DEXCORD_MENU_DUMP").unwrap(), bytes).unwrap();
+}
