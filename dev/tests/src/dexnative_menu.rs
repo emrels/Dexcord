@@ -191,10 +191,7 @@ fn quad_is_encoded_at_the_offsets_gpui_reads() {
 #[test]
 fn gradient_and_glow_use_their_own_layouts() {
     let area = Rect::new(1.0, 2.0, 3.0, 4.0);
-    let (red, blue) = (
-        Hsla::new(0.0, 1.0, 0.5, 1.0),
-        Hsla::new(0.6, 1.0, 0.5, 1.0),
-    );
+    let (red, blue) = (Hsla::new(0.0, 1.0, 0.5, 1.0), Hsla::new(0.6, 1.0, 0.5, 1.0));
     let mask = Rect::new(0.0, 0.0, 9.0, 9.0);
 
     let gradient = Quad::fill(area, red).gradient(90.0, red, blue);
@@ -230,9 +227,17 @@ fn palette_loops_and_follows_an_accent() {
 fn dump_menu_frames() {
     let mut menu = menu_of(vec![
         plugin("Logger", "Logs gateway and REST metadata", true),
-        plugin("Gateway test", "Validation fixture for frame changes", false),
+        plugin(
+            "Gateway test",
+            "Validation fixture for frame changes",
+            false,
+        ),
         plugin("Theme", "Custom colours for Discord", true),
-        plugin("UI hider", "Hides buttons and sections you do not need", false),
+        plugin(
+            "UI hider",
+            "Hides buttons and sections you do not need",
+            false,
+        ),
     ])
     .with_themes(
         ["Default", "Midnight", "Forest", "Rose", "Amber"]
@@ -264,4 +269,22 @@ fn dump_menu_frames() {
         }
     }
     std::fs::write(std::env::var("DEXCORD_MENU_DUMP").unwrap(), bytes).unwrap();
+}
+
+#[test]
+fn the_open_menu_keeps_key_presses_from_discord() {
+    let mut menu = Menu::new(Vec::new());
+    menu.set_viewport(1920.0, 1080.0);
+    assert!(!menu.takes_key(0x100, 0x41), "closed menu took a key");
+
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
+
+    for (message, key) in [(0x100, 0x41), (0x100, 0x0d), (0x102, 0x61), (0x104, 0x12)] {
+        assert!(menu.takes_key(message, key), "{message:#x} {key:#x} leaked");
+    }
+    // Releases and Alt+F4 still reach Discord.
+    for (message, key) in [(0x101, 0x41), (0x105, 0x12), (0x104, 0x73)] {
+        assert!(!menu.takes_key(message, key), "{message:#x} {key:#x} held");
+    }
 }

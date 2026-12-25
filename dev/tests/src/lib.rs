@@ -23,6 +23,8 @@ mod dexnative_sound;
 #[cfg(test)]
 mod dexnative_theme;
 #[cfg(test)]
+mod dexnative_titlebar;
+#[cfg(test)]
 mod dexplugin_runtime;
 #[cfg(test)]
 mod dexproxy;

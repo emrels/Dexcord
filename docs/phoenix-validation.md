@@ -355,3 +355,4 @@ Only after a passing run should the README compatibility table and Milestone 1 c
 | Date | Phoenix | Checked | Not checked |
 |------|---------|---------|-------------|
 | 2026-12-25 | 2.0.102170 | `dexcli launch` and `launch --no-proxy`; title bar menu draws, animates and toggles plugins; Gateway tunnel through the proxy with a trusted CurrentUser CA | Effect of plugins on real traffic; DPI scaling; secondary windows |
+| 2026-12-25 | 2.0.102170 | Opening chime; open menu withholds key presses; the button sits in the title bar below Discord's layers and stays after the menu closes; full-screen video and covering layers (checked by the user) | DPI scaling; secondary windows; IME input |

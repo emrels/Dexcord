@@ -8,3 +8,4 @@ pub mod quad;
 pub mod sound;
 pub mod text;
 pub mod theme;
+pub mod titlebar;

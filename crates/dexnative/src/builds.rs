@@ -8,11 +8,12 @@
 pub struct Build {
     pub version: &'static str,
     pub hash: &'static str,
-    /// The outermost paint call of a frame; primitives added when it returns
-    /// land on top of the frame.
-    pub draw: usize,
-    /// First bytes of `draw`, checked before it is patched.
-    pub draw_prologue: [u8; 16],
+    /// `Window::draw_roots`, which paints the whole frame: the root view, then
+    /// popovers, dialogs and tooltips. Primitives added when it returns land on
+    /// top of all of them.
+    pub draw_roots: usize,
+    /// First bytes of `draw_roots`, checked before it is patched.
+    pub draw_roots_prologue: [u8; 16],
     /// `Scene::insert_primitive`.
     pub insert_primitive: usize,
     pub insert_prologue: [u8; 16],
@@ -34,10 +35,10 @@ pub struct Build {
 pub const VERIFIED_BUILDS: &[Build] = &[Build {
     version: "2.0.102170",
     hash: "fa8f548f406bbd7cae866d4c906e487738d8b76a476d1ff2a1d4fcb9e580a8eb",
-    draw: 0x0b98_bbf0,
-    draw_prologue: [
-        0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec,
-        0x58,
+    draw_roots: 0x0b94_19e0,
+    draw_roots_prologue: [
+        0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0xb8, 0xe8, 0x16,
+        0x00,
     ],
     insert_primitive: 0x0b8c_84a0,
     insert_prologue: [
