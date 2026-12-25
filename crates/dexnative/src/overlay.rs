@@ -5,9 +5,10 @@ use crate::builds::Build;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::quad::{Primitive, Quad, Rect};
 use crate::ui::text::TextPainter;
+use crate::ui::theme::{Theme, QUAD_SIZE};
 use dexcore::{DexError, DexResult};
 use once_cell::sync::OnceCell;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use retour::RawDetour;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
@@ -46,6 +47,7 @@ struct State {
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
+static THEME: RwLock<Option<Theme>> = RwLock::new(None);
 static DETOURS: OnceCell<[RawDetour; 3]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static DRAW: AtomicUsize = AtomicUsize::new(0);
@@ -70,6 +72,13 @@ fn failed(message: impl std::fmt::Display) -> DexError {
     DexError::GpuiFfi {
         message: message.to_string(),
     }
+}
+
+/// Recolor what Discord draws with `theme` from the next full redraw on. A
+/// theme without any replacement leaves Discord as it is.
+pub fn set_theme(theme: Theme) {
+    let changes = theme.surface.is_some() || theme.accent.is_some();
+    *THEME.write() = changes.then_some(theme);
 }
 
 /// Start drawing `menu` in this process, which must be the verified `build`.
@@ -179,8 +188,20 @@ unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -
     }
     // SAFETY: published by `install` before the detour was enabled.
     let original: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
-    // SAFETY: forwards GPUI's own arguments.
-    unsafe { original(scene, primitive) }
+    let theme = THEME.try_read();
+    let Some(theme) = theme.as_ref().and_then(|theme| theme.as_ref()) else {
+        // SAFETY: forwards GPUI's own arguments.
+        return unsafe { original(scene, primitive) };
+    };
+    let mut copy = std::mem::MaybeUninit::<Primitive>::uninit();
+    // SAFETY: GPUI passes a whole primitive, which the callee takes by moving
+    // its bytes, so a recolored copy can stand in for it. Only the bytes a
+    // quad defines are viewed, and `apply` ignores other primitives.
+    unsafe {
+        std::ptr::copy_nonoverlapping(primitive, copy.as_mut_ptr().cast(), size_of::<Primitive>());
+        theme.apply(&mut *copy.as_mut_ptr().cast::<[u8; QUAD_SIZE]>());
+        original(scene, copy.as_ptr().cast())
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

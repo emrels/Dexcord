@@ -16,6 +16,12 @@ Dexcord is early-stage. The proxy and plugin runtime work, and on one verified D
 | CLI (`dexcli`) | Partial | `proxy`, `launch` and `plugin list`/`info`/`enable`/`disable` load installed plugins. `plugin install`/`uninstall` copy and delete files. `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
 | Native layer (`dexnative`, `dexhost`) | Works on Phoenix `2.0.102170` only | A **Dexcord** button in the title bar opens an animated menu that enables and disables plugins (effective when the proxy restarts). Drawn inside Discord's GPUI renderer. Every other build is refused and left untouched. DPI scaling is not handled. Plugins cannot draw UI of their own |
 
+The title bar menu also offers color themes. Your own go in `%APPDATA%\dexcord\Dexcord\data\themes\<name>.json`; hues and saturation run from 0 to 1 (surface saturation is capped at 0.45), and `surface` and `accent` are both optional:
+
+```json
+{ "name": "Ocean", "surface": { "hue": 0.55, "saturation": 0.35 }, "accent": 0.5 }
+```
+
 `dexcli launch --no-proxy` starts Discord with only the title bar menu (no certificate needed, plugins do not run). `dexcli launch --no-native` runs only the proxy and plugins; plain `dexcli launch` does both. See [docs/threat-model.md](docs/threat-model.md#gaps-and-residual-risks-not-yet-implemented) for the known gaps and the [Compatibility Table](#compatibility-table) for tested versions.
 
 ## Architecture Overview

@@ -828,6 +828,8 @@ dependencies = [
  "once_cell",
  "parking_lot",
  "retour",
+ "serde",
+ "serde_json",
  "tracing",
  "windows",
 ]

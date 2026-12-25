@@ -7,6 +7,8 @@ repository = { workspace = true }
 description = "Native GPUI FFI, signature scanning, and UI injection for Dexcord"
 
 [dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
 dexcore = { path = "../dexcore", version = "0.1.0" }
 once_cell = { workspace = true }
 retour = "0.3"

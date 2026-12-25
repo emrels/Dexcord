@@ -63,7 +63,8 @@ Plugin system infrastructure:
 ### dexnative
 Draws Dexcord's own interface inside Discord:
 
-- **Hooks**: entry detours on GPUI's `Window::draw`, the frame's outermost paint call and `Scene::insert_primitive`; after a frame is painted the menu is appended to the main window's scene as quad primitives. While it animates, the window is marked dirty (`WindowInvalidator::set_dirty`) so GPUI draws the next frame from its view cache; the from-scratch redraw message is only used for the first frame
+- **Hooks**: entry detours on GPUI's `Window::draw`, the frame's outermost paint call and `Scene::insert_primitive`; after a frame is painted the menu is appended to the main window's scene as quad primitives. While it animates, the window is marked dirty (`WindowInvalidator::set_dirty`) so GPUI draws the next frame from its view cache; the from-scratch redraw message is only used to start an interaction
+- **Themes**: the `insert_primitive` detour passes on a recolored copy of each quad (dark surfaces and the accent hue; lightness and alpha unchanged). Text and icons are other primitives and keep their colors
 - **Text**: glyphs are rasterized from Segoe UI and emitted as quads, so GPUI's text system is not used
 - **Input**: the main window procedure is subclassed; clicks on the button and open panel are not passed to Discord
 - **Version detection**: `NativeLayer::initialize` accepts only builds whose BLAKE3 hash is on the verified list (currently Phoenix `2.0.102170` only); otherwise nothing is patched
