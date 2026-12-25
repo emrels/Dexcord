@@ -38,24 +38,24 @@ fn chime_is_gentle_and_free_of_clicks() {
     let frames = samples();
     let peak = |f: &[[f32; 2]]| f.iter().flatten().fold(0.0f32, |m, s| m.max(s.abs()));
 
-    assert!(peak(&frames) > 0.2 && peak(&frames) <= 0.3);
+    assert!(peak(&frames) > 0.35 && peak(&frames) <= 0.45);
     assert!(peak(&frames[..1]) < 0.001);
     assert!(peak(&frames[frames.len() - 1..]) < 0.001);
 }
 
 #[test]
-fn chime_is_one_swell_that_never_cuts_off() {
+fn chime_is_one_strike_with_a_tail_that_never_cuts_off() {
     let envelope = envelope();
     let top = envelope.iter().copied().fold(0.0f32, f32::max);
     let loudest = envelope.iter().position(|level| *level == top).unwrap();
 
-    // It swells within the first moments and is over with the animation.
+    // It strikes within the first moments and is over with the animation.
     assert!((1..5).contains(&loudest), "peak at {loudest}");
     assert!((11..=13).contains(&envelope.len()));
     // No second hit and, while clearly audible, no sudden drop.
     for pair in envelope[loudest..].windows(2) {
         assert!(pair[1] < pair[0] * 1.15, "rises again: {pair:?}");
-        assert!(pair[0] < top * 0.15 || pair[1] > pair[0] * 0.5, "cut: {pair:?}");
+        assert!(pair[0] < top * 0.15 || pair[1] > pair[0] * 0.4, "cut: {pair:?}");
     }
 }
 
