@@ -14,6 +14,7 @@ fn plugin(name: &str, description: &str, enabled: bool) -> PluginRow {
         name: name.into(),
         description: description.into(),
         enabled,
+        settings: Vec::new(),
     }
 }
 

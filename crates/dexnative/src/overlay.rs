@@ -415,7 +415,7 @@ fn take_key(message: u32, key: usize) -> bool {
         return false;
     }
     if message == WM_KEYDOWN && key == usize::from(VK_ESCAPE.0) {
-        state.menu.close();
+        state.menu.escape();
         request_frame();
     }
     true

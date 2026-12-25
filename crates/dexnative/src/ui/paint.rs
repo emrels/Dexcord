@@ -4,14 +4,9 @@ use super::aura::Aura;
 use super::menu::{Menu, Row, BURST, HEADER, PADDING, TITLE_BAR};
 use super::palette::{overshoot, smooth, Palette};
 use super::quad::{Hsla, Quad, Rect};
+use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, TRACK, WHITE};
 use super::text::TextPainter;
 
-const PANEL: Hsla = Hsla::new(0.68, 0.28, 0.075, 0.95);
-const RAISED: Hsla = Hsla::new(0.68, 0.22, 0.16, 1.0);
-const TRACK: Hsla = Hsla::new(0.68, 0.12, 0.28, 1.0);
-const TEXT: Hsla = Hsla::new(0.0, 0.0, 0.97, 1.0);
-const TEXT_DIM: Hsla = Hsla::new(0.68, 0.14, 0.68, 1.0);
-const WHITE: Hsla = Hsla::new(0.0, 0.0, 1.0, 1.0);
 const RADIUS: f32 = 24.0;
 
 impl Menu {
@@ -119,14 +114,17 @@ impl Menu {
             let start = 0.22 + 0.05 * order as f32;
             smooth(start, start + 0.3, self.age)
         };
-        self.paint_header(
-            rest,
-            palette,
-            alpha * enter(0),
-            14.0 * (1.0 - enter(0)),
-            text,
-            out,
-        );
+        if let Some(plugin) = self.page {
+            self.paint_page(plugin, rest, palette, alpha, text, out);
+            self.paint_footer(rest, palette, alpha, text, out);
+            return;
+        }
+        let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
+        let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
+        let mut header = rest;
+        header.y += 14.0 * (1.0 - enter(0));
+        let fade = alpha * enter(0);
+        self.paint_header("Dexcord", &summary, header, palette, fade, text, out);
         if self.rows.is_empty() {
             let fade = alpha * enter(1);
             let at = (rest.x + PADDING, rest.y + HEADER + 36.0);
@@ -153,9 +151,13 @@ impl Menu {
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
-        let dim = TEXT_DIM.fade(alpha);
-        let at = (panel.x + PADDING, panel.y + panel.h - 17.0);
-        text.draw("Esc to close", at, 12.0, panel.w, dim, out);
+        if self.page.is_some() {
+            self.paint_chip(self.back_rect(), "< Back", alpha, text, out);
+        } else {
+            let dim = TEXT_DIM.fade(alpha);
+            let at = (panel.x + PADDING, panel.y + panel.h - 17.0);
+            text.draw("Esc to close", at, 12.0, panel.w, dim, out);
+        }
 
         let chip = self.sound_rect(panel);
         let (x, y) = self.pointer;
@@ -175,17 +177,20 @@ impl Menu {
         text.draw(label, at, 12.0, chip.w - 29.0, TEXT.fade(alpha), out);
     }
 
-    fn paint_header(
+    /// The mark, a title and a line under it.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn paint_header(
         &self,
+        heading: &str,
+        note: &str,
         panel: Rect,
         palette: Palette,
         alpha: f32,
-        drop: f32,
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
         let left = panel.x + PADDING;
-        let y = panel.y + drop;
+        let y = panel.y;
 
         // A small orb of light as the mark.
         let orb = Rect::new(left, y + 28.0, 40.0, 40.0);
@@ -200,13 +205,11 @@ impl Menu {
         let title = left + 56.0;
         let wide = panel.w - PADDING * 2.0 - 56.0;
         let color = TEXT.fade(alpha);
-        text.draw("Dexcord", (title, y + 49.0), 26.0, wide, color, out);
-        let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
-        let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
+        text.draw(heading, (title, y + 49.0), 26.0, wide, color, out);
         let dim = TEXT_DIM.fade(alpha);
-        text.draw(&summary, (title, y + 69.0), 13.0, wide, dim, out);
+        text.draw(note, (title, y + 69.0), 13.0, wide, dim, out);
 
-        let line = Rect::new(left, panel.y + HEADER - 14.0, panel.w - PADDING * 2.0, 1.0);
+        let line = Rect::new(left, y + HEADER - 14.0, panel.w - PADDING * 2.0, 1.0);
         let from = palette.at(self.flow * 0.12, 0.7 * alpha);
         let to = palette.at(self.flow * 0.12 + 0.45, 0.05 * alpha);
         out.push(Quad::fill(line, from).gradient(90.0, from, to));
@@ -225,7 +228,8 @@ impl Menu {
         out.push(Quad::fill(area, RAISED.fade(alpha * (0.35 + 0.45 * hover))).rounded(14.0));
 
         let left = area.x + 14.0;
-        let wide = area.w - 100.0;
+        let configurable = !row.plugin.settings.is_empty();
+        let wide = area.w - if configurable { 176.0 } else { 100.0 };
         let name = TEXT.fade(alpha);
         text.draw(
             &row.plugin.name,
@@ -238,22 +242,12 @@ impl Menu {
         let dim = TEXT_DIM.fade(alpha);
         let detail = &row.plugin.description;
         text.draw(detail, (left, area.y + 44.0), 12.0, wide, dim, out);
-
-        let on = row.knob.value;
-        let track = Rect::new(area.x + area.w - 62.0, area.y + 17.0, 46.0, 25.0);
-        let from = palette.at(self.flow * 0.15, alpha * on);
-        let to = palette.at(self.flow * 0.15 + 0.3, alpha * on);
-        if on > 0.0 {
-            out.push(Quad::glow(track, from.fade(0.55), 9.0).rounded(12.5));
+        if configurable {
+            self.paint_chip(Self::options_in(area), "Options", alpha, text, out);
         }
-        out.push(Quad::fill(track, TRACK.fade(alpha)).rounded(12.5));
-        out.push(
-            Quad::fill(track, from)
-                .gradient(90.0, from, to)
-                .rounded(12.5),
-        );
-        let knob = Rect::new(track.x + 3.0 + 21.0 * on, track.y + 3.0, 19.0, 19.0);
-        out.push(Quad::fill(knob, WHITE.fade(alpha)).rounded(9.5));
+
+        let track = Rect::new(area.x + area.w - 62.0, area.y + 17.0, 46.0, 25.0);
+        let knob = self.paint_switch(track, row.knob.value, palette, alpha, out);
 
         // A flash of light from a switch that was just flipped.
         let spent = row.switched / BURST;
@@ -268,6 +262,31 @@ impl Menu {
             let color = palette.at(self.flow * 0.15 + 0.15, 0.55 * (1.0 - spent) * alpha);
             out.push(Quad::glow(flash, color, 14.0).rounded(size / 2.0));
         }
+    }
+
+    /// A switch `on` of the way across `track`; returns where its knob is.
+    pub(super) fn paint_switch(
+        &self,
+        track: Rect,
+        on: f32,
+        palette: Palette,
+        alpha: f32,
+        out: &mut Vec<Quad>,
+    ) -> Rect {
+        let from = palette.at(self.flow * 0.15, alpha * on);
+        let to = palette.at(self.flow * 0.15 + 0.3, alpha * on);
+        if on > 0.0 {
+            out.push(Quad::glow(track, from.fade(0.55), 9.0).rounded(12.5));
+        }
+        out.push(Quad::fill(track, TRACK.fade(alpha)).rounded(12.5));
+        out.push(
+            Quad::fill(track, from)
+                .gradient(90.0, from, to)
+                .rounded(12.5),
+        );
+        let knob = Rect::new(track.x + 3.0 + 21.0 * on, track.y + 3.0, 19.0, 19.0);
+        out.push(Quad::fill(knob, WHITE.fade(alpha)).rounded(9.5));
+        knob
     }
 
     fn paint_themes(

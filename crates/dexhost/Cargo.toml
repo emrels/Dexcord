@@ -11,6 +11,7 @@ dexcore = { path = "../dexcore", version = "0.1.0" }
 dexplugin = { path = "../dexplugin", version = "0.1.0" }
 dexnative = { path = "../dexnative", version = "0.1.0" }
 tracing = { workspace = true }
+serde_json = { workspace = true }
 windows = { workspace = true }
 
 [lib]

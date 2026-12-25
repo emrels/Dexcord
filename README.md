@@ -14,7 +14,7 @@ Dexcord is early-stage. The proxy and plugin runtime work, and on one verified D
 | Proxy (`dexproxy`) | Works, validated on real Phoenix `2.0.101652` (2026-12-16) | HTTP CONNECT tunneling, SNI-based TLS interception, Gateway WebSocket and REST interception, metadata-only logging |
 | Plugin runtime (`dexplugin`) | Works | Component Model runtime, capability-gated host imports, fuel limits, settings schema validation, trap isolation. `http` and `web-socket` calls return an error; `ui` and `native` calls are stubs |
 | CLI (`dexcli`) | Partial | `proxy`, `launch` and `plugin list`/`info`/`enable`/`disable` load installed plugins. `plugin install`/`uninstall` copy and delete files. `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
-| Native layer (`dexnative`, `dexhost`) | Works on Phoenix `2.0.102170` only | A **Dexcord** button in the title bar opens an animated menu in the middle of the window, with its own opening chime (switchable), that enables and disables plugins (effective when the proxy restarts). The button belongs to the title bar and hides with it; the open menu takes the keyboard and mouse. Drawn inside Discord's GPUI renderer. Every other build is refused and left untouched. DPI scaling is not handled. Plugins cannot draw UI of their own |
+| Native layer (`dexnative`, `dexhost`) | Works on Phoenix `2.0.102170` only | A **Dexcord** button in the title bar opens an animated menu in the middle of the window, with its own opening chime (switchable), that enables and disables plugins and changes their settings (both effective when the proxy restarts; free text and lists are only shown). The button belongs to the title bar and hides with it; the open menu takes the keyboard and mouse. Drawn inside Discord's GPUI renderer. Every other build is refused and left untouched. DPI scaling is not handled. Plugins cannot draw UI of their own |
 
 The title bar menu also offers color themes. Your own go in `%APPDATA%\dexcord\Dexcord\data\themes\<name>.json`; hues and saturation run from 0 to 1 (surface saturation is capped at 0.45), and `surface` and `accent` are both optional:
 
@@ -101,7 +101,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 
 ### Milestone 4: Plugin Ecosystem & Polish
 - [ ] Example plugins: `dexcord-logger`, `dexcord-gateway-test` and `dexcord-no-analytics` (proxy plugins; no-analytics not yet tried on real Discord), `dexcord-theme` and `dexcord-ui-hider` (stubs), `message-editor` (not started)
-- [ ] Plugin config UI: in-client menu enables/disables plugins; per-plugin settings are not editable yet
+- [x] Plugin config UI: the in-client menu enables/disables plugins and edits switches, choices and bounded numbers; free text and lists are edited in the settings file
 - [ ] Auto-update check for plugins (GitHub releases)
 - [x] Migration tool for plugin settings across versions
 - [ ] **Acceptance**: 3+ working example plugins, config UI works

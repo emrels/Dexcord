@@ -788,6 +788,7 @@ dependencies = [
  "dexcore",
  "dexnative",
  "dexplugin",
+ "serde_json",
  "tracing",
  "windows",
 ]

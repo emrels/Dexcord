@@ -3,6 +3,7 @@
 //! Pure logic in device pixels; it knows nothing about how quads reach Discord.
 
 use super::quad::Rect;
+use super::settings_page::{Control, Setting, SettingValue};
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
 pub const TITLE_BAR: f32 = 34.0;
@@ -33,6 +34,8 @@ pub struct PluginRow {
     pub name: String,
     pub description: String,
     pub enabled: bool,
+    /// Settings the menu offers a page for; none without any.
+    pub settings: Vec<Setting>,
 }
 
 /// Something the user asked for that the host has to carry out.
@@ -41,6 +44,11 @@ pub enum MenuAction {
     SetEnabled {
         name: String,
         enabled: bool,
+    },
+    SetSetting {
+        plugin: String,
+        key: String,
+        value: SettingValue,
     },
     /// Index into the names given to [`Menu::with_themes`].
     SetTheme(usize),
@@ -76,6 +84,8 @@ pub(super) struct Row {
     pub plugin: PluginRow,
     pub knob: Spring,
     pub hover: Spring,
+    /// One per setting; only those of toggles are used.
+    pub knobs: Vec<Spring>,
     /// Seconds since it was last switched.
     pub switched: f32,
 }
@@ -90,6 +100,8 @@ pub struct Menu {
     /// Accent hue of each theme that has one.
     pub(super) accents: Vec<Option<f32>>,
     pub(super) view: (f32, f32),
+    /// The plugin whose settings show instead of the list.
+    pub(super) page: Option<usize>,
     pub(super) pointer: (f32, f32),
     /// Seconds since the menu was opened.
     pub(super) age: f32,
@@ -110,6 +122,7 @@ impl Menu {
                 knob: Spring::at(f32::from(u8::from(plugin.enabled))),
                 hover: Spring::default(),
                 switched: BURST,
+                knobs: plugin.settings.iter().map(knob_of).collect(),
                 plugin,
             })
             .collect();
@@ -121,6 +134,7 @@ impl Menu {
             theme: 0,
             accents: Vec::new(),
             view: (1280.0, 720.0),
+            page: None,
             pointer: (-1.0, -1.0),
             age: 0.0,
             flow: 0.0,
@@ -192,6 +206,14 @@ impl Menu {
             }
     }
 
+    /// What `Esc` does: leave a settings page, or else close the menu.
+    pub fn escape(&mut self) {
+        self.idle = 0.0;
+        if self.page.take().is_none() {
+            self.close();
+        }
+    }
+
     pub fn close(&mut self) {
         self.open.target = 0.0;
         self.idle = 0.0;
@@ -217,6 +239,8 @@ impl Menu {
             let lines = self.themes.len().div_ceil(PER_LINE);
             height += THEME_LABEL + CHIP_LINE * lines as f32;
         }
+        // One size for every page, so nothing moves under the pointer.
+        height = height.max(HEADER + self.pages_height() + FOOTER);
         let width = PANEL_WIDTH.min(self.view.0 - 32.0);
         Rect::new(
             ((self.view.0 - width) / 2.0).round(),
@@ -277,7 +301,7 @@ impl Menu {
         let over_button = self.on_button(x, y);
         self.button_hover.target = f32::from(u8::from(over_button));
         let panel = self.panel_rect();
-        let open = self.is_open();
+        let open = self.is_open() && self.page.is_none();
         for (index, row) in self.rows.iter_mut().enumerate() {
             let over = open && Self::row_rect(panel, index).contains(x, y);
             row.hover.target = f32::from(u8::from(over));
@@ -292,6 +316,7 @@ impl Menu {
                 self.close();
             } else {
                 self.open.target = 1.0;
+                self.page = None;
                 self.age = 0.0;
                 self.chime = self.sound;
             }
@@ -309,12 +334,19 @@ impl Menu {
             self.sound = !self.sound;
             return Some(MenuAction::SetSound(self.sound));
         }
+        if let Some(plugin) = self.page {
+            return self.click_page(plugin, x, y);
+        }
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
         if let Some(index) = chip {
             self.theme = index;
             return Some(MenuAction::SetTheme(index));
         }
         let index = (0..self.rows.len()).find(|i| Self::row_rect(panel, *i).contains(x, y))?;
+        if !self.rows[index].plugin.settings.is_empty() && self.options_rect(index).contains(x, y) {
+            self.page = Some(index);
+            return None;
+        }
         let row = &mut self.rows[index];
         row.plugin.enabled = !row.plugin.enabled;
         row.knob.target = f32::from(u8::from(row.plugin.enabled));
@@ -335,6 +367,9 @@ impl Menu {
         for row in &mut self.rows {
             moving |= row.knob.step(dt, 16.0);
             moving |= row.hover.step(dt, 18.0);
+            for knob in &mut row.knobs {
+                moving |= knob.step(dt, 16.0);
+            }
             row.switched = (row.switched + dt).min(BURST);
             moving |= row.switched < BURST;
         }
@@ -347,4 +382,9 @@ impl Menu {
         }
         moving
     }
+}
+
+fn knob_of(setting: &Setting) -> Spring {
+    let on = matches!(setting.control, Control::Toggle(true));
+    Spring::at(f32::from(u8::from(on)))
 }

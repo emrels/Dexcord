@@ -1,5 +1,6 @@
 //! Bootstrap initialization for Dexcord host (runs on separate thread).
 
+use crate::settings;
 use dexcore::{data_dir, DexResult};
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow};
 use dexnative::ui::text::TextPainter;
@@ -35,6 +36,7 @@ pub fn initialize() -> DexResult<()> {
         .into_iter()
         .map(|manifest| PluginRow {
             enabled: loader.is_enabled(&manifest.name),
+            settings: settings::rows(&loader, &manifest.name),
             name: manifest.name,
             description: manifest.description,
         })
@@ -83,6 +85,11 @@ fn install(
             };
             if let Err(e) = saved {
                 warn!("Could not save the state of plugin '{name}': {e}");
+            }
+        }
+        MenuAction::SetSetting { plugin, key, value } => {
+            if let Err(e) = settings::save(&loader, plugin, key, value) {
+                warn!("Could not save a setting of plugin '{plugin}': {e}");
             }
         }
         MenuAction::SetSound(on) => {
