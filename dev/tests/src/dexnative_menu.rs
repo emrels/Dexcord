@@ -191,10 +191,7 @@ fn quad_is_encoded_at_the_offsets_gpui_reads() {
 #[test]
 fn gradient_and_glow_use_their_own_layouts() {
     let area = Rect::new(1.0, 2.0, 3.0, 4.0);
-    let (red, blue) = (
-        Hsla::new(0.0, 1.0, 0.5, 1.0),
-        Hsla::new(0.6, 1.0, 0.5, 1.0),
-    );
+    let (red, blue) = (Hsla::new(0.0, 1.0, 0.5, 1.0), Hsla::new(0.6, 1.0, 0.5, 1.0));
     let mask = Rect::new(0.0, 0.0, 9.0, 9.0);
 
     let gradient = Quad::fill(area, red).gradient(90.0, red, blue);
@@ -230,9 +227,17 @@ fn palette_loops_and_follows_an_accent() {
 fn dump_menu_frames() {
     let mut menu = menu_of(vec![
         plugin("Logger", "Logs gateway and REST metadata", true),
-        plugin("Gateway test", "Validation fixture for frame changes", false),
+        plugin(
+            "Gateway test",
+            "Validation fixture for frame changes",
+            false,
+        ),
         plugin("Theme", "Custom colours for Discord", true),
-        plugin("UI hider", "Hides buttons and sections you do not need", false),
+        plugin(
+            "UI hider",
+            "Hides buttons and sections you do not need",
+            false,
+        ),
     ])
     .with_themes(
         ["Default", "Midnight", "Forest", "Rose", "Amber"]

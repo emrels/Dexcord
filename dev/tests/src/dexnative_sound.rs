@@ -55,7 +55,10 @@ fn chime_is_one_strike_with_a_tail_that_never_cuts_off() {
     // No second hit and, while clearly audible, no sudden drop.
     for pair in envelope[loudest..].windows(2) {
         assert!(pair[1] < pair[0] * 1.15, "rises again: {pair:?}");
-        assert!(pair[0] < top * 0.15 || pair[1] > pair[0] * 0.4, "cut: {pair:?}");
+        assert!(
+            pair[0] < top * 0.15 || pair[1] > pair[0] * 0.4,
+            "cut: {pair:?}"
+        );
     }
 }
 

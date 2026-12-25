@@ -327,7 +327,10 @@ impl Menu {
 
     /// Advance animations; returns whether another frame is needed.
     pub fn tick(&mut self, dt: f32) -> bool {
-        let mut moving = self.open.step(dt, 24.0);
+        // The frame that finishes closing still has its bar button on top, so
+        // one more is needed to put it back into the title bar.
+        let closing = self.open.value > 0.0 && !self.is_open();
+        let mut moving = self.open.step(dt, 24.0) || closing;
         moving |= self.button_hover.step(dt, 20.0);
         for row in &mut self.rows {
             moving |= row.knob.step(dt, 16.0);

@@ -2,6 +2,7 @@
 
 use dexnative::ui::menu::Menu;
 use dexnative::ui::quad::Rect;
+use dexnative::ui::text::TextPainter;
 use dexnative::ui::titlebar::TitleBar;
 use std::collections::HashMap;
 
@@ -85,4 +86,30 @@ fn a_hidden_button_cannot_be_clicked() {
     // Once open, the button keeps closing it.
     menu.set_title_bar(false);
     assert!(menu.captures(x, y));
+}
+
+#[test]
+fn closing_the_menu_leaves_the_button_in_the_bar() {
+    let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf").unwrap();
+    let mut text = TextPainter::new(&font).unwrap();
+    let mut menu = Menu::new(Vec::new());
+    menu.set_viewport(1264.0, 751.0);
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
+    for _ in 0..30 {
+        menu.tick(1.0 / 60.0);
+    }
+    menu.close();
+
+    // Frame by frame as the overlay draws: the bar first, then the step.
+    let mut bar = Vec::new();
+    for _ in 0..600 {
+        bar.clear();
+        menu.paint_in_bar(&mut text, &mut bar);
+        if !menu.tick(1.0 / 60.0) {
+            break;
+        }
+    }
+
+    assert!(!bar.is_empty(), "the last frame has no button");
 }
