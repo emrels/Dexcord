@@ -13,7 +13,7 @@ use dexcore::{DexError, DexResult};
 use once_cell::sync::OnceCell;
 use parking_lot::{Mutex, RwLock};
 use retour::RawDetour;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 use windows::core::{w, PCWSTR};
@@ -76,12 +76,7 @@ thread_local! {
     static EXTENT: Cell<FrameExtent> = Cell::default();
     /// What the frame being painted shows of the title bar.
     static TITLE_BAR: Cell<TitleBar> = Cell::default();
-    /// The closed menu's button, ready to go into that bar.
-    static BAR_BUTTON: RefCell<Vec<Primitive>> = const { RefCell::new(Vec::new()) };
 }
-/// Where the content mask of our bar button starts: no element of Discord's
-/// begins at such a fraction, so a replay of the button can be told apart.
-const OWN_MASK: f32 = -1.0 / 64.0;
 
 fn failed(message: impl std::fmt::Display) -> DexError {
     DexError::GpuiFfi {
@@ -191,40 +186,24 @@ pub fn install(
 type WNDPROC_PTR = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
 unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -> usize {
-    let mut bar_appeared = false;
+    // GPUI replays cached views by their position in the frame: every
+    // primitive must go through, and nothing of ours may go in between.
     if PAINTING.load(Relaxed) {
         // SAFETY: GPUI passes a whole primitive, which starts with its kind;
         // every offset read lies inside it.
         let kind = unsafe { primitive.cast::<u32>().read_unaligned() };
         // SAFETY: as above.
         let field = |at: usize| unsafe { primitive.add(at).cast::<f32>().read_unaligned() };
-        // A frame GPUI takes from its cache repeats the button painted into
-        // the last one; a fresh one is painted below, so drop the old.
-        let mask = if kind == 2 { 0x30 } else { 0x20 };
-        if field(mask) == OWN_MASK && field(mask + 4) == OWN_MASK {
-            return 0;
-        }
         SCENE.store(scene, Relaxed);
         let mut extent = EXTENT.get();
         extent.observe(kind, field);
         EXTENT.set(extent);
         let mut bar = TITLE_BAR.get();
-        bar_appeared = bar.observe(kind, field);
+        bar.observe(kind, field);
         TITLE_BAR.set(bar);
     }
     // SAFETY: forwards GPUI's own arguments.
-    let result = unsafe { forward(scene, primitive) };
-    if bar_appeared {
-        BAR_BUTTON.with_borrow(|button| {
-            // SAFETY: published by `install`; this is the scene being painted
-            // and each value has the verified primitive layout.
-            let insert: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
-            for primitive in button {
-                unsafe { insert(scene, primitive.0.as_ptr()) };
-            }
-        });
-    }
-    result
+    unsafe { forward(scene, primitive) }
 }
 
 /// Hand a primitive of Discord's to GPUI, recolored if a theme says so.
@@ -260,9 +239,8 @@ unsafe extern "system-unwind" fn on_draw_roots(
 ) -> usize {
     SCENE.store(0, Relaxed);
     EXTENT.take();
-    if let Some((width, height)) = client_size() {
+    if let Some((width, _)) = client_size() {
         TITLE_BAR.set(TitleBar::new(width, Menu::button_in(width)));
-        let _ = std::panic::catch_unwind(|| prepare_button(width, height));
     }
     PAINTING.store(true, Relaxed);
     // SAFETY: published by `install` before the detour was enabled.
@@ -297,19 +275,6 @@ unsafe extern "system-unwind" fn on_window_draw(
         mark_dirty(window);
     }
     result
-}
-
-/// Draw the bar button for the frame about to be painted.
-fn prepare_button(width: f32, height: f32) {
-    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
-        return;
-    };
-    let State { menu, text, .. } = &mut *state;
-    menu.set_viewport(width, height);
-    let mut quads = Vec::new();
-    menu.paint_in_bar(text, &mut quads);
-    let mask = Rect::new(OWN_MASK, OWN_MASK, width - OWN_MASK, height - OWN_MASK);
-    BAR_BUTTON.set(quads.iter().map(|quad| quad.to_primitive(mask)).collect());
 }
 
 /// Append the menu to the frame just drawn, if it is the main window's.
