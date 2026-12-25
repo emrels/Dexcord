@@ -233,7 +233,9 @@ pub fn inject_until_loaded(pid: u32, dll_path: &Path) -> DexResult<()> {
         .ok_or_else(|| DexError::injection("DLL path has no file name"))?;
     for _ in 0..30 {
         inject_dll(pid, dll_path)?;
-        if find_module_base_address(pid, name)?.is_some() {
+        // Listing modules fails while a process is still loading them, so
+        // an error only means "look again".
+        if matches!(find_module_base_address(pid, name), Ok(Some(_))) {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_secs(1));

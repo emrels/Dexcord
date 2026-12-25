@@ -1,6 +1,6 @@
 //! Bootstrap initialization for Dexcord host (runs on separate thread).
 
-use dexcore::{data_dir, DexError, DexResult};
+use dexcore::{data_dir, DexResult};
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow};
 use dexnative::ui::text::TextPainter;
 use dexnative::NativeLayer;
@@ -51,24 +51,20 @@ fn install(
     text: TextPainter,
     loader: Arc<PluginLoader>,
 ) -> DexResult<()> {
-    // The window appears a while after the process starts.
-    for _ in 0..120 {
-        if dexnative::overlay::has_window() {
-            return dexnative::overlay::install(layer.build, menu, text, move |action| {
-                let MenuAction::SetEnabled { name, enabled } = action;
-                let saved = if *enabled {
-                    loader.enable(name)
-                } else {
-                    loader.disable(name)
-                };
-                if let Err(e) = saved {
-                    warn!("Could not save the state of plugin '{name}': {e}");
-                }
-            });
-        }
+    // The window appears a while after the process starts, or much later when
+    // Discord starts minimised or in the tray.
+    while !dexnative::overlay::has_window() {
         std::thread::sleep(Duration::from_millis(500));
     }
-    Err(DexError::Injection {
-        message: "Discord window never appeared".to_string(),
+    dexnative::overlay::install(layer.build, menu, text, move |action| {
+        let MenuAction::SetEnabled { name, enabled } = action;
+        let saved = if *enabled {
+            loader.enable(name)
+        } else {
+            loader.disable(name)
+        };
+        if let Err(e) = saved {
+            warn!("Could not save the state of plugin '{name}': {e}");
+        }
     })
 }

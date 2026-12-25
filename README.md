@@ -84,8 +84,8 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 ### Milestone 3: Native Injection Layer (Optional) — in progress
 - [x] Choose injection method: standard DLL injection (`dexcli launch`) and a `dwmapi.dll` side-load crate
 - [x] Build `dexhost.dll` with minimal bootstrap
-- [x] First-pass signature scanning (string search heuristics)
-- [x] `dexnative` FFI declarations (`GpuiBindings`, `ElementBuilder`, `UiRegistry`)
+- [x] Verified-build table (binary hash, addresses, checked prologues) instead of signature scanning
+- [x] `dexnative` draw hooks and quad-based menu rendering
 - [x] Plugin capability `ui`/`native` gates access to the host interfaces
 - [x] Recover the GPUI draw functions from a verified Phoenix binary
 - [ ] Connect the `ui`/`native` host functions to `dexnative`

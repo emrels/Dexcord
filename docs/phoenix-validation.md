@@ -349,3 +349,9 @@ Save notes in the temporary validation directory before deleting it, or in anoth
 ```
 
 Only after a passing run should the README compatibility table and Milestone 1 checkboxes be updated. If any acceptance item fails or remains blocked, record Milestone 1 as **blocked** with the reason.
+
+## Results: native menu
+
+| Date | Phoenix | Checked | Not checked |
+|------|---------|---------|-------------|
+| 2026-12-25 | 2.0.102170 | `dexcli launch` and `launch --no-proxy`; title bar menu draws, animates and toggles plugins; Gateway tunnel through the proxy with a trusted CurrentUser CA | Effect of plugins on real traffic; DPI scaling; secondary windows |

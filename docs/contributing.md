@@ -71,7 +71,7 @@ GitHub Actions workflows under `.github/workflows/`:
 **CI (`ci.yml`)** runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, plus two additional jobs:
 
 - **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml`, `plugins/dexcord-logger/Cargo.toml`, `plugins/dexcord-gateway-test/Cargo.toml`, `plugins/dexcord-no-analytics/Cargo.toml`, `plugins/dexcord-theme/Cargo.toml`, and `plugins/dexcord-ui-hider/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
-- **Plugin Wasm checks**: builds both `plugins/dexcord-logger` and `plugins/dexcord-gateway-test` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts each core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts both outputs have the Component Model header (`00 61 73 6d 0d 00 01 00`). The built components are then loaded by dev tests to verify c2s modification/suppression, pass-through behavior, and logger functionality.
+- **Plugin Wasm checks**: builds `plugins/dexcord-logger`, `plugins/dexcord-gateway-test` and `plugins/dexcord-no-analytics` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts each core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts each output has the Component Model header (`00 61 73 6d 0d 00 01 00`). The built components are then loaded by dev tests to verify c2s modification/suppression, pass-through behavior, and logger functionality.
 
 **Coverage (`coverage.yml`)** runs `cargo-llvm-cov` on the `dev/` test workspace, generates LCOV and HTML reports, uploads to Codecov (if `CODECOV_TOKEN` secret is configured), and posts a coverage summary comment on PRs.
 
@@ -238,14 +238,14 @@ let event = parse_event(data).unwrap();
 ### Unsafe Code
 
 - **Every** `unsafe` block has a `SAFETY:` comment explaining why it is sound
-- Unsafe is confined to `dexnative` (FFI, signature scanning), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) and `dexcli/src/injector.rs` (DLL injection)
+- Unsafe is confined to `dexnative` (hooks and FFI into Discord), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) and `dexcli/src/injector.rs` (DLL injection)
 - Document invariants: pointer validity, lifetimes, concurrency
 
 ```rust
-unsafe fn call_discord_div_new(ptr: *mut u8) -> *mut u8 {
-    // SAFETY: `ptr` is a valid Discord Div* returned by discord_div_alloc,
-    // which we verified via signature scan at startup. Discord owns the memory.
-    discord_div_new(ptr)
+unsafe fn content_mask_x(primitive: *const u8) -> f32 {
+    // SAFETY: GPUI passes a whole primitive; its content mask starts at 0x20
+    // in the verified build.
+    primitive.add(0x20).cast::<f32>().read_unaligned()
 }
 ```
 

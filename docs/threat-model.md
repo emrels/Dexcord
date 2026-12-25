@@ -65,7 +65,7 @@ The following controls are planned or assumed in documentation but are **not cur
 
 - **No CA trust-store management**: `dexcli install` and `uninstall` do not add the Dexcord CA to the Windows certificate store or remove it. Trust and removal are manual.
 - **No name constraints**: The generated CA is an unconstrained CA (`IsCa::Ca(BasicConstraints::Unconstrained)`), and leaves are issued for the requested SNI/host without name constraints limiting issuance to Discord domains.
-- **Plaintext key storage**: By default the PKCS#8 CA private key is written as DER with `fs::write` and no restrictive ACLs. The `.gitignore` entries `*.key`/`*.pem`/`*.der` reduce accidental commit risk but do not restrict filesystem access. The default config does not persist the key.
+- **Plaintext key storage**: By default the PKCS#8 CA private key is written as DER with `fs::write` and no restrictive ACLs. The `.gitignore` entries `*.key`/`*.pem`/`*.der` reduce accidental commit risk but do not restrict filesystem access.
 - **Hardcoded validity**: CA validity is 2025-01-01 to 2035-01-01; leaf validity is 2025-01-01 to 2028-01-01, independent of the current date.
 - **Leaf signing reconstructs CA parameters**: `get_cert_for_host` rebuilds CA parameters from the stored CA key to sign each leaf rather than retaining the exact CA certificate object. The resulting chain was accepted by Windows and Phoenix during the 2026-12-16 real validation on `2.0.101652`; re-verify after certificate-generation changes.
 - **No explicit upstream pinning**: The proxy relies on the system trust store for upstream TLS; any local root compromise would affect upstream verification.

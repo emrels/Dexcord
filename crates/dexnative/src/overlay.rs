@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use retour::RawDetour;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
-use windows::core::PCWSTR;
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -41,6 +41,8 @@ struct State {
     text: TextPainter,
     on_action: ActionHandler,
     last_frame: Instant,
+    /// The menu took a left button press whose release is still to come.
+    pressed: bool,
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
@@ -51,8 +53,8 @@ static FORCE_FRAME: AtomicU32 = AtomicU32::new(0);
 static WINDOW_DRAW: AtomicUsize = AtomicUsize::new(0);
 static SET_DIRTY: AtomicUsize = AtomicUsize::new(0);
 static INVALIDATOR: AtomicUsize = AtomicUsize::new(0);
-/// GPUI's object for the main window, once a frame of it has been seen.
-static GPUI_WINDOW: AtomicUsize = AtomicUsize::new(0);
+/// Our own message that enables the detours on the window's thread.
+static ENABLE: AtomicU32 = AtomicU32::new(0);
 /// Set while a frame is drawn: whether it got the menu, and whether the menu
 /// is still animating.
 static PAINTED: AtomicBool = AtomicBool::new(false);
@@ -106,6 +108,7 @@ pub fn install(
             text,
             on_action: Box::new(on_action),
             last_frame: Instant::now(),
+            pressed: false,
         }))
         .map_err(|_| failed("menu already installed"))?;
     WINDOW.store(window.0 as isize, Relaxed);
@@ -130,11 +133,10 @@ pub fn install(
         DRAW.store(draw_detour.trampoline() as *const () as usize, Relaxed);
         [insert_detour, draw_detour, window_detour]
     };
-    let detours = DETOURS.get_or_init(|| detours);
-    for detour in detours {
-        // SAFETY: the trampolines are published, so the hooks may run at once.
-        unsafe { detour.enable() }.map_err(failed)?;
-    }
+    DETOURS.get_or_init(|| detours);
+    // SAFETY: the string is a valid, terminated UTF-16 literal.
+    let enable = unsafe { RegisterWindowMessageW(w!("Dexcord.EnableDetours")) };
+    ENABLE.store(enable, Relaxed);
 
     // SAFETY: `window` belongs to this process and the previous procedure is
     // stored before ours can be called.
@@ -145,6 +147,13 @@ pub fn install(
             GWLP_WNDPROC,
             window_proc as WNDPROC_PTR as usize as isize,
         );
+    }
+    // Patching a function another thread is executing can crash it, so the
+    // detours are enabled by the thread that runs them, between two messages.
+    // SAFETY: `window` is a window of this process.
+    let enabled = unsafe { SendMessageW(window, enable, WPARAM(0), LPARAM(0)) };
+    if enabled.0 != 1 {
+        return Err(failed("could not patch the draw functions"));
     }
     request_frame();
     Ok(())
@@ -216,12 +225,10 @@ unsafe extern "system-unwind" fn on_window_draw(
     let original: DrawFn = unsafe { std::mem::transmute(WINDOW_DRAW.load(Relaxed)) };
     // SAFETY: forwards GPUI's own register and stack arguments.
     let result = unsafe { original(window, b, c, d, e, f, g, h) };
-    if PAINTED.load(Relaxed) {
-        GPUI_WINDOW.store(window, Relaxed);
-        // Only now, after GPUI has cleared the flag for the finished frame.
-        if MOVING.load(Relaxed) {
-            mark_dirty(window);
-        }
+    // Only now, after GPUI has cleared the flag for the finished frame. The
+    // window pointer is never kept: it is only known to be alive here.
+    if PAINTED.load(Relaxed) && MOVING.load(Relaxed) {
+        mark_dirty(window);
     }
     result
 }
@@ -279,13 +286,9 @@ fn mark_dirty(window: usize) {
     unsafe { set_dirty(invalidator, 1) };
 }
 
-/// Ask for a new frame. Must run on the window's thread.
+/// Ask for a from-scratch frame of the main window; the frames of an
+/// animation it starts are cheap ones.
 fn request_frame() {
-    let gpui_window = GPUI_WINDOW.load(Relaxed);
-    if gpui_window != 0 {
-        mark_dirty(gpui_window);
-        return;
-    }
     let window = HWND(WINDOW.load(Relaxed) as *mut _);
     // SAFETY: posting to a window of this process; failure only skips a frame.
     let _ = unsafe { PostMessageW(window, FORCE_FRAME.load(Relaxed), WPARAM(0), LPARAM(0)) };
@@ -305,7 +308,18 @@ unsafe extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let handled = std::panic::catch_unwind(|| handle_message(window, message, lparam));
+    let enable = ENABLE.load(Relaxed);
+    if enable != 0 && message == enable {
+        let enabled = DETOURS.get().is_some_and(|detours| {
+            // SAFETY: the trampolines are published, so the hooks may run at
+            // once; this thread is not inside either function's first bytes.
+            detours
+                .iter()
+                .all(|detour| unsafe { detour.enable() }.is_ok())
+        });
+        return LRESULT(isize::from(enabled));
+    }
+    let handled = std::panic::catch_unwind(|| handle_message(window, message, wparam, lparam));
     let lparam = match handled {
         Ok(Handled::Consumed(result)) => return LRESULT(result),
         Ok(Handled::Forward(lparam)) => lparam,
@@ -330,7 +344,7 @@ fn point_of(lparam: LPARAM) -> (i32, i32) {
     )
 }
 
-fn handle_message(window: HWND, message: u32, lparam: LPARAM) -> Handled {
+fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Handled {
     let pointer = matches!(
         message,
         WM_MOUSEMOVE
@@ -343,9 +357,6 @@ fn handle_message(window: HWND, message: u32, lparam: LPARAM) -> Handled {
             | WM_NCHITTEST
     );
     let forward = Handled::Forward(lparam);
-    if message == WM_DESTROY {
-        GPUI_WINDOW.store(0, Relaxed);
-    }
     if !pointer {
         return forward;
     }
@@ -369,10 +380,12 @@ fn handle_message(window: HWND, message: u32, lparam: LPARAM) -> Handled {
     match message {
         WM_MOUSEMOVE => {
             state.menu.pointer_moved(x, y, width);
-            if state.menu.tick(0.0) {
+            if !MOVING.load(Relaxed) && state.menu.tick(0.0) {
                 request_frame();
             }
-            if captured {
+            // A drag that began in Discord (left button still held) goes on.
+            let dragging_discord = wparam.0 & 1 != 0 && !state.pressed;
+            if captured && !dragging_discord {
                 // Tell Discord the pointer left, so nothing below stays hovered.
                 return Handled::Forward(LPARAM(-1));
             }
@@ -385,13 +398,17 @@ fn handle_message(window: HWND, message: u32, lparam: LPARAM) -> Handled {
                 (state.on_action)(&action);
             }
             request_frame();
+            state.pressed = captured;
             if captured {
                 return Handled::Consumed(0);
             }
         }
-        WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MOUSEWHEEL if captured => {
-            return Handled::Consumed(0)
+        // Only the release of a press the menu took is its own.
+        WM_LBUTTONUP if state.pressed => {
+            state.pressed = false;
+            return Handled::Consumed(0);
         }
+        WM_RBUTTONDOWN | WM_MOUSEWHEEL if captured => return Handled::Consumed(0),
         _ => {}
     }
     forward

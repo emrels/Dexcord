@@ -62,7 +62,8 @@ directories = "5.0"
 strip = true
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# Unwinding lets the hooks inside Discord catch their own panics.
+panic = "unwind"
 
 [profile.dev]
 debug = true
