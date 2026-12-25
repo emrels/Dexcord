@@ -7,10 +7,12 @@ use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::quad::{Primitive, Quad, Rect};
 use crate::ui::text::TextPainter;
 use crate::ui::theme::{Theme, QUAD_SIZE};
+use crate::ui::titlebar::TitleBar;
 use dexcore::{DexError, DexResult};
 use once_cell::sync::OnceCell;
 use parking_lot::{Mutex, RwLock};
 use retour::RawDetour;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 use windows::core::{w, PCWSTR};
@@ -69,6 +71,15 @@ static ORIGINAL_PROC: AtomicIsize = AtomicIsize::new(0);
 static PAINTING: AtomicBool = AtomicBool::new(false);
 static SCENE: AtomicUsize = AtomicUsize::new(0);
 static FRAME_RIGHT: AtomicU32 = AtomicU32::new(0);
+thread_local! {
+    /// What the frame being painted shows of the title bar.
+    static TITLE_BAR: Cell<TitleBar> = Cell::default();
+    /// The closed menu's button, ready to go into that bar.
+    static BAR_BUTTON: RefCell<Vec<Primitive>> = const { RefCell::new(Vec::new()) };
+}
+/// Where the content mask of our bar button starts: no element of Discord's
+/// begins at such a fraction, so a replay of the button can be told apart.
+const OWN_MASK: f32 = -1.0 / 64.0;
 
 fn failed(message: impl std::fmt::Display) -> DexError {
     DexError::GpuiFfi {
@@ -178,7 +189,19 @@ pub fn install(
 type WNDPROC_PTR = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
 unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -> usize {
+    let mut bar_appeared = false;
     if PAINTING.load(Relaxed) {
+        // SAFETY: GPUI passes a whole primitive, which starts with its kind;
+        // every offset read lies inside it.
+        let kind = unsafe { primitive.cast::<u32>().read_unaligned() };
+        // SAFETY: as above.
+        let field = |at: usize| unsafe { primitive.add(at).cast::<f32>().read_unaligned() };
+        // A frame GPUI takes from its cache repeats the button painted into
+        // the last one; a fresh one is painted below, so drop the old.
+        let mask = if kind == 2 { 0x30 } else { 0x20 };
+        if field(mask) == OWN_MASK && field(mask + 4) == OWN_MASK {
+            return 0;
+        }
         SCENE.store(scene, Relaxed);
         // SAFETY: GPUI passes a whole primitive; its content mask starts at 0x20.
         let (x, w) = unsafe {
@@ -191,7 +214,27 @@ unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -
         if right > f32::from_bits(FRAME_RIGHT.load(Relaxed)) {
             FRAME_RIGHT.store(right.to_bits(), Relaxed);
         }
+        let mut bar = TITLE_BAR.get();
+        bar_appeared = bar.observe(kind, field);
+        TITLE_BAR.set(bar);
     }
+    // SAFETY: forwards GPUI's own arguments.
+    let result = unsafe { forward(scene, primitive) };
+    if bar_appeared {
+        BAR_BUTTON.with_borrow(|button| {
+            // SAFETY: published by `install`; this is the scene being painted
+            // and each value has the verified primitive layout.
+            let insert: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
+            for primitive in button {
+                unsafe { insert(scene, primitive.0.as_ptr()) };
+            }
+        });
+    }
+    result
+}
+
+/// Hand a primitive of Discord's to GPUI, recolored if a theme says so.
+unsafe fn forward(scene: usize, primitive: *const u8) -> usize {
     // SAFETY: published by `install` before the detour was enabled.
     let original: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
     let theme = THEME.try_read();
@@ -223,6 +266,10 @@ unsafe extern "system-unwind" fn on_draw_roots(
 ) -> usize {
     SCENE.store(0, Relaxed);
     FRAME_RIGHT.store(0, Relaxed);
+    if let Some((width, height)) = client_size() {
+        TITLE_BAR.set(TitleBar::new(width, Menu::button_in(width)));
+        let _ = std::panic::catch_unwind(|| prepare_button(width, height));
+    }
     PAINTING.store(true, Relaxed);
     // SAFETY: published by `install` before the detour was enabled.
     let original: DrawFn = unsafe { std::mem::transmute(DRAW_ROOTS.load(Relaxed)) };
@@ -258,6 +305,19 @@ unsafe extern "system-unwind" fn on_window_draw(
     result
 }
 
+/// Draw the bar button for the frame about to be painted.
+fn prepare_button(width: f32, height: f32) {
+    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
+        return;
+    };
+    let State { menu, text, .. } = &mut *state;
+    menu.set_viewport(width, height);
+    let mut quads = Vec::new();
+    menu.paint_in_bar(text, &mut quads);
+    let mask = Rect::new(OWN_MASK, OWN_MASK, width - OWN_MASK, height - OWN_MASK);
+    BAR_BUTTON.set(quads.iter().map(|quad| quad.to_primitive(mask)).collect());
+}
+
 /// Append the menu to the frame just drawn, if it is the main window's.
 fn paint_frame() {
     let scene = SCENE.load(Relaxed);
@@ -279,6 +339,7 @@ fn paint_frame() {
 
     let State { menu, text, .. } = &mut *state;
     menu.set_viewport(width, height);
+    menu.set_title_bar(TITLE_BAR.get().shown());
     let mut quads: Vec<Quad> = Vec::new();
     menu.paint(text, &mut quads);
     drop(state);
@@ -467,9 +528,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         // The button sits on the draggable title bar; claim it as client area.
         // Nothing else, so the window can still be resized by its edges.
-        WM_NCHITTEST if state.menu.button_rect().contains(x, y) => {
-            return Handled::Consumed(HTCLIENT as isize)
-        }
+        WM_NCHITTEST if state.menu.on_button(x, y) => return Handled::Consumed(HTCLIENT as isize),
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let action = state.menu.click(x, y);
             if state.menu.take_chime() {

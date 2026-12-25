@@ -96,6 +96,8 @@ pub struct Menu {
     pub(super) flow: f32,
     idle: f32,
     pub(super) sound: bool,
+    /// Whether Discord's title bar showed in the last frame.
+    pub(super) title_bar: bool,
     /// The chime was asked for and not yet taken by the host.
     chime: bool,
 }
@@ -125,6 +127,7 @@ impl Menu {
             idle: 0.0,
             sound: true,
             chime: false,
+            title_bar: true,
         }
     }
 
@@ -157,6 +160,16 @@ impl Menu {
         self.view = (width, height);
     }
 
+    /// Say whether Discord's title bar shows; without it there is no button.
+    pub fn set_title_bar(&mut self, shown: bool) {
+        self.title_bar = shown;
+    }
+
+    /// Whether this point is on the button, while the button is there.
+    pub fn on_button(&self, x: f32, y: f32) -> bool {
+        (self.title_bar || self.is_open()) && self.button_rect().contains(x, y)
+    }
+
     pub fn is_open(&self) -> bool {
         self.open.target > 0.5
     }
@@ -184,12 +197,17 @@ impl Menu {
         self.idle = 0.0;
     }
 
-    /// Where the title bar button sits.
-    pub fn button_rect(&self) -> Rect {
+    /// Where the title bar button sits in a window `width` pixels wide.
+    pub fn button_in(width: f32) -> Rect {
         Rect {
-            x: (self.view.0 - CAPTION_BUTTONS - BUTTON.w).max(0.0),
+            x: (width - CAPTION_BUTTONS - BUTTON.w).max(0.0),
             ..BUTTON
         }
+    }
+
+    /// Where the title bar button sits.
+    pub fn button_rect(&self) -> Rect {
+        Self::button_in(self.view.0)
     }
 
     /// Where the open panel rests, in the middle of the window.
@@ -250,13 +268,13 @@ impl Menu {
     /// Whether the menu owns this point, so Discord should not receive it.
     /// While open it is modal below the title bar.
     pub fn captures(&self, x: f32, y: f32) -> bool {
-        self.button_rect().contains(x, y) || (self.is_open() && y >= TITLE_BAR)
+        self.on_button(x, y) || (self.is_open() && y >= TITLE_BAR)
     }
 
     pub fn pointer_moved(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
         self.idle = 0.0;
-        let over_button = self.button_rect().contains(x, y);
+        let over_button = self.on_button(x, y);
         self.button_hover.target = f32::from(u8::from(over_button));
         let panel = self.panel_rect();
         let open = self.is_open();
@@ -269,7 +287,7 @@ impl Menu {
     /// Handle a primary click. Clicking outside the open panel closes it.
     pub fn click(&mut self, x: f32, y: f32) -> Option<MenuAction> {
         self.idle = 0.0;
-        if self.button_rect().contains(x, y) {
+        if self.on_button(x, y) {
             if self.is_open() {
                 self.close();
             } else {
