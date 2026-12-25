@@ -1,4 +1,4 @@
-//! Draws the management menu from inside Discord: two entry detours capture and
+//! Draws the management menu from inside Discord: entry detours capture and
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
 use crate::builds::Build;
@@ -9,7 +9,7 @@ use dexcore::{DexError, DexResult};
 use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
 use retour::RawDetour;
-use std::sync::atomic::{AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
@@ -22,11 +22,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const MIN_WIDTH: i32 = 800;
 const MIN_HEIGHT: i32 = 450;
 
-/// GPUI's own "draw this window now" message.
-const FORCE_FRAME: u32 = WM_USER + 5;
-
 type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
 type InsertFn = unsafe extern "system-unwind" fn(usize, *const u8) -> usize;
+type SetDirtyFn = unsafe extern "system-unwind" fn(usize, usize);
 type DrawFn = unsafe extern "system-unwind" fn(
     usize,
     usize,
@@ -46,9 +44,19 @@ struct State {
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
-static DETOURS: OnceCell<[RawDetour; 2]> = OnceCell::new();
+static DETOURS: OnceCell<[RawDetour; 3]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static DRAW: AtomicUsize = AtomicUsize::new(0);
+static FORCE_FRAME: AtomicU32 = AtomicU32::new(0);
+static WINDOW_DRAW: AtomicUsize = AtomicUsize::new(0);
+static SET_DIRTY: AtomicUsize = AtomicUsize::new(0);
+static INVALIDATOR: AtomicUsize = AtomicUsize::new(0);
+/// GPUI's object for the main window, once a frame of it has been seen.
+static GPUI_WINDOW: AtomicUsize = AtomicUsize::new(0);
+/// Set while a frame is drawn: whether it got the menu, and whether the menu
+/// is still animating.
+static PAINTED: AtomicBool = AtomicBool::new(false);
+static MOVING: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static ORIGINAL_PROC: AtomicIsize = AtomicIsize::new(0);
 /// Nesting of the draw detour, and what the current frame has shown so far.
@@ -76,7 +84,15 @@ pub fn install(
     let draw = base + build.draw;
     let insert = base + build.insert_primitive;
 
-    for (address, expected) in [(draw, build.draw_prologue), (insert, build.insert_prologue)] {
+    let window_draw = base + build.window_draw;
+    let set_dirty = base + build.set_dirty;
+
+    for (address, expected) in [
+        (draw, build.draw_prologue),
+        (insert, build.insert_prologue),
+        (window_draw, build.window_draw_prologue),
+        (set_dirty, build.set_dirty_prologue),
+    ] {
         // SAFETY: the address lies in the code of the hash-verified executable.
         let actual = unsafe { std::slice::from_raw_parts(address as *const u8, expected.len()) };
         if actual != expected {
@@ -93,6 +109,9 @@ pub fn install(
         }))
         .map_err(|_| failed("menu already installed"))?;
     WINDOW.store(window.0 as isize, Relaxed);
+    FORCE_FRAME.store(build.force_frame, Relaxed);
+    SET_DIRTY.store(set_dirty, Relaxed);
+    INVALIDATOR.store(build.invalidator, Relaxed);
 
     // SAFETY: both targets are verified function entries and each replacement
     // has the target's calling convention and arguments.
@@ -101,9 +120,15 @@ pub fn install(
             .map_err(failed)?;
         let draw_detour =
             RawDetour::new(draw as *const (), on_draw as DrawFn as *const ()).map_err(failed)?;
+        let window_detour = RawDetour::new(
+            window_draw as *const (),
+            on_window_draw as DrawFn as *const (),
+        )
+        .map_err(failed)?;
+        WINDOW_DRAW.store(window_detour.trampoline() as *const () as usize, Relaxed);
         INSERT.store(insert_detour.trampoline() as *const () as usize, Relaxed);
         DRAW.store(draw_detour.trampoline() as *const () as usize, Relaxed);
-        [insert_detour, draw_detour]
+        [insert_detour, draw_detour, window_detour]
     };
     let detours = DETOURS.get_or_init(|| detours);
     for detour in detours {
@@ -175,6 +200,32 @@ unsafe extern "system-unwind" fn on_draw(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
+unsafe extern "system-unwind" fn on_window_draw(
+    window: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+    e: usize,
+    f: usize,
+    g: usize,
+    h: usize,
+) -> usize {
+    PAINTED.store(false, Relaxed);
+    // SAFETY: published by `install` before the detour was enabled.
+    let original: DrawFn = unsafe { std::mem::transmute(WINDOW_DRAW.load(Relaxed)) };
+    // SAFETY: forwards GPUI's own register and stack arguments.
+    let result = unsafe { original(window, b, c, d, e, f, g, h) };
+    if PAINTED.load(Relaxed) {
+        GPUI_WINDOW.store(window, Relaxed);
+        // Only now, after GPUI has cleared the flag for the finished frame.
+        if MOVING.load(Relaxed) {
+            mark_dirty(window);
+        }
+    }
+    result
+}
+
 /// Append the menu to the frame just drawn, if it is the main window's.
 fn paint_frame() {
     let scene = SCENE.load(Relaxed);
@@ -208,15 +259,36 @@ fn paint_frame() {
         // has the verified quad layout.
         unsafe { insert(scene, primitive.0.as_ptr()) };
     }
-    if moving {
-        request_frame();
-    }
+    PAINTED.store(true, Relaxed);
+    MOVING.store(moving, Relaxed);
 }
 
+fn mark_dirty(window: usize) {
+    // SAFETY: `window` is the live `Window` last drawn for the main window, and
+    // its invalidator pointer is at the verified offset.
+    let invalidator =
+        unsafe { *((window + INVALIDATOR.load(Relaxed)) as *const *const u8) } as usize;
+    // SAFETY: the borrow flag of the invalidator's `RefCell`.
+    let borrowed = unsafe { *((invalidator + 0x10) as *const usize) };
+    if borrowed != 0 {
+        return;
+    }
+    // SAFETY: published by `install`; this is the thread that draws the window.
+    let set_dirty: SetDirtyFn = unsafe { std::mem::transmute(SET_DIRTY.load(Relaxed)) };
+    // SAFETY: the invalidator is not borrowed.
+    unsafe { set_dirty(invalidator, 1) };
+}
+
+/// Ask for a new frame. Must run on the window's thread.
 fn request_frame() {
+    let gpui_window = GPUI_WINDOW.load(Relaxed);
+    if gpui_window != 0 {
+        mark_dirty(gpui_window);
+        return;
+    }
     let window = HWND(WINDOW.load(Relaxed) as *mut _);
     // SAFETY: posting to a window of this process; failure only skips a frame.
-    let _ = unsafe { PostMessageW(window, FORCE_FRAME, WPARAM(0), LPARAM(0)) };
+    let _ = unsafe { PostMessageW(window, FORCE_FRAME.load(Relaxed), WPARAM(0), LPARAM(0)) };
 }
 
 fn client_size() -> Option<(f32, f32)> {
@@ -271,6 +343,9 @@ fn handle_message(window: HWND, message: u32, lparam: LPARAM) -> Handled {
             | WM_NCHITTEST
     );
     let forward = Handled::Forward(lparam);
+    if message == WM_DESTROY {
+        GPUI_WINDOW.store(0, Relaxed);
+    }
     if !pointer {
         return forward;
     }
@@ -294,7 +369,9 @@ fn handle_message(window: HWND, message: u32, lparam: LPARAM) -> Handled {
     match message {
         WM_MOUSEMOVE => {
             state.menu.pointer_moved(x, y, width);
-            request_frame();
+            if state.menu.tick(0.0) {
+                request_frame();
+            }
             if captured {
                 // Tell Discord the pointer left, so nothing below stays hovered.
                 return Handled::Forward(LPARAM(-1));

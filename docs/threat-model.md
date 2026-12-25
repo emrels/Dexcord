@@ -90,7 +90,7 @@ The following controls are planned or assumed in documentation but are **not cur
 
 ### Native Layer and Host DLL
 
-- **In-process hooks**: the menu detours two GPUI functions and subclasses the main window, so a wrong layout can crash Discord. It sees drawing primitives and mouse messages, and records neither. There is no unload; restart Discord to remove it.
+- **In-process hooks**: the menu detours three GPUI functions, calls a fourth and subclasses the main window, so a wrong layout can crash Discord. It sees drawing primitives and mouse messages, and records neither. There is no unload; restart Discord to remove it.
 - **Injection mechanisms**: Standard DLL injection via `CreateRemoteThread` + `LoadLibraryW` in `dexcli::injector`. The `dexside` crate builds a `dwmapi.dll` side-load proxy, but no command deploys it, and `dwmapi.def` forwards each export to the DLL's own name, so it is not expected to work as written (not tested).
 - **No plugins inside Discord**: `dexhost` only reads plugin manifests and saves the enable/disable choice; plugins run in the proxy process.
 
