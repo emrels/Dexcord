@@ -21,6 +21,7 @@ use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, TRUE,
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -240,7 +241,9 @@ unsafe extern "system-unwind" fn on_draw_roots(
     SCENE.store(0, Relaxed);
     EXTENT.take();
     if let Some((width, _)) = client_size() {
-        TITLE_BAR.set(TitleBar::new(width, Menu::button_in(width)));
+        let scale = scale();
+        let button = Menu::button_in(width / scale).scaled(scale);
+        TITLE_BAR.set(TitleBar::new(width, button).with_scale(scale));
     }
     PAINTING.store(true, Relaxed);
     // SAFETY: published by `install` before the detour was enabled.
@@ -296,7 +299,10 @@ fn paint_frame() {
     let moving = state.menu.tick(elapsed.min(1.0 / 30.0));
 
     let State { menu, text, .. } = &mut *state;
-    menu.set_viewport(width, height);
+    // The menu is laid out in logical pixels, like the rest of Discord.
+    let scale = scale();
+    text.set_scale(scale);
+    menu.set_viewport(width / scale, height / scale);
     menu.set_title_bar(TITLE_BAR.get().shown());
     let mut quads: Vec<Quad> = Vec::new();
     menu.paint(text, &mut quads);
@@ -306,7 +312,7 @@ fn paint_frame() {
     // SAFETY: published by `install`.
     let insert: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
     for quad in &quads {
-        let primitive: Primitive = quad.to_primitive(mask);
+        let primitive: Primitive = quad.scaled(scale).to_primitive(mask);
         // SAFETY: `scene` received primitives during this frame and the value
         // has the verified quad layout.
         unsafe { insert(scene, primitive.0.as_ptr()) };
@@ -345,6 +351,17 @@ fn client_size() -> Option<(f32, f32)> {
     // SAFETY: `rect` is a valid output location.
     unsafe { GetClientRect(window, &mut rect) }.ok()?;
     Some((rect.right as f32, rect.bottom as f32))
+}
+
+/// Device pixels per logical pixel on the monitor the window is on.
+fn scale() -> f32 {
+    let window = HWND(WINDOW.load(Relaxed) as *mut _);
+    // SAFETY: asking about a window of this process; zero means it is gone.
+    let dpi = unsafe { GetDpiForWindow(window) };
+    if dpi == 0 {
+        return 1.0;
+    }
+    dpi as f32 / 96.0
 }
 
 unsafe extern "system" fn window_proc(
@@ -461,14 +478,15 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         let _ = unsafe { ScreenToClient(window, &mut point) };
         (x, y) = (point.x, point.y);
     }
-    let (x, y) = (x as f32, y as f32);
+    let scale = scale();
+    let (x, y) = (x as f32 / scale, y as f32 / scale);
     let Some((width, height)) = client_size() else {
         return forward;
     };
     let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
         return forward;
     };
-    state.menu.set_viewport(width, height);
+    state.menu.set_viewport(width / scale, height / scale);
     let captured = state.menu.captures(x, y);
 
     match message {

@@ -61,6 +61,16 @@ impl Rect {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
     }
+
+    /// The same area with every length multiplied by `factor`.
+    pub fn scaled(self, factor: f32) -> Self {
+        Self::new(
+            self.x * factor,
+            self.y * factor,
+            self.w * factor,
+            self.h * factor,
+        )
+    }
 }
 
 /// Two colors blended across a quad; `angle` is in CSS degrees, so 90 runs
@@ -128,6 +138,16 @@ impl Quad {
     pub const fn bordered(mut self, width: f32, color: Hsla) -> Self {
         self.border_width = width;
         self.border_color = color;
+        self
+    }
+
+    /// Turn a quad laid out in logical pixels into one in device pixels.
+    pub fn scaled(mut self, factor: f32) -> Self {
+        self.bounds = self.bounds.scaled(factor);
+        self.clip = self.clip.map(|clip| clip.scaled(factor));
+        self.radius *= factor;
+        self.border_width *= factor;
+        self.blur = self.blur.map(|blur| blur * factor);
         self
     }
 

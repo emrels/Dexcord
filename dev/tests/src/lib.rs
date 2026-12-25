@@ -23,6 +23,8 @@ mod dexnative_gate;
 #[cfg(test)]
 mod dexnative_menu;
 #[cfg(test)]
+mod dexnative_scale;
+#[cfg(test)]
 mod dexnative_settings;
 #[cfg(test)]
 mod dexnative_sound;
