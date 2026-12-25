@@ -1,6 +1,9 @@
 //! Draws the management menu from inside Discord: entry detours capture and
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
+mod input;
+mod window;
+
 use crate::audio;
 use crate::builds::Build;
 use crate::ui::frame::FrameExtent;
@@ -10,24 +13,20 @@ use crate::ui::text::TextPainter;
 use crate::ui::theme::{Theme, QUAD_SIZE};
 use crate::ui::titlebar::TitleBar;
 use dexcore::{DexError, DexResult};
+use input::window_proc;
 use once_cell::sync::OnceCell;
 use parking_lot::{Mutex, RwLock};
 use retour::RawDetour;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
+use window::{client_size, main_window, scale};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
-use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Smallest client area taken to be Discord's main window.
-const MIN_WIDTH: i32 = 800;
-const MIN_HEIGHT: i32 = 450;
+pub use window::has_window;
 
 type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
 type InsertFn = unsafe extern "system-unwind" fn(usize, *const u8) -> usize;
@@ -347,233 +346,4 @@ fn request_frame() {
     let window = HWND(WINDOW.load(Relaxed) as *mut _);
     // SAFETY: posting to a window of this process; failure only skips a frame.
     let _ = unsafe { PostMessageW(window, FORCE_FRAME.load(Relaxed), WPARAM(0), LPARAM(0)) };
-}
-
-fn client_size() -> Option<(f32, f32)> {
-    let window = HWND(WINDOW.load(Relaxed) as *mut _);
-    let mut rect = RECT::default();
-    // SAFETY: `rect` is a valid output location.
-    unsafe { GetClientRect(window, &mut rect) }.ok()?;
-    Some((rect.right as f32, rect.bottom as f32))
-}
-
-/// Device pixels per logical pixel on the monitor the window is on.
-fn scale() -> f32 {
-    let window = HWND(WINDOW.load(Relaxed) as *mut _);
-    // SAFETY: asking about a window of this process; zero means it is gone.
-    let dpi = unsafe { GetDpiForWindow(window) };
-    if dpi == 0 {
-        return 1.0;
-    }
-    dpi as f32 / 96.0
-}
-
-unsafe extern "system" fn window_proc(
-    window: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    let enable = ENABLE.load(Relaxed);
-    if enable != 0 && message == enable {
-        let enabled = DETOURS.get().is_some_and(|detours| {
-            // SAFETY: the trampolines are published, so the hooks may run at
-            // once; this thread is not inside either function's first bytes.
-            detours
-                .iter()
-                .all(|detour| unsafe { detour.enable() }.is_ok())
-        });
-        watch_keys();
-        return LRESULT(isize::from(enabled));
-    }
-    let handled = std::panic::catch_unwind(|| handle_message(window, message, wparam, lparam));
-    let lparam = match handled {
-        Ok(Handled::Consumed(result)) => return LRESULT(result),
-        Ok(Handled::Forward(lparam)) => lparam,
-        Err(_) => lparam,
-    };
-    // SAFETY: the stored value is the window's previous procedure.
-    let original: WNDPROC = unsafe { std::mem::transmute(ORIGINAL_PROC.load(Relaxed)) };
-    // SAFETY: forwards the message to that procedure.
-    unsafe { CallWindowProcW(original, window, message, wparam, lparam) }
-}
-
-/// GPUI takes key presses out of the message loop before the window procedure
-/// sees them, so the open menu takes them as they leave the queue.
-fn watch_keys() {
-    // SAFETY: a hook on the calling thread only, with a procedure that lives as
-    // long as the process. Without it the menu still closes with the mouse.
-    let hooked =
-        unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_queued), None, GetCurrentThreadId()) };
-    if let Err(e) = hooked {
-        tracing::warn!("Keys will reach Discord behind the open menu: {e}");
-    }
-}
-
-unsafe extern "system" fn on_queued(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && wparam.0 == PM_REMOVE.0 as usize {
-        // SAFETY: Windows passes the message being retrieved, which a hook may
-        // rewrite.
-        let message = unsafe { &mut *(lparam.0 as *mut MSG) };
-        if message.hwnd.0 as isize == WINDOW.load(Relaxed) {
-            let (kind, key) = (message.message, message.wParam.0);
-            if std::panic::catch_unwind(|| take_key(kind, key)).unwrap_or(false) {
-                // Nothing is typed either: characters come from the key press.
-                message.message = WM_NULL;
-            }
-        }
-    }
-    // SAFETY: forwards the hook's own arguments.
-    unsafe { CallNextHookEx(None, code, wparam, lparam) }
-}
-
-/// Whether the menu keeps this key message from Discord; `Esc` closes it.
-fn take_key(message: u32, key: usize) -> bool {
-    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
-        return false;
-    };
-    if !state.menu.takes_key(message, key) {
-        return false;
-    }
-    if message == WM_KEYDOWN && key == usize::from(VK_ESCAPE.0) {
-        state.menu.escape();
-        request_frame();
-    }
-    true
-}
-
-enum Handled {
-    Consumed(isize),
-    Forward(LPARAM),
-}
-
-fn point_of(lparam: LPARAM) -> (i32, i32) {
-    let packed = lparam.0 as u32;
-    (
-        i32::from(packed as u16 as i16),
-        i32::from((packed >> 16) as u16 as i16),
-    )
-}
-
-fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Handled {
-    let pointer = matches!(
-        message,
-        WM_MOUSEMOVE
-            | WM_LBUTTONDOWN
-            | WM_LBUTTONUP
-            | WM_LBUTTONDBLCLK
-            | WM_RBUTTONDOWN
-            | WM_RBUTTONUP
-            | WM_MBUTTONDOWN
-            | WM_XBUTTONDOWN
-            | WM_MOUSEWHEEL
-            | WM_MOUSEHWHEEL
-            | WM_NCHITTEST
-    );
-    let forward = Handled::Forward(lparam);
-    if !pointer {
-        return forward;
-    }
-    let (mut x, mut y) = point_of(lparam);
-    if matches!(message, WM_NCHITTEST | WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
-        // These carry screen coordinates.
-        let mut point = POINT { x, y };
-        // SAFETY: `point` is a valid in/out location.
-        let _ = unsafe { ScreenToClient(window, &mut point) };
-        (x, y) = (point.x, point.y);
-    }
-    let scale = scale();
-    let (x, y) = (x as f32 / scale, y as f32 / scale);
-    let Some((width, height)) = client_size() else {
-        return forward;
-    };
-    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
-        return forward;
-    };
-    state.menu.set_viewport(width / scale, height / scale);
-    let captured = state.menu.captures(x, y);
-
-    match message {
-        WM_MOUSEMOVE => {
-            state.menu.pointer_moved(x, y);
-            if !MOVING.load(Relaxed) && state.menu.tick(0.0) {
-                request_frame();
-            }
-            // A drag that began in Discord (left button still held) goes on.
-            let dragging_discord = wparam.0 & 1 != 0 && !state.pressed;
-            if captured && !dragging_discord {
-                // Tell Discord the pointer left, so nothing below stays hovered.
-                return Handled::Forward(LPARAM(-1));
-            }
-        }
-        // The button sits on the draggable title bar; claim it as client area.
-        // Nothing else, so the window can still be resized by its edges.
-        WM_NCHITTEST if state.menu.on_button(x, y) => return Handled::Consumed(HTCLIENT as isize),
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let action = state.menu.click(x, y);
-            if state.menu.take_chime() {
-                audio::play();
-            }
-            if let Some(action) = action {
-                (state.on_action)(&action);
-            }
-            request_frame();
-            state.pressed = captured;
-            if captured {
-                return Handled::Consumed(0);
-            }
-        }
-        // Only the release of a press the menu took is its own.
-        WM_LBUTTONUP if state.pressed => {
-            state.pressed = false;
-            return Handled::Consumed(0);
-        }
-        WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL
-            if captured =>
-        {
-            return Handled::Consumed(0)
-        }
-        _ => {}
-    }
-    forward
-}
-
-/// The largest visible top-level window of this process.
-fn main_window() -> Option<HWND> {
-    unsafe extern "system" fn visit(window: HWND, best: LPARAM) -> BOOL {
-        let mut owner = 0;
-        let mut rect = RECT::default();
-        // SAFETY: `best` is the pointer passed to `EnumWindows` below, and the
-        // other arguments are valid output locations.
-        unsafe {
-            GetWindowThreadProcessId(window, Some(&mut owner));
-            if owner == GetCurrentProcessId()
-                && IsWindowVisible(window).as_bool()
-                && GetClientRect(window, &mut rect).is_ok()
-            {
-                let best = &mut *(best.0 as *mut (i64, usize));
-                let area = i64::from(rect.right) * i64::from(rect.bottom);
-                if area > best.0 {
-                    *best = (area, window.0 as usize);
-                }
-            }
-        }
-        TRUE
-    }
-
-    let mut best = (0i64, 0usize);
-    // SAFETY: `visit` only uses the pointer during this call.
-    unsafe { EnumWindows(Some(visit), LPARAM(&mut best as *mut _ as isize)) }.ok()?;
-    (best.1 != 0).then_some(HWND(best.1 as *mut _))
-}
-
-/// Whether this process shows its main window yet, not just the small one
-/// Discord displays while starting.
-pub fn has_window() -> bool {
-    main_window().is_some_and(|window| {
-        let mut rect = RECT::default();
-        // SAFETY: `rect` is a valid output location.
-        let shown = unsafe { GetClientRect(window, &mut rect) }.is_ok();
-        shown && rect.right >= MIN_WIDTH && rect.bottom >= MIN_HEIGHT
-    })
 }
