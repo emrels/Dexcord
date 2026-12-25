@@ -418,7 +418,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             | WM_LBUTTONDBLCLK
             | WM_RBUTTONDOWN
             | WM_RBUTTONUP
+            | WM_MBUTTONDOWN
             | WM_MOUSEWHEEL
+            | WM_MOUSEHWHEEL
             | WM_NCHITTEST
     );
     let forward = Handled::Forward(lparam);
@@ -426,8 +428,8 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         return forward;
     }
     let (mut x, mut y) = point_of(lparam);
-    if matches!(message, WM_NCHITTEST | WM_MOUSEWHEEL) {
-        // These two carry screen coordinates.
+    if matches!(message, WM_NCHITTEST | WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+        // These carry screen coordinates.
         let mut point = POINT { x, y };
         // SAFETY: `point` is a valid in/out location.
         let _ = unsafe { ScreenToClient(window, &mut point) };
@@ -457,7 +459,10 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             }
         }
         // The button sits on the draggable title bar; claim it as client area.
-        WM_NCHITTEST if captured => return Handled::Consumed(HTCLIENT as isize),
+        // Nothing else, so the window can still be resized by its edges.
+        WM_NCHITTEST if state.menu.button_rect().contains(x, y) => {
+            return Handled::Consumed(HTCLIENT as isize)
+        }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let action = state.menu.click(x, y);
             if let Some(action) = action {
@@ -474,7 +479,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             state.pressed = false;
             return Handled::Consumed(0);
         }
-        WM_RBUTTONDOWN | WM_MOUSEWHEEL if captured => return Handled::Consumed(0),
+        WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL if captured => {
+            return Handled::Consumed(0)
+        }
         _ => {}
     }
     forward
