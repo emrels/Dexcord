@@ -15,6 +15,8 @@ mod dexcli_plugins;
 #[cfg(test)]
 mod dexcore;
 #[cfg(test)]
+mod dexnative_frame;
+#[cfg(test)]
 mod dexnative_gate;
 #[cfg(test)]
 mod dexnative_menu;

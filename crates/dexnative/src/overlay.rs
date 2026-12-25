@@ -3,6 +3,7 @@
 
 use crate::audio;
 use crate::builds::Build;
+use crate::ui::frame::FrameExtent;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::quad::{Primitive, Quad, Rect};
 use crate::ui::text::TextPainter;
@@ -70,8 +71,9 @@ static ORIGINAL_PROC: AtomicIsize = AtomicIsize::new(0);
 /// Set while a frame is painted, and what it has shown so far.
 static PAINTING: AtomicBool = AtomicBool::new(false);
 static SCENE: AtomicUsize = AtomicUsize::new(0);
-static FRAME_RIGHT: AtomicU32 = AtomicU32::new(0);
 thread_local! {
+    /// How far the frame being painted reaches.
+    static EXTENT: Cell<FrameExtent> = Cell::default();
     /// What the frame being painted shows of the title bar.
     static TITLE_BAR: Cell<TitleBar> = Cell::default();
     /// The closed menu's button, ready to go into that bar.
@@ -203,17 +205,9 @@ unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -
             return 0;
         }
         SCENE.store(scene, Relaxed);
-        // SAFETY: GPUI passes a whole primitive; its content mask starts at 0x20.
-        let (x, w) = unsafe {
-            (
-                primitive.add(0x20).cast::<f32>().read_unaligned(),
-                primitive.add(0x28).cast::<f32>().read_unaligned(),
-            )
-        };
-        let right = x + w;
-        if right > f32::from_bits(FRAME_RIGHT.load(Relaxed)) {
-            FRAME_RIGHT.store(right.to_bits(), Relaxed);
-        }
+        let mut extent = EXTENT.get();
+        extent.observe(kind, field);
+        EXTENT.set(extent);
         let mut bar = TITLE_BAR.get();
         bar_appeared = bar.observe(kind, field);
         TITLE_BAR.set(bar);
@@ -265,7 +259,7 @@ unsafe extern "system-unwind" fn on_draw_roots(
     h: usize,
 ) -> usize {
     SCENE.store(0, Relaxed);
-    FRAME_RIGHT.store(0, Relaxed);
+    EXTENT.take();
     if let Some((width, height)) = client_size() {
         TITLE_BAR.set(TitleBar::new(width, Menu::button_in(width)));
         let _ = std::panic::catch_unwind(|| prepare_button(width, height));
@@ -324,8 +318,7 @@ fn paint_frame() {
     let Some((width, height)) = client_size() else {
         return;
     };
-    let seen = f32::from_bits(FRAME_RIGHT.load(Relaxed));
-    if scene == 0 || (seen - width).abs() > 2.0 {
+    if scene == 0 || !EXTENT.get().fills(width) {
         return;
     }
     let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
