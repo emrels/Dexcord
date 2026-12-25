@@ -1,53 +1,11 @@
 //! Dexcord host DLL - injected into Discord process.
-//! Embeds Wasmtime for plugin runtime and bridges to native GPUI bindings.
+//! Installs the native management menu on verified builds.
 
 pub mod bootstrap;
-pub mod host_functions;
-pub mod plugin_host;
-
 use bootstrap::initialize;
-use dexcore::{init_logging, DexResult};
-use once_cell::sync::OnceCell;
-use parking_lot::RwLock;
-use std::sync::Arc;
+use dexcore::init_logging;
 use tracing::{error, info};
 use windows::Win32::Foundation::TRUE;
-
-static HOST: OnceCell<RwLock<Option<Arc<HostContext>>>> = OnceCell::new();
-
-/// Host context shared across the injected DLL.
-pub struct HostContext {
-    pub native: Option<dexnative::NativeLayer>,
-    pub plugin_host: plugin_host::PluginHost,
-}
-
-impl HostContext {
-    /// Initialize the host context with an optional pre-initialized native layer.
-    pub fn new(native: Option<dexnative::NativeLayer>) -> DexResult<Self> {
-        info!(
-            "Initializing Dexcord host context (native: {})",
-            native.is_some()
-        );
-
-        let plugin_host =
-            plugin_host::PluginHost::new(native.as_ref().map(|n| Arc::new(n.gpui.clone())))?;
-
-        Ok(Self {
-            native,
-            plugin_host,
-        })
-    }
-
-    /// Get the global host context.
-    pub fn global() -> Option<Arc<Self>> {
-        HOST.get()?.read().clone()
-    }
-
-    /// Set the global host context.
-    pub fn set_global(ctx: Arc<Self>) {
-        HOST.get_or_init(|| RwLock::new(None)).write().replace(ctx);
-    }
-}
 
 /// DLL entry point (Windows).
 ///
