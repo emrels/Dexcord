@@ -133,9 +133,8 @@ pub fn cert_der_to_pem(der: &[u8]) -> String {
 
 fn ensure_ca_pem(cert_path: &Path, cert_der: &[u8]) -> DexResult<()> {
     let pem_path = cert_path.with_extension("pem");
-    if !pem_path.exists() {
-        fs::write(pem_path, cert_der_to_pem(cert_der))?;
-    }
+    // Always rewritten: a regenerated CA must not leave the old one here.
+    fs::write(pem_path, cert_der_to_pem(cert_der))?;
     Ok(())
 }
 

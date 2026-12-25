@@ -109,6 +109,22 @@ updates:
       prefix: "chore(deps):"
       prefix-development: "chore(deps-dev):"
 
+  # Plugin: dexcord-no-analytics
+  - package-ecosystem: "cargo"
+    directory: "/plugins/dexcord-no-analytics"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Istanbul"
+    labels:
+      - "dependencies"
+      - "cargo"
+      - "plugin-no-analytics"
+    commit-message:
+      prefix: "chore(deps):"
+      prefix-development: "chore(deps-dev):"
+
   # Plugin: dexcord-theme
   - package-ecosystem: "cargo"
     directory: "/plugins/dexcord-theme"

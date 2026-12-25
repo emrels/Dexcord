@@ -1,7 +1,7 @@
 //! Dexcord CLI entry point.
 
 use clap::{Parser, Subcommand};
-use dexcli::{enabled_plugins, launch, open_plugin_loader, run_launch};
+use dexcli::{enabled_plugins, launch, open_plugin_loader, persist_ca, run_launch};
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
 use dexplugin::manifest::{resolve_wasm_path, PluginManifest};
 use dexproxy::PluginProxyInterceptor;
@@ -69,6 +69,11 @@ enum Commands {
         /// Disable native injection (safe mode)
         #[arg(long)]
         no_native: bool,
+
+        /// Only add the menu: no proxy, so plugins do not run and no
+        /// certificate is needed
+        #[arg(long, conflicts_with_all = ["no_native", "no_plugins"])]
+        no_proxy: bool,
 
         /// Disable plugin loading (minimal safe mode)
         #[arg(long)]
@@ -144,8 +149,15 @@ async fn main() -> DexResult<()> {
         Commands::Launch {
             discord_path,
             no_native,
+            no_proxy,
             no_plugins,
-        } => run_launch(discord_path, no_native, no_plugins, &config_path, &config).await,
+        } => {
+            if no_proxy {
+                launch::launch_menu_only(discord_path, &config).await
+            } else {
+                run_launch(discord_path, no_native, no_plugins, &config_path, &config).await
+            }
+        }
         Commands::Plugin { command } => cmd_plugin(command, &config).await,
         Commands::Check { discord_path } => cmd_check(discord_path, &config).await,
         Commands::Status => cmd_status(&config).await,
@@ -272,6 +284,7 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
     let mut proxy_config = config.proxy.clone();
     proxy_config.port = port;
     proxy_config.bind_addr = bind;
+    persist_ca(&mut proxy_config, &dexcore::data_dir());
 
     let mut full_config = config.clone();
     full_config.proxy = proxy_config;

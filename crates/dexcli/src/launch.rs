@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tracing::{error, info, warn};
 
-use crate::injector::inject_dll;
+use crate::injector::inject_until_loaded;
 
 /// Resolve the Discord Phoenix executable to launch.
 ///
@@ -128,6 +128,38 @@ pub fn proxy_command_args(
     args
 }
 
+/// Start Phoenix directly and inject the native layer. Nothing is proxied, so
+/// there is no process to keep running afterwards.
+pub async fn launch_menu_only(discord_path: Option<PathBuf>, config: &DexConfig) -> DexResult<()> {
+    let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let phoenix = resolve_phoenix_executable(
+        discord_path.as_deref(),
+        config.proxy.discord_path.as_deref(),
+        local_app_data.as_deref(),
+    )?;
+    let dexhost = std::env::current_exe()?.with_file_name("dexhost.dll");
+    if !dexhost.exists() {
+        return Err(DexError::config(
+            "dexhost.dll not found next to dexcli; build the workspace first",
+        ));
+    }
+
+    let mut command = tokio::process::Command::new(&phoenix);
+    if let Some(parent) = phoenix.parent() {
+        command.current_dir(parent);
+    }
+    let discord = command.spawn()?;
+    let pid = discord
+        .id()
+        .ok_or_else(|| DexError::injection("Failed to get Discord process ID".to_string()))?;
+
+    // Give Discord a moment to load its initial modules.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    inject_until_loaded(pid, &dexhost)?;
+    println!("Discord started with the Dexcord menu (PID: {pid})");
+    Ok(())
+}
+
 /// Run the launch flow: spawn the proxy child process, wait for it
 /// to accept connections, launch Phoenix with `--proxy-server`, optionally
 /// inject the native layer, and terminate both processes when Phoenix exits
@@ -210,7 +242,7 @@ pub async fn run_launch(
 
         if dexhost_path.exists() {
             info!("Injecting native layer from {}", dexhost_path.display());
-            match inject_dll(discord_pid, &dexhost_path) {
+            match inject_until_loaded(discord_pid, &dexhost_path) {
                 Ok(()) => {
                     info!("Native layer injected successfully");
                     println!("Native layer: injected");

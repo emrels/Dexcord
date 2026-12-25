@@ -1,0 +1,10 @@
+package dexcord:no-analytics@0.1.0;
+
+use dexcord:plugin/log@0.1.0;
+
+world no-analytics {
+    import log;
+
+    export init: func();
+    export on-rest-request: func(request-json: string) -> string;
+}

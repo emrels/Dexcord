@@ -1,0 +1,65 @@
+// Dexcord plugin WIT contract (copy for plugin use).
+//
+// Host-imported interfaces are capability-gated: the runtime only registers an
+// interface when the plugin manifest declares the matching capability.
+//
+// - `log`      -> always available
+// - `settings` -> always available (plugin-scoped)
+// - `storage`  -> `storage` capability
+// - `timers`   -> `timers` capability
+// - `http`     -> `http` capability
+// - `websocket` -> `web-socket` capability (manifest name)
+//
+// Host-called exports: the proxy interceptor instantiates plugins declaring
+// `gateway` or `rest` and calls matching exports present on the plugin.
+// Per-export capability checks are not enforced yet.
+
+package dexcord:plugin@0.1.0;
+
+/// Structured logging available to every plugin.
+interface log {
+  /// `level` is 0=trace, 1=debug, 2=info, 3=warn, 4=error.
+  /// Messages are truncated by the host; never log tokens or secrets.
+  log: func(level: u32, message: string);
+}
+
+/// Plugin-scoped persistent settings (string key/value; JSON when structured).
+interface settings {
+  /// Returns an empty string when the key has no value.
+  get: func(key: string) -> string;
+  /// Stores (or replaces) a string value.
+  set: func(key: string, value: string);
+}
+
+/// Plugin-scoped key-value storage gated by the `storage` capability.
+interface storage {
+  /// Returns an empty string when the key has no value.
+  get: func(key: string) -> string;
+  /// Stores (or replaces) a string value.
+  set: func(key: string, value: string);
+  /// Removes a key if present.
+  delete: func(key: string);
+}
+
+/// Clock access gated by the `timers` capability.
+interface timers {
+  /// Milliseconds since the Unix epoch.
+  now-millis: func() -> u64;
+}
+
+/// External HTTP access gated by the `http` capability.
+///
+/// Request envelope (JSON): `{"method","url","headers","body"}`.
+/// Response envelope (JSON): `{"status","headers","body"}` or `{"error"}`.
+interface http {
+  request: func(request: string) -> string;
+}
+
+/// External WebSocket access gated by the `web-socket` capability.
+///
+/// Every call returns a JSON envelope; failures use `{"error"}`.
+interface websocket {
+  connect: func(url: string) -> string;
+  send: func(id: string, payload: string) -> string;
+  close: func(id: string);
+}

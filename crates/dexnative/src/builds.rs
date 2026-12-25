@@ -1,0 +1,59 @@
+//! Discord builds whose addresses and layouts were verified on the real binary.
+//!
+//! A build is identified by the BLAKE3 hash of `Discord.exe`, so an update
+//! never inherits another build's addresses.
+
+/// Addresses (relative to the module base) needed to draw inside one build.
+#[derive(Debug)]
+pub struct Build {
+    pub version: &'static str,
+    pub hash: &'static str,
+    /// The outermost paint call of a frame; primitives added when it returns
+    /// land on top of the frame.
+    pub draw: usize,
+    /// First bytes of `draw`, checked before it is patched.
+    pub draw_prologue: [u8; 16],
+    /// `Scene::insert_primitive`.
+    pub insert_primitive: usize,
+    pub insert_prologue: [u8; 16],
+    /// `Window::draw`, whose first argument is the window.
+    pub window_draw: usize,
+    pub window_draw_prologue: [u8; 16],
+    /// `WindowInvalidator::set_dirty`: asks for an ordinary, cached redraw on
+    /// the next frame.
+    pub set_dirty: usize,
+    pub set_dirty_prologue: [u8; 16],
+    /// Offset in `Window` of the pointer to its invalidator, whose borrow flag
+    /// is at `0x10`.
+    pub invalidator: usize,
+    /// Window message on which GPUI redraws from scratch; slow, so it is only
+    /// used to obtain the first frame.
+    pub force_frame: u32,
+}
+
+pub const VERIFIED_BUILDS: &[Build] = &[Build {
+    version: "2.0.102170",
+    hash: "fa8f548f406bbd7cae866d4c906e487738d8b76a476d1ff2a1d4fcb9e580a8eb",
+    draw: 0x0b98_bbf0,
+    draw_prologue: [
+        0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec,
+        0x58,
+    ],
+    insert_primitive: 0x0b8c_84a0,
+    insert_prologue: [
+        0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0x50, 0x01,
+        0x00,
+    ],
+    window_draw: 0x0b96_d590,
+    window_draw_prologue: [
+        0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec,
+        0x48,
+    ],
+    set_dirty: 0x0b90_9440,
+    set_dirty_prologue: [
+        0x55, 0x56, 0x53, 0x48, 0x83, 0xec, 0x60, 0x48, 0x8d, 0x6c, 0x24, 0x60, 0x48, 0xc7, 0x45,
+        0xf8,
+    ],
+    invalidator: 0x3980,
+    force_frame: 0x82b7,
+}];

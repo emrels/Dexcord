@@ -10,13 +10,8 @@ description = "Injected host DLL for Dexcord (Wasmtime embedder + native bridge)
 dexcore = { path = "../dexcore", version = "0.1.0" }
 dexplugin = { path = "../dexplugin", version = "0.1.0" }
 dexnative = { path = "../dexnative", version = "0.1.0" }
-anyhow = { workspace = true }
-wasmtime = { workspace = true }
-parking_lot = { workspace = true }
-once_cell = { workspace = true }
 tracing = { workspace = true }
 windows = { workspace = true }
-tokio = { workspace = true }
 
 [lib]
 crate-type = ["cdylib", "staticlib"]

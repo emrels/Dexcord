@@ -1,49 +1,35 @@
-//! Dexcord native layer: signature scanning, GPUI FFI, and UI injection.
+//! Dexcord native layer: draws Dexcord's interface inside Discord's GPUI
+//! renderer on builds that were verified.
 
-pub mod gpui;
-pub mod scan;
-pub mod signatures;
+pub mod builds;
+#[cfg(windows)]
+pub mod overlay;
+pub mod ui;
 
+use builds::{Build, VERIFIED_BUILDS};
 use dexcore::{DexError, DexResult};
+use std::path::Path;
 
-/// BLAKE3 hashes of the `Discord.exe` builds whose native addresses and call
-/// signatures have been verified. Empty until a build passes live validation.
-const VERIFIED_BUILDS: &[&str] = &[];
-
-/// Native layer initialization result.
+/// A running Discord binary the native layer knows how to draw into.
+#[derive(Debug)]
 pub struct NativeLayer {
-    pub gpui: gpui::GpuiBindings,
-    pub signatures: signatures::SignatureDatabase,
+    pub build: &'static Build,
 }
 
 impl NativeLayer {
-    /// Initialize the native layer by scanning Discord binary.
-    pub fn initialize(discord_path: &std::path::Path) -> DexResult<Self> {
-        require_verified_build(discord_path)?;
-        let signatures = signatures::SignatureDatabase::scan(discord_path)?;
-        let gpui = gpui::GpuiBindings::resolve(&signatures)?;
+    /// Identify `discord_path`, refusing any build that has not been verified:
+    /// an unverified address must never be patched or called.
+    pub fn initialize(discord_path: &Path) -> DexResult<Self> {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update_reader(std::fs::File::open(discord_path)?)?;
+        let hash = hasher.finalize().to_hex().to_string();
 
-        Ok(Self { gpui, signatures })
+        VERIFIED_BUILDS
+            .iter()
+            .find(|build| build.hash == hash)
+            .map(|build| Self { build })
+            .ok_or_else(|| DexError::SignatureScan {
+                reason: format!("unverified Discord build {}", &hash[..16]),
+            })
     }
-
-    /// Check if native layer is compatible with current Discord version.
-    pub fn check_compatibility(&self, discord_path: &std::path::Path) -> DexResult<bool> {
-        let current = signatures::SignatureDatabase::scan(discord_path)?;
-        Ok(self.signatures.matches(&current))
-    }
-}
-
-/// Refuse any build that has not been verified, before an address is derived
-/// from it: an unverified address must never be called.
-fn require_verified_build(discord_path: &std::path::Path) -> DexResult<()> {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update_reader(std::fs::File::open(discord_path)?)?;
-    let hash = hasher.finalize().to_hex().to_string();
-
-    if VERIFIED_BUILDS.contains(&hash.as_str()) {
-        return Ok(());
-    }
-    Err(DexError::SignatureScan {
-        reason: format!("unverified Discord build {}", &hash[..16]),
-    })
 }

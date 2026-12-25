@@ -139,8 +139,13 @@ pub fn inject_dll(pid: u32, dll_path: &Path) -> DexResult<()> {
     }
     .map_err(|e| DexError::injection(format!("Failed to open process: {e}")))?;
 
-    // Allocate memory in target process for the DLL path
-    let path_bytes = (dll_path_str.to_string() + "\0").into_bytes();
+    // Allocate memory in target process for the DLL path, as the UTF-16
+    // string `LoadLibraryW` reads.
+    let path_bytes: Vec<u8> = dll_path_str
+        .encode_utf16()
+        .chain(Some(0))
+        .flat_map(u16::to_le_bytes)
+        .collect();
     let remote_path = unsafe {
         VirtualAllocEx(
             process_handle,
@@ -217,6 +222,27 @@ pub fn inject_dll(pid: u32, dll_path: &Path) -> DexResult<()> {
 
     info!("DLL injection completed successfully");
     Ok(())
+}
+
+/// Inject `dll_path`, retrying until the module is really there: a load made
+/// while the target is still starting can fail without any error.
+pub fn inject_until_loaded(pid: u32, dll_path: &Path) -> DexResult<()> {
+    let name = dll_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| DexError::injection("DLL path has no file name"))?;
+    for _ in 0..30 {
+        inject_dll(pid, dll_path)?;
+        // Listing modules fails while a process is still loading them, so
+        // an error only means "look again".
+        if matches!(find_module_base_address(pid, name), Ok(Some(_))) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    Err(DexError::injection(format!(
+        "{name} did not load into process {pid}"
+    )))
 }
 
 /// Wait for a process to start and return its PID.

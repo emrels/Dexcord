@@ -17,6 +17,8 @@ mod dexcore;
 #[cfg(test)]
 mod dexnative_gate;
 #[cfg(test)]
+mod dexnative_menu;
+#[cfg(test)]
 mod dexplugin_runtime;
 #[cfg(test)]
 mod dexproxy;
@@ -28,5 +30,7 @@ mod gateway_test_plugin;
 mod loader;
 #[cfg(test)]
 mod manifest;
+#[cfg(test)]
+mod no_analytics_plugin;
 #[cfg(test)]
 mod settings;

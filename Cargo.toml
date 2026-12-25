@@ -37,9 +37,6 @@ reqwest = { version = "0.12", features = ["rustls-tls", "json", "cookies", "gzip
 http = "1.0"
 url = "2.5"
 
-# Binary parsing
-goblin = "0.9"
-
 # WASM
 # Pinned to the supported LTS line. Versions before 35 abort on Windows when a
 # guest trap is raised from a host/libcall frame (the old setjmp/longjmp trap
@@ -65,7 +62,8 @@ directories = "5.0"
 strip = true
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# Unwinding lets the hooks inside Discord catch their own panics.
+panic = "unwind"
 
 [profile.dev]
 debug = true
