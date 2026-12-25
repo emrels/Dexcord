@@ -1,5 +1,6 @@
 //! Management menu behavior, its light and the primitive encoding.
 
+use dexnative::ui::aura::Aura;
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow, REST_AFTER, TITLE_BAR};
 use dexnative::ui::palette::Palette;
 use dexnative::ui::quad::{Hsla, Quad, Rect};
@@ -143,6 +144,36 @@ fn every_frame_of_the_opening_stays_affordable() {
 }
 
 #[test]
+fn edges_light_up_only_once_the_wave_reaches_them() {
+    // Lights of the window border on its right and on its left edge.
+    let lit = |age: f32| {
+        let mut quads = Vec::new();
+        Aura {
+            size: (WIDTH, HEIGHT),
+            origin: (WIDTH - 230.0, 17.0),
+            palette: Palette::default(),
+            age,
+            flow: 0.0,
+            strength: 1.0,
+        }
+        .paint(&mut quads);
+        let at = |x: f32| {
+            quads
+                .iter()
+                .filter(|q| q.blur == Some(8.0))
+                .filter(|q| (q.bounds.x + q.bounds.w / 2.0 - x).abs() < 1.0)
+                .count()
+        };
+        (at(WIDTH), at(0.0))
+    };
+
+    let (right, left) = lit(0.25);
+    assert!(right > 0 && left == 0, "{right} {left}");
+    let (right, left) = lit(2.0);
+    assert!(right > 0 && left > 0);
+}
+
+#[test]
 fn quad_is_encoded_at_the_offsets_gpui_reads() {
     let quad = Quad::fill(Rect::new(1.0, 2.0, 3.0, 4.0), Hsla::new(0.1, 0.2, 0.3, 0.4))
         .rounded(5.0)
@@ -219,7 +250,7 @@ fn dump_menu_frames() {
 
     let mut bytes = Vec::new();
     let mut age = 0.0;
-    for target in [0.18f32, 0.4, 0.7, 2.5] {
+    for target in [0.15f32, 0.4, 0.75, 2.5] {
         while age < target {
             menu.tick(1.0 / 120.0);
             age += 1.0 / 120.0;

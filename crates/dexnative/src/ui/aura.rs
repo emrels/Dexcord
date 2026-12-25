@@ -6,7 +6,7 @@ use super::quad::{Hsla, Quad, Rect};
 use std::f32::consts::TAU;
 
 /// Seconds the wave needs to leave the window.
-const WAVE: f32 = 1.15;
+const WAVE: f32 = 1.35;
 
 /// What one frame of the light looks like.
 pub struct Aura {
@@ -44,11 +44,11 @@ impl Aura {
     /// How far the wave front is `age` seconds after the start.
     fn front(&self, age: f32) -> f32 {
         let t = (age / WAVE).clamp(0.0, 1.0);
-        (self.reach() + 120.0) * (0.35 * t + 0.65 * (1.0 - (1.0 - t).powi(3)))
+        (self.reach() + 120.0) * (0.55 * t + 0.45 * (1.0 - (1.0 - t).powi(3)))
     }
 
     fn wave(&self, out: &mut Vec<Quad>) {
-        let fade = (1.0 - smooth(0.55, WAVE, self.age)) * self.strength;
+        let fade = (1.0 - smooth(0.7 * WAVE, 1.1 * WAVE, self.age)) * self.strength;
         if fade <= 0.001 {
             return;
         }
@@ -63,14 +63,10 @@ impl Aura {
         let tint = self.palette.at(self.age * 0.5, 0.13 * fade);
         out.push(Quad::glow(wash, tint, 70.0).rounded(front));
 
-        // Two soft crests, with no hard line anywhere in the wave.
-        self.arc(front, 34.0, out, |turn| {
-            let color = self.palette.at(turn + self.age * 0.7, 0.55 * fade);
-            (56.0, color, 24.0)
-        });
-        self.arc(self.front(self.age - 0.1), 40.0, out, |turn| {
-            let color = self.palette.at(turn + 0.4 - self.age * 0.5, 0.3 * fade);
-            (44.0, color, 30.0)
+        // One soft crest, with no hard line anywhere in the wave.
+        self.arc(front, 32.0, out, |turn| {
+            let color = self.palette.at(turn + self.age * 0.7, 0.58 * fade);
+            (62.0, color, 28.0)
         });
     }
 
@@ -101,10 +97,26 @@ impl Aura {
         }
     }
 
-    /// How lit the border is at a point: it catches as the wave passes.
-    fn ignition(&self, x: f32, y: f32) -> f32 {
-        let distance = (x - self.origin.0).hypot(y - self.origin.1) / self.reach();
-        smooth(0.0, 0.35, self.age - distance * 0.55)
+    /// When the wave front gets `distance` pixels away from the origin.
+    fn arrival(&self, distance: f32) -> f32 {
+        // The front only moves outwards, so halving the interval finds it.
+        let (mut early, mut late) = (0.0, WAVE);
+        for _ in 0..16 {
+            let middle = (early + late) / 2.0;
+            if self.front(middle) < distance {
+                early = middle;
+            } else {
+                late = middle;
+            }
+        }
+        late
+    }
+
+    /// How lit the border is at a point, and how much of the flash of the
+    /// wave striking it is left. It stays dark until the wave gets there.
+    fn struck(&self, x: f32, y: f32) -> (f32, f32) {
+        let since = self.age - self.arrival((x - self.origin.0).hypot(y - self.origin.1));
+        (smooth(-0.03, 0.14, since), 1.0 - smooth(0.08, 0.75, since))
     }
 
     /// A point `turn` of the way clockwise around the window, and whether it
@@ -128,16 +140,17 @@ impl Aura {
 
     fn edges(&self, out: &mut Vec<Quad>) {
         let (width, height) = self.size;
-        // Broad at first, then calmer.
-        let settle = 1.0 + 0.9 * (1.0 - smooth(0.5, 2.0, self.age));
         let count = (2.0 * (width + height) / 64.0).ceil() as usize;
         for index in 0..count {
             let turn = index as f32 / count as f32;
             let (x, y, flat) = self.around(turn);
-            let lit = self.ignition(x, y) * self.strength;
+            let (lit, flash) = self.struck(x, y);
+            let lit = lit * self.strength;
             if lit <= 0.001 {
                 continue;
             }
+            // Broad and bright where the wave has just hit, then calmer.
+            let settle = 1.0 + 1.2 * flash;
             // Two slow waves running against each other make it breathe.
             let breath = 0.5
                 + 0.3 * (turn * TAU * 3.0 + self.flow * 1.9).sin()
@@ -150,7 +163,8 @@ impl Aura {
                 };
                 let area = Rect::new(x - w / 2.0, y - h / 2.0, w, h);
                 let position = turn * 2.0 - self.flow * 0.13 + shift;
-                let color = self.palette.at(position, alpha * lit);
+                let strength = (alpha * (1.0 + 0.7 * flash)).min(1.0);
+                let color = self.palette.at(position, strength * lit);
                 out.push(Quad::glow(area, color, blur).rounded(depth.min(length) / 2.0));
             };
             light(170.0, (8.0 + 34.0 * breath) * settle, 26.0, 0.0, 0.34);
@@ -161,7 +175,7 @@ impl Aura {
 
     /// The crisp line of light on the very edge of the window.
     fn rim(&self, out: &mut Vec<Quad>) {
-        const PIECES: usize = 8;
+        const PIECES: usize = 24;
         const THICK: f32 = 2.5;
         let (width, height) = self.size;
         for (flat, far) in [(true, false), (false, true), (true, true), (false, false)] {
@@ -174,7 +188,7 @@ impl Aura {
                     (false, false) => Rect::new(0.0, start, THICK, length),
                     (false, true) => Rect::new(width - THICK, start, THICK, length),
                 };
-                let lit = self.ignition(area.x + area.w / 2.0, area.y + area.h / 2.0);
+                let (lit, _) = self.struck(area.x + area.w / 2.0, area.y + area.h / 2.0);
                 let alpha = 0.95 * lit * self.strength;
                 if alpha <= 0.001 {
                     continue;
