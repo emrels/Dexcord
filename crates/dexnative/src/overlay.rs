@@ -52,7 +52,7 @@ static STATE: OnceCell<Mutex<State>> = OnceCell::new();
 static THEME: RwLock<Option<Theme>> = RwLock::new(None);
 static DETOURS: OnceCell<[RawDetour; 3]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
-static DRAW: AtomicUsize = AtomicUsize::new(0);
+static DRAW_ROOTS: AtomicUsize = AtomicUsize::new(0);
 static FORCE_FRAME: AtomicU32 = AtomicU32::new(0);
 static WINDOW_DRAW: AtomicUsize = AtomicUsize::new(0);
 static SET_DIRTY: AtomicUsize = AtomicUsize::new(0);
@@ -65,8 +65,8 @@ static PAINTED: AtomicBool = AtomicBool::new(false);
 static MOVING: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static ORIGINAL_PROC: AtomicIsize = AtomicIsize::new(0);
-/// Nesting of the draw detour, and what the current frame has shown so far.
-static DEPTH: AtomicUsize = AtomicUsize::new(0);
+/// Set while a frame is painted, and what it has shown so far.
+static PAINTING: AtomicBool = AtomicBool::new(false);
 static SCENE: AtomicUsize = AtomicUsize::new(0);
 static FRAME_RIGHT: AtomicU32 = AtomicU32::new(0);
 
@@ -94,14 +94,14 @@ pub fn install(
     // SAFETY: a null name asks for the executable of the current process.
     let module = unsafe { GetModuleHandleW(PCWSTR::null()) }.map_err(failed)?;
     let base = module.0 as usize;
-    let draw = base + build.draw;
+    let draw_roots = base + build.draw_roots;
     let insert = base + build.insert_primitive;
 
     let window_draw = base + build.window_draw;
     let set_dirty = base + build.set_dirty;
 
     for (address, expected) in [
-        (draw, build.draw_prologue),
+        (draw_roots, build.draw_roots_prologue),
         (insert, build.insert_prologue),
         (window_draw, build.window_draw_prologue),
         (set_dirty, build.set_dirty_prologue),
@@ -133,8 +133,11 @@ pub fn install(
     let detours = unsafe {
         let insert_detour = RawDetour::new(insert as *const (), on_insert as InsertFn as *const ())
             .map_err(failed)?;
-        let draw_detour =
-            RawDetour::new(draw as *const (), on_draw as DrawFn as *const ()).map_err(failed)?;
+        let roots_detour = RawDetour::new(
+            draw_roots as *const (),
+            on_draw_roots as DrawFn as *const (),
+        )
+        .map_err(failed)?;
         let window_detour = RawDetour::new(
             window_draw as *const (),
             on_window_draw as DrawFn as *const (),
@@ -142,8 +145,8 @@ pub fn install(
         .map_err(failed)?;
         WINDOW_DRAW.store(window_detour.trampoline() as *const () as usize, Relaxed);
         INSERT.store(insert_detour.trampoline() as *const () as usize, Relaxed);
-        DRAW.store(draw_detour.trampoline() as *const () as usize, Relaxed);
-        [insert_detour, draw_detour, window_detour]
+        DRAW_ROOTS.store(roots_detour.trampoline() as *const () as usize, Relaxed);
+        [insert_detour, roots_detour, window_detour]
     };
     DETOURS.get_or_init(|| detours);
     // SAFETY: the string is a valid, terminated UTF-16 literal.
@@ -175,7 +178,7 @@ pub fn install(
 type WNDPROC_PTR = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
 unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -> usize {
-    if DEPTH.load(Relaxed) > 0 {
+    if PAINTING.load(Relaxed) {
         SCENE.store(scene, Relaxed);
         // SAFETY: GPUI passes a whole primitive; its content mask starts at 0x20.
         let (x, w) = unsafe {
@@ -208,7 +211,7 @@ unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe extern "system-unwind" fn on_draw(
+unsafe extern "system-unwind" fn on_draw_roots(
     a: usize,
     b: usize,
     c: usize,
@@ -218,18 +221,16 @@ unsafe extern "system-unwind" fn on_draw(
     g: usize,
     h: usize,
 ) -> usize {
-    if DEPTH.fetch_add(1, Relaxed) == 0 {
-        SCENE.store(0, Relaxed);
-        FRAME_RIGHT.store(0, Relaxed);
-    }
+    SCENE.store(0, Relaxed);
+    FRAME_RIGHT.store(0, Relaxed);
+    PAINTING.store(true, Relaxed);
     // SAFETY: published by `install` before the detour was enabled.
-    let original: DrawFn = unsafe { std::mem::transmute(DRAW.load(Relaxed)) };
+    let original: DrawFn = unsafe { std::mem::transmute(DRAW_ROOTS.load(Relaxed)) };
     // SAFETY: forwards GPUI's own register and stack arguments.
     let result = unsafe { original(a, b, c, d, e, f, g, h) };
-    if DEPTH.fetch_sub(1, Relaxed) == 1 {
-        // A panic of ours must not unwind into Discord.
-        let _ = std::panic::catch_unwind(paint_frame);
-    }
+    PAINTING.store(false, Relaxed);
+    // A panic of ours must not unwind into Discord.
+    let _ = std::panic::catch_unwind(paint_frame);
     result
 }
 
@@ -358,14 +359,14 @@ unsafe extern "system" fn window_proc(
 }
 
 /// GPUI takes key presses out of the message loop before the window procedure
-/// sees them, so `Esc` is caught as the message leaves the queue.
+/// sees them, so the open menu takes them as they leave the queue.
 fn watch_keys() {
     // SAFETY: a hook on the calling thread only, with a procedure that lives as
     // long as the process. Without it the menu still closes with the mouse.
     let hooked =
         unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_queued), None, GetCurrentThreadId()) };
     if let Err(e) = hooked {
-        tracing::warn!("Esc will not close the menu: {e}");
+        tracing::warn!("Keys will reach Discord behind the open menu: {e}");
     }
 }
 
@@ -374,28 +375,31 @@ unsafe extern "system" fn on_queued(code: i32, wparam: WPARAM, lparam: LPARAM) -
         // SAFETY: Windows passes the message being retrieved, which a hook may
         // rewrite.
         let message = unsafe { &mut *(lparam.0 as *mut MSG) };
-        let escape = message.message == WM_KEYDOWN
-            && message.wParam.0 == usize::from(VK_ESCAPE.0)
-            && message.hwnd.0 as isize == WINDOW.load(Relaxed);
-        if escape && std::panic::catch_unwind(close_menu).unwrap_or(false) {
-            message.message = WM_NULL;
+        if message.hwnd.0 as isize == WINDOW.load(Relaxed) {
+            let (kind, key) = (message.message, message.wParam.0);
+            if std::panic::catch_unwind(|| take_key(kind, key)).unwrap_or(false) {
+                // Nothing is typed either: characters come from the key press.
+                message.message = WM_NULL;
+            }
         }
     }
     // SAFETY: forwards the hook's own arguments.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// Close the menu if it is open; returns whether it was.
-fn close_menu() -> bool {
+/// Whether the menu keeps this key message from Discord; `Esc` closes it.
+fn take_key(message: u32, key: usize) -> bool {
     let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
         return false;
     };
-    let open = state.menu.is_open();
-    if open {
+    if !state.menu.takes_key(message, key) {
+        return false;
+    }
+    if message == WM_KEYDOWN && key == usize::from(VK_ESCAPE.0) {
         state.menu.close();
         request_frame();
     }
-    open
+    true
 }
 
 enum Handled {
@@ -421,6 +425,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             | WM_RBUTTONDOWN
             | WM_RBUTTONUP
             | WM_MBUTTONDOWN
+            | WM_XBUTTONDOWN
             | WM_MOUSEWHEEL
             | WM_MOUSEHWHEEL
             | WM_NCHITTEST
@@ -484,7 +489,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             state.pressed = false;
             return Handled::Consumed(0);
         }
-        WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL if captured => {
+        WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL
+            if captured =>
+        {
             return Handled::Consumed(0)
         }
         _ => {}

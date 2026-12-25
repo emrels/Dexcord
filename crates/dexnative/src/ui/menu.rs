@@ -161,6 +161,24 @@ impl Menu {
         self.open.target > 0.5
     }
 
+    /// Whether a key message (its number and virtual key) stays with the menu.
+    /// While open it takes every press; releases pass, so no key Discord saw
+    /// go down stays held, and so does `Alt+F4`.
+    pub fn takes_key(&self, message: u32, key: usize) -> bool {
+        const KEY_DOWN: u32 = 0x100;
+        const CHAR: u32 = 0x102;
+        const DEAD_CHAR: u32 = 0x103;
+        const SYSTEM_KEY_DOWN: u32 = 0x104;
+        const SYSTEM_CHAR: u32 = 0x106;
+        const F4: usize = 0x73;
+        self.is_open()
+            && match message {
+                KEY_DOWN | CHAR | DEAD_CHAR | SYSTEM_CHAR => true,
+                SYSTEM_KEY_DOWN => key != F4,
+                _ => false,
+            }
+    }
+
     pub fn close(&mut self) {
         self.open.target = 0.0;
         self.idle = 0.0;

@@ -265,3 +265,21 @@ fn dump_menu_frames() {
     }
     std::fs::write(std::env::var("DEXCORD_MENU_DUMP").unwrap(), bytes).unwrap();
 }
+
+#[test]
+fn the_open_menu_keeps_key_presses_from_discord() {
+    let mut menu = Menu::new(Vec::new());
+    menu.set_viewport(1920.0, 1080.0);
+    assert!(!menu.takes_key(0x100, 0x41), "closed menu took a key");
+
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
+
+    for (message, key) in [(0x100, 0x41), (0x100, 0x0d), (0x102, 0x61), (0x104, 0x12)] {
+        assert!(menu.takes_key(message, key), "{message:#x} {key:#x} leaked");
+    }
+    // Releases and Alt+F4 still reach Discord.
+    for (message, key) in [(0x101, 0x41), (0x105, 0x12), (0x104, 0x73)] {
+        assert!(!menu.takes_key(message, key), "{message:#x} {key:#x} held");
+    }
+}
