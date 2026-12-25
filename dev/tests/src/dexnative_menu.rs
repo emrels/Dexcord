@@ -1,26 +1,37 @@
-//! Management menu behavior and primitive encoding.
+//! Management menu behavior, its light and the primitive encoding.
 
-use dexnative::ui::menu::{Menu, MenuAction, PluginRow};
+use dexnative::ui::menu::{Menu, MenuAction, PluginRow, REST_AFTER, TITLE_BAR};
+use dexnative::ui::palette::Palette;
 use dexnative::ui::quad::{Hsla, Quad, Rect};
 use dexnative::ui::text::TextPainter;
 
 const WIDTH: f32 = 1920.0;
+const HEIGHT: f32 = 1080.0;
 
-fn menu() -> Menu {
-    Menu::new(vec![PluginRow {
-        name: "logger".into(),
-        description: "Logs metadata".into(),
-        enabled: true,
-    }])
+fn plugin(name: &str, description: &str, enabled: bool) -> PluginRow {
+    PluginRow {
+        name: name.into(),
+        description: description.into(),
+        enabled,
+    }
 }
 
-fn settle(menu: &mut Menu) {
-    for _ in 0..200 {
-        if !menu.tick(1.0 / 60.0) {
-            return;
-        }
+fn menu_of(rows: Vec<PluginRow>) -> Menu {
+    let mut menu = Menu::new(rows);
+    menu.set_viewport(WIDTH, HEIGHT);
+    menu
+}
+
+fn menu() -> Menu {
+    menu_of(vec![plugin("logger", "Logs metadata", true)])
+}
+
+fn run(menu: &mut Menu, seconds: f32) -> bool {
+    let mut moving = false;
+    for _ in 0..(seconds * 60.0) as usize {
+        moving = menu.tick(1.0 / 60.0);
     }
-    panic!("animation never settled");
+    moving
 }
 
 fn painter() -> TextPainter {
@@ -30,33 +41,49 @@ fn painter() -> TextPainter {
 
 fn paint(menu: &Menu, text: &mut TextPainter) -> Vec<Quad> {
     let mut quads = Vec::new();
-    menu.paint(WIDTH, text, &mut quads);
+    menu.paint(text, &mut quads);
     quads
 }
 
 fn open(menu: &mut Menu) {
-    let button = menu.button_rect(WIDTH);
-    menu.click(button.x + 1.0, button.y + 1.0, WIDTH);
-    settle(menu);
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
+    run(menu, 2.0);
 }
 
 #[test]
 fn closed_menu_only_captures_its_button() {
     let menu = menu();
-    let button = menu.button_rect(WIDTH);
+    let button = menu.button_rect();
 
-    assert!(menu.captures(button.x + 1.0, button.y + 1.0, WIDTH));
-    assert!(!menu.captures(button.x, button.y + 120.0, WIDTH));
+    assert!(menu.captures(button.x + 1.0, button.y + 1.0));
+    assert!(!menu.captures(button.x, button.y + 120.0));
+}
+
+#[test]
+fn open_menu_is_modal_below_the_title_bar() {
+    let mut menu = menu();
+    open(&mut menu);
+
+    assert!(menu.captures(10.0, 900.0));
+    assert!(!menu.captures(10.0, TITLE_BAR - 1.0));
+}
+
+#[test]
+fn panel_is_centered() {
+    let panel = menu().panel_rect();
+
+    assert!((panel.x + panel.w / 2.0 - WIDTH / 2.0).abs() <= 1.0);
+    assert!((panel.y + panel.h / 2.0 - HEIGHT / 2.0).abs() <= 1.0);
 }
 
 #[test]
 fn clicking_a_row_toggles_the_plugin() {
     let mut menu = menu();
     open(&mut menu);
-    let button = menu.button_rect(WIDTH);
+    let panel = menu.panel_rect();
 
-    // First row: below the button, the panel gap and the header.
-    let action = menu.click(button.x, button.y + button.h + 8.0 + 90.0, WIDTH);
+    let action = menu.click(panel.x + 40.0, panel.y + 130.0);
 
     assert_eq!(
         action,
@@ -72,19 +99,47 @@ fn clicking_outside_closes_the_panel() {
     let mut menu = menu();
     open(&mut menu);
 
-    assert_eq!(menu.click(10.0, 900.0, WIDTH), None);
+    assert_eq!(menu.click(10.0, 900.0), None);
     assert!(!menu.is_open());
 }
 
 #[test]
-fn opening_adds_the_panel_to_the_frame() {
+fn the_light_flows_while_in_use_then_rests() {
+    let mut menu = menu();
+    open(&mut menu);
+    assert!(run(&mut menu, 1.0));
+
+    assert!(!run(&mut menu, REST_AFTER));
+
+    menu.pointer_moved(10.0, 500.0);
+    assert!(menu.tick(0.0));
+}
+
+#[test]
+fn closing_ends_the_animation_and_leaves_only_the_button() {
     let mut menu = menu();
     let mut text = painter();
     let closed = paint(&menu, &mut text).len();
-
     open(&mut menu);
+    assert!(paint(&menu, &mut text).len() > closed + 200);
 
-    assert!(paint(&menu, &mut text).len() > closed + 100);
+    menu.close();
+    assert!(!run(&mut menu, 2.0));
+
+    assert_eq!(paint(&menu, &mut text).len(), closed);
+}
+
+#[test]
+fn every_frame_of_the_opening_stays_affordable() {
+    let mut menu = menu();
+    let mut text = painter();
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
+    for _ in 0..90 {
+        menu.tick(1.0 / 60.0);
+        let quads = paint(&menu, &mut text);
+        assert!(quads.len() < 9000, "{} quads", quads.len());
+    }
 }
 
 #[test]
@@ -102,34 +157,80 @@ fn quad_is_encoded_at_the_offsets_gpui_reads() {
     assert_eq!([at(0x78), at(0x88), at(0xa4)], [0.5, 5.0, 6.0]);
 }
 
-/// Writes the open menu's primitives to `DEXCORD_MENU_DUMP` for a live preview.
+#[test]
+fn gradient_and_glow_use_their_own_layouts() {
+    let area = Rect::new(1.0, 2.0, 3.0, 4.0);
+    let (red, blue) = (
+        Hsla::new(0.0, 1.0, 0.5, 1.0),
+        Hsla::new(0.6, 1.0, 0.5, 1.0),
+    );
+    let mask = Rect::new(0.0, 0.0, 9.0, 9.0);
+
+    let gradient = Quad::fill(area, red).gradient(90.0, red, blue);
+    let bytes = gradient.to_primitive(mask).0;
+    let at = |offset: usize| f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+    assert_eq!([bytes[0], bytes[0x30]], [3, 1]);
+    assert_eq!([at(0x48), at(0x60), at(0x70)], [90.0, 0.6, 1.0]);
+
+    let glow = Quad::glow(area, blue, 7.0).clipped(area);
+    let bytes = glow.to_primitive(mask).0;
+    let at = |offset: usize| f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+    assert_eq!(bytes[0], 2);
+    // Painted area three radii larger than the shape.
+    assert_eq!([at(0x0c), at(0x10), at(0x30)], [7.0, -20.0, 1.0]);
+    assert_eq!([at(0x40), at(0x50), at(0x70)], [0.6, 1.0, 0.0]);
+}
+
+#[test]
+fn palette_loops_and_follows_an_accent() {
+    let spectrum = Palette::default();
+    assert_eq!(spectrum.at(0.25, 1.0), spectrum.at(1.25, 1.0));
+
+    let green = Palette { accent: Some(0.4) };
+    for step in 0..10 {
+        let color = green.at(step as f32 / 10.0, 1.0);
+        assert!((color.h - 0.4).abs() <= 0.1, "{color:?}");
+    }
+}
+
+/// Writes frames of the opening as primitives, for a preview inside Discord.
 #[test]
 #[ignore = "manual preview helper"]
-fn dump_open_menu_primitives() {
-    let row = |name: &str, description: &str, enabled| PluginRow {
-        name: name.into(),
-        description: description.into(),
-        enabled,
-    };
-    let mut menu = Menu::new(vec![
-        row("Logger", "Logs gateway and REST metadata", true),
-        row(
-            "Gateway test",
-            "Validation fixture for frame changes",
-            false,
-        ),
-        row("Theme", "Custom colours for Discord", true),
-        row(
-            "UI hider",
-            "Hides buttons and sections you do not need",
-            false,
-        ),
-    ]);
-    open(&mut menu);
-    let mask = Rect::new(0.0, 0.0, WIDTH, 1032.0);
-    let bytes: Vec<u8> = paint(&menu, &mut painter())
-        .iter()
-        .flat_map(|quad| quad.to_primitive(mask).0)
-        .collect();
+fn dump_menu_frames() {
+    let mut menu = menu_of(vec![
+        plugin("Logger", "Logs gateway and REST metadata", true),
+        plugin("Gateway test", "Validation fixture for frame changes", false),
+        plugin("Theme", "Custom colours for Discord", true),
+        plugin("UI hider", "Hides buttons and sections you do not need", false),
+    ])
+    .with_themes(
+        ["Default", "Midnight", "Forest", "Rose", "Amber"]
+            .map(String::from)
+            .to_vec(),
+        0,
+    );
+    let size = std::env::var("DEXCORD_MENU_SIZE").unwrap();
+    let (w, h) = size.split_once('x').unwrap();
+    let (w, h): (f32, f32) = (w.parse().unwrap(), h.parse().unwrap());
+    menu.set_viewport(w, h);
+    let mut text = painter();
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
+
+    let mut bytes = Vec::new();
+    let mut age = 0.0;
+    for target in [0.18f32, 0.4, 0.7, 2.5] {
+        while age < target {
+            menu.tick(1.0 / 120.0);
+            age += 1.0 / 120.0;
+        }
+        let panel = menu.panel_rect();
+        menu.pointer_moved(panel.x + 150.0, panel.y + 190.0);
+        let quads = paint(&menu, &mut text);
+        bytes.extend((quads.len() as u32).to_le_bytes());
+        for quad in quads {
+            bytes.extend(quad.to_primitive(Rect::new(0.0, 0.0, w, h)).0);
+        }
+    }
     std::fs::write(std::env::var("DEXCORD_MENU_DUMP").unwrap(), bytes).unwrap();
 }

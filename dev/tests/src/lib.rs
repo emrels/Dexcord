@@ -19,8 +19,6 @@ mod dexnative_gate;
 #[cfg(test)]
 mod dexnative_menu;
 #[cfg(test)]
-mod dexnative_ripple;
-#[cfg(test)]
 mod dexnative_theme;
 #[cfg(test)]
 mod dexplugin_runtime;
