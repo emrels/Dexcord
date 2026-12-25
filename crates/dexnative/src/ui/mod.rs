@@ -2,5 +2,6 @@
 
 pub mod menu;
 pub mod quad;
+pub mod ripple;
 pub mod text;
 pub mod theme;

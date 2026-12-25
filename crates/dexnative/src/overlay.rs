@@ -275,6 +275,7 @@ fn paint_frame() {
 
     let State { menu, text, .. } = &mut *state;
     let mut quads: Vec<Quad> = Vec::new();
+    menu.paint_backdrop((width, height), &mut quads);
     menu.paint(width, text, &mut quads);
     drop(state);
 

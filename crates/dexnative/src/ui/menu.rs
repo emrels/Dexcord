@@ -3,6 +3,7 @@
 //! Pure logic in device pixels; it knows nothing about how quads reach Discord.
 
 use super::quad::{Hsla, Quad, Rect};
+use super::ripple::Ripple;
 use super::text::TextPainter;
 
 const PANEL_WIDTH: f32 = 420.0;
@@ -83,6 +84,9 @@ pub struct Menu {
     button_hover: Spring,
     themes: Vec<String>,
     theme: usize,
+    /// Accent hue of each theme that has one.
+    accents: Vec<Option<f32>>,
+    ripple: Ripple,
 }
 
 impl Menu {
@@ -101,7 +105,15 @@ impl Menu {
             button_hover: Spring::default(),
             themes: Vec::new(),
             theme: 0,
+            accents: Vec::new(),
+            ripple: Ripple::default(),
         }
+    }
+
+    /// Color the opening wave with each theme's own accent hue.
+    pub fn with_accents(mut self, accents: Vec<Option<f32>>) -> Self {
+        self.accents = accents;
+        self
     }
 
     /// Offer `names` as themes, `selected` being the one in use.
@@ -184,6 +196,11 @@ impl Menu {
     pub fn click(&mut self, x: f32, y: f32, width: f32) -> Option<MenuAction> {
         if self.button_rect(width).contains(x, y) {
             self.open.target = f32::from(u8::from(!self.is_open()));
+            if self.is_open() {
+                self.ripple.start();
+            } else {
+                self.ripple.stop();
+            }
             return None;
         }
         if !self.is_open() {
@@ -192,6 +209,7 @@ impl Menu {
         let panel = self.panel_rect(width);
         if !panel.contains(x, y) {
             self.open.target = 0.0;
+            self.ripple.stop();
             return None;
         }
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
@@ -217,7 +235,17 @@ impl Menu {
             moving |= row.knob.step(dt, 18.0);
             moving |= row.hover.step(dt, 20.0);
         }
+        moving |= self.ripple.step(dt);
         moving
+    }
+
+    /// Append the effects that lie beneath the button and the panel.
+    pub fn paint_backdrop(&self, size: (f32, f32), out: &mut Vec<Quad>) {
+        let button = self.button_rect(size.0);
+        let origin = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+        let accent = self.accents.get(self.theme).copied().flatten();
+        self.ripple
+            .paint(origin, size, accent.unwrap_or(ACCENT.h), out);
     }
 
     /// Append this frame's quads, back to front.
