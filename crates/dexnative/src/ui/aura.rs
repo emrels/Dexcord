@@ -63,35 +63,25 @@ impl Aura {
         let tint = self.palette.at(self.age * 0.5, 0.13 * fade);
         out.push(Quad::glow(wash, tint, 70.0).rounded(front));
 
-        // Two soft crests, then a thin bright edge like light through a lens.
+        // Two soft crests, with no hard line anywhere in the wave.
         self.arc(front, 34.0, out, |turn| {
             let color = self.palette.at(turn + self.age * 0.7, 0.55 * fade);
-            (56.0, color, Some(24.0))
+            (56.0, color, 24.0)
         });
         self.arc(self.front(self.age - 0.1), 40.0, out, |turn| {
             let color = self.palette.at(turn + 0.4 - self.age * 0.5, 0.3 * fade);
-            (44.0, color, Some(30.0))
-        });
-        // Split like light through a lens: a bright edge and a colored echo.
-        self.arc(front, 2.6, out, |turn| {
-            let mut color = self.palette.at(turn + self.age * 0.7, 0.85 * fade);
-            color.l = 0.9;
-            (3.0, color, None)
-        });
-        self.arc(front - 12.0, 2.6, out, |turn| {
-            let color = self.palette.at(turn + self.age * 0.7 + 0.5, 0.4 * fade);
-            (2.5, color, None)
+            (44.0, color, 30.0)
         });
     }
 
-    /// Place a mark every `spacing` pixels on the visible part of a slightly
+    /// Place a light every `spacing` pixels on the visible part of a slightly
     /// wavering circle around the origin.
     fn arc(
         &self,
         radius: f32,
         spacing: f32,
         out: &mut Vec<Quad>,
-        mark: impl Fn(f32) -> (f32, Hsla, Option<f32>),
+        light: impl Fn(f32) -> (f32, Hsla, f32),
     ) {
         if radius < 8.0 {
             return;
@@ -105,12 +95,9 @@ impl Aura {
             if x < -40.0 || y < -40.0 || x > self.size.0 + 40.0 || y > self.size.1 + 40.0 {
                 continue;
             }
-            let (size, color, blur) = mark(angle / TAU * 3.0);
+            let (size, color, blur) = light(angle / TAU * 3.0);
             let dot = Rect::new(x - size / 2.0, y - size / 2.0, size, size);
-            out.push(match blur {
-                Some(blur) => Quad::glow(dot, color, blur).rounded(size / 2.0),
-                None => Quad::fill(dot, color).rounded(size / 2.0),
-            });
+            out.push(Quad::glow(dot, color, blur).rounded(size / 2.0));
         }
     }
 
