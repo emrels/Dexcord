@@ -7,9 +7,9 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// Samples per second.
 pub const RATE: u32 = 44_100;
-const SECONDS: f32 = 1.8;
+const SECONDS: f32 = 1.2;
 /// The last part, faded so that the chime ends in true silence.
-const FADE: f32 = 0.6;
+const FADE: f32 = 0.45;
 const PEAK: f32 = 0.3;
 
 /// A note of the chord.
@@ -35,13 +35,13 @@ const fn voice(pitch: f32, level: f32, delay: f32, swell: f32, decay: f32) -> Vo
 
 /// Higher notes enter a moment later, so the sound opens up like the light.
 const CHORD: [Voice; 7] = [
-    voice(146.83, 0.50, 0.0, 0.245, 0.45),
-    voice(220.00, 0.42, 0.0, 0.245, 0.45),
-    voice(369.99, 0.36, 0.021, 0.266, 0.425),
-    voice(554.37, 0.24, 0.056, 0.28, 0.375),
-    voice(659.25, 0.20, 0.084, 0.294, 0.35),
-    voice(880.00, 0.11, 0.126, 0.315, 0.30),
-    voice(1479.98, 0.05, 0.154, 0.315, 0.25),
+    voice(146.83, 0.50, 0.0, 0.19, 0.27),
+    voice(220.00, 0.42, 0.0, 0.19, 0.27),
+    voice(369.99, 0.36, 0.016, 0.21, 0.255),
+    voice(554.37, 0.24, 0.044, 0.22, 0.225),
+    voice(659.25, 0.20, 0.066, 0.23, 0.21),
+    voice(880.00, 0.11, 0.099, 0.25, 0.18),
+    voice(1479.98, 0.05, 0.121, 0.25, 0.15),
 ];
 
 /// The chime as a stereo, 16-bit PCM WAV file.
@@ -118,7 +118,7 @@ fn reverb(input: &[f32], spread: usize) -> Vec<f32> {
             let at = i % line.len();
             let echo = line[at];
             low = echo * 0.7 + low * 0.3;
-            line[at] = sample + low * 0.74;
+            line[at] = sample + low * 0.65;
             *sum += echo / 4.0;
         }
     }

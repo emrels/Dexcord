@@ -49,13 +49,13 @@ fn chime_is_one_swell_that_never_cuts_off() {
     let top = envelope.iter().copied().fold(0.0f32, f32::max);
     let loudest = envelope.iter().position(|level| *level == top).unwrap();
 
-    // It peaks while the light reaches the edges and lasts well beyond.
-    assert!((2..8).contains(&loudest), "peak at {loudest}");
-    assert!((17..=19).contains(&envelope.len()));
+    // It swells within the first moments and is over with the animation.
+    assert!((1..5).contains(&loudest), "peak at {loudest}");
+    assert!((11..=13).contains(&envelope.len()));
     // No second hit and, while clearly audible, no sudden drop.
     for pair in envelope[loudest..].windows(2) {
         assert!(pair[1] < pair[0] * 1.15, "rises again: {pair:?}");
-        assert!(pair[0] < top * 0.1 || pair[1] > pair[0] * 0.6, "cut: {pair:?}");
+        assert!(pair[0] < top * 0.15 || pair[1] > pair[0] * 0.5, "cut: {pair:?}");
     }
 }
 
