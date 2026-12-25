@@ -3,7 +3,6 @@
 //! Pure logic in device pixels; it knows nothing about how quads reach Discord.
 
 use super::quad::Rect;
-use super::sound::Cue;
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
 pub const TITLE_BAR: f32 = 34.0;
@@ -97,8 +96,8 @@ pub struct Menu {
     pub(super) flow: f32,
     idle: f32,
     pub(super) sound: bool,
-    /// Sound asked for and not yet taken by the host.
-    cue: Option<Cue>,
+    /// The chime was asked for and not yet taken by the host.
+    chime: bool,
 }
 
 impl Menu {
@@ -125,23 +124,19 @@ impl Menu {
             flow: 0.0,
             idle: 0.0,
             sound: true,
-            cue: None,
+            chime: false,
         }
     }
 
-    /// Start with the menu's sounds on or off.
+    /// Start with the opening chime on or off.
     pub fn with_sound(mut self, sound: bool) -> Self {
         self.sound = sound;
         self
     }
 
-    /// The sound the last input asks for, once.
-    pub fn take_cue(&mut self) -> Option<Cue> {
-        self.cue.take()
-    }
-
-    fn sound_cue(&mut self, cue: Cue) {
-        self.cue = self.sound.then_some(cue);
+    /// Whether the last input asks for the chime; answers once.
+    pub fn take_chime(&mut self) -> bool {
+        std::mem::take(&mut self.chime)
     }
 
     /// Offer `names` as themes, `selected` being the one in use.
@@ -167,9 +162,6 @@ impl Menu {
     }
 
     pub fn close(&mut self) {
-        if self.is_open() {
-            self.sound_cue(Cue::Close);
-        }
         self.open.target = 0.0;
         self.idle = 0.0;
     }
@@ -265,7 +257,7 @@ impl Menu {
             } else {
                 self.open.target = 1.0;
                 self.age = 0.0;
-                self.sound_cue(Cue::Open);
+                self.chime = self.sound;
             }
             return None;
         }
@@ -279,8 +271,6 @@ impl Menu {
         }
         if self.sound_rect(panel).contains(x, y) {
             self.sound = !self.sound;
-            // Heard at once when switched on, as proof.
-            self.sound_cue(Cue::Close);
             return Some(MenuAction::SetSound(self.sound));
         }
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));

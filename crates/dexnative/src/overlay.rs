@@ -393,16 +393,9 @@ fn close_menu() -> bool {
     let open = state.menu.is_open();
     if open {
         state.menu.close();
-        play_cue(&mut state.menu);
         request_frame();
     }
     open
-}
-
-fn play_cue(menu: &mut Menu) {
-    if let Some(cue) = menu.take_cue() {
-        audio::play(cue);
-    }
 }
 
 enum Handled {
@@ -474,7 +467,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let action = state.menu.click(x, y);
-            play_cue(&mut state.menu);
+            if state.menu.take_chime() {
+                audio::play();
+            }
             if let Some(action) = action {
                 (state.on_action)(&action);
             }
