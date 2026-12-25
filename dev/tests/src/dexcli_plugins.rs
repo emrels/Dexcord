@@ -50,3 +50,16 @@ fn disabled_plugin_stays_disabled_after_reopen() {
     assert_eq!(loader.plugins().len(), 1);
     assert!(names(&loader).is_empty());
 }
+
+#[test]
+fn proxy_ca_is_persisted_unless_configured() {
+    let data = tempdir().unwrap();
+    let mut proxy = dexcore::ProxyConfig::default();
+    dexcli::persist_ca(&mut proxy, data.path());
+    assert_eq!(proxy.ca_cert_path, Some(data.path().join("ca-cert.der")));
+    assert_eq!(proxy.ca_key_path, Some(data.path().join("ca-key.der")));
+
+    proxy.ca_cert_path = Some("mine.der".into());
+    dexcli::persist_ca(&mut proxy, std::path::Path::new("elsewhere"));
+    assert_eq!(proxy.ca_cert_path, Some("mine.der".into()));
+}

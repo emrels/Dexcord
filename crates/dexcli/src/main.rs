@@ -1,7 +1,7 @@
 //! Dexcord CLI entry point.
 
 use clap::{Parser, Subcommand};
-use dexcli::{enabled_plugins, launch, open_plugin_loader, run_launch};
+use dexcli::{enabled_plugins, launch, open_plugin_loader, persist_ca, run_launch};
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
 use dexplugin::manifest::{resolve_wasm_path, PluginManifest};
 use dexproxy::PluginProxyInterceptor;
@@ -284,6 +284,7 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
     let mut proxy_config = config.proxy.clone();
     proxy_config.port = port;
     proxy_config.bind_addr = bind;
+    persist_ca(&mut proxy_config, &dexcore::data_dir());
 
     let mut full_config = config.clone();
     full_config.proxy = proxy_config;
