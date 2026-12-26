@@ -100,6 +100,28 @@ fn point_of(lparam: LPARAM) -> (i32, i32) {
     )
 }
 
+/// Whether the pointer is over something of ours that reacts to a press.
+fn over_clickable(window: HWND) -> bool {
+    let mut point = POINT::default();
+    // SAFETY: `point` is a valid location for both calls.
+    let found =
+        unsafe { GetCursorPos(&mut point).is_ok() && ScreenToClient(window, &mut point).as_bool() };
+    let Some((width, height)) = client_size() else {
+        return false;
+    };
+    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
+        return false;
+    };
+    let scale = scale();
+    let (x, y) = (point.x as f32 / scale, point.y as f32 / scale);
+    state.menu.set_viewport(width / scale, height / scale);
+    scenes::refresh(&mut state.panels);
+    state.panels.set_viewport(width / scale, height / scale);
+    found
+        && (state.menu.clickable(x, y)
+            || (!state.menu.is_open() && state.panels.click(x, y).is_some()))
+}
+
 fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Handled {
     let pointer = matches!(
         message,
@@ -119,6 +141,18 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             | WM_NCHITTEST
     );
     let forward = Handled::Forward(lparam);
+    if message == WM_SETCURSOR {
+        // The low word says which part of the window the pointer is over.
+        if lparam.0 as u32 & 0xffff == HTCLIENT && over_clickable(window) {
+            // SAFETY: a system cursor, which is never destroyed.
+            if let Ok(hand) = unsafe { LoadCursorW(None, IDC_HAND) } {
+                // SAFETY: as above; this is the window's own thread.
+                unsafe { SetCursor(hand) };
+                return Handled::Consumed(1);
+            }
+        }
+        return forward;
+    }
     if !pointer {
         return forward;
     }

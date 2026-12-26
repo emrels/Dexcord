@@ -328,6 +328,29 @@ impl Menu {
         }
     }
 
+    /// Whether a press at this point does something, so the pointer shows it.
+    pub fn clickable(&self, x: f32, y: f32) -> bool {
+        if self.on_button(x, y) {
+            return true;
+        }
+        if !self.is_open() {
+            return false;
+        }
+        let panel = self.panel_rect();
+        let (x, y) = (x / self.fit(), y / self.fit());
+        if !panel.contains(x, y) {
+            return false;
+        }
+        if self.sound_rect(panel).contains(x, y) {
+            return true;
+        }
+        if let Some(plugin) = self.page {
+            return self.clickable_on_page(plugin, x, y);
+        }
+        (0..self.themes.len()).any(|i| self.chip_rect(panel, i).contains(x, y))
+            || (0..self.rows.len()).any(|i| Self::row_rect(panel, i).contains(x, y))
+    }
+
     /// Handle a primary click. Clicking outside the open panel closes it.
     pub fn click(&mut self, x: f32, y: f32) -> Option<MenuAction> {
         self.idle = 0.0;

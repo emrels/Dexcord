@@ -86,6 +86,25 @@ impl Menu {
         Rect::new(row.x + row.w - 146.0, row.y + 16.0, 132.0, 26.0)
     }
 
+    pub(super) fn clickable_on_page(&self, plugin: usize, x: f32, y: f32) -> bool {
+        let Some(row) = self.rows.get(plugin) else {
+            return false;
+        };
+        let settings = row.plugin.settings.iter().enumerate();
+        self.back_rect().contains(x, y)
+            || settings
+                .into_iter()
+                .any(|(i, setting)| match setting.control {
+                    Control::Toggle(_) | Control::Choice { .. } => {
+                        self.setting_rect(i).contains(x, y)
+                    }
+                    Control::Number { .. } => {
+                        self.minus_rect(i).contains(x, y) || self.plus_rect(i).contains(x, y)
+                    }
+                    Control::Fixed(_) => false,
+                })
+    }
+
     /// Handle a click inside the panel while a settings page shows.
     pub(super) fn click_page(&mut self, plugin: usize, x: f32, y: f32) -> Option<MenuAction> {
         if self.back_rect().contains(x, y) {
