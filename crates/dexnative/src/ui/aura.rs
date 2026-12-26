@@ -88,7 +88,8 @@ impl Aura {
             return;
         }
         let front = self.front(self.age);
-        // The wash of color left behind the front.
+        // Only the color it leaves behind: the wave has no lit front of its
+        // own, and shows bright where it strikes the edges of the window.
         let wash = Rect::new(
             self.origin.0 - front,
             self.origin.1 - front,
@@ -97,12 +98,6 @@ impl Aura {
         );
         let tint = self.palette.at(self.age * 0.5, 0.13 * fade);
         out.push(Quad::glow(wash, tint, 70.0).rounded(front));
-
-        // One soft crest, with no hard line anywhere in the wave.
-        self.arc(front, 32.0, out, |turn| {
-            let color = self.palette.at(turn + self.age * 0.7, 0.58 * fade);
-            (62.0, color, 28.0)
-        });
     }
 
     /// Place a light every `spacing` pixels on the visible part of a slightly

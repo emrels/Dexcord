@@ -304,6 +304,29 @@ fn edges_light_up_only_once_the_wave_reaches_them() {
 }
 
 #[test]
+fn the_wave_has_no_bright_front_of_its_own() {
+    let origin = (WIDTH - 230.0, 17.0);
+    let mut quads = Vec::new();
+    Aura {
+        size: (WIDTH, HEIGHT),
+        origin,
+        palette: Palette::default(),
+        age: 0.4,
+        flow: 0.0,
+        strength: 1.0,
+        folding: 0.0,
+    }
+    .paint(&mut quads);
+
+    // Away from the window's edges there is the dim and the wash, no lights.
+    let inside = |q: &&Quad| {
+        let (x, y) = (q.bounds.x + q.bounds.w / 2.0, q.bounds.y + q.bounds.h / 2.0);
+        q.bounds.w < 200.0 && x > 100.0 && x < WIDTH - 100.0 && y > 100.0 && y < HEIGHT - 100.0
+    };
+    assert_eq!(quads.iter().filter(inside).count(), 0);
+}
+
+#[test]
 fn quad_is_encoded_at_the_offsets_gpui_reads() {
     let quad = Quad::fill(Rect::new(1.0, 2.0, 3.0, 4.0), Hsla::new(0.1, 0.2, 0.3, 0.4))
         .rounded(5.0)
