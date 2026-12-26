@@ -11,6 +11,10 @@ const ICON: u32 = 6;
 const IMAGE: u32 = 8;
 /// How far into the button something may reach without covering it.
 const EDGE: f32 = 4.0;
+/// Least alpha of a quad that hides what is under it, such as the backdrop of
+/// a dialog. Discord washes parts of the window more faintly than this without
+/// covering anything in the title bar.
+const COVERING: f32 = 0.4;
 
 /// Follows one frame, primitive by primitive, in the order they are painted.
 /// Everything is in device pixels; the sizes it looks for grow with the scale.
@@ -69,7 +73,7 @@ impl TitleBar {
                 } else {
                     field(0x44)
                 };
-                self.covered |= alpha > 0.05 && self.over_button(rect(0x10), rect(0x20));
+                self.covered |= alpha >= COVERING && self.over_button(rect(0x10), rect(0x20));
             }
             IMAGE if self.found => self.covered |= self.over_button(rect(0x38), rect(0x48)),
             _ => {}
@@ -79,6 +83,12 @@ impl TitleBar {
     /// Whether a primitive with these bounds and content mask reaches over
     /// the button, which is painted above the whole frame.
     fn over_button(&self, bounds: Rect, mask: Rect) -> bool {
+        // A window's own masks never start outside it. One that does belongs
+        // to a layer drawn with coordinates of its own, as in the chat of a
+        // voice channel, and says nothing about the title bar.
+        if mask.x < 0.0 || mask.y < 0.0 {
+            return false;
+        }
         let button = self.button;
         let edge = EDGE * self.scale;
         let left = bounds.x.max(mask.x).max(button.x + edge);

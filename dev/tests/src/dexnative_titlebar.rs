@@ -143,3 +143,27 @@ fn closing_the_menu_leaves_the_button_in_the_bar() {
 
     assert!(last > 0, "the last frame has no button");
 }
+
+#[test]
+fn a_faint_wash_over_the_button_does_not_hide_it() {
+    let mut bar = TitleBar::new(1264.0, BUTTON);
+    window_button(&mut bar);
+    // Seen live, at the alpha Discord uses for it.
+    quad(&mut bar, [969.0, -8.0, 93.0, 40.0], 0.12);
+
+    assert!(bar.shown());
+}
+
+#[test]
+fn a_layer_with_its_own_coordinates_does_not_hide_the_button() {
+    let mut bar = TitleBar::new(1264.0, BUTTON);
+    window_button(&mut bar);
+    // Seen live in the chat of a voice channel: the mask starts above the
+    // window.
+    let mut fields = HashMap::from([(0x44, 1.0)]);
+    rect(&mut fields, 0x10, [900.0, -111.0, 336.0, 263.0]);
+    rect(&mut fields, 0x20, [902.0, -109.0, 330.0, 259.0]);
+    observe(&mut bar, 3, &fields);
+
+    assert!(bar.shown());
+}
