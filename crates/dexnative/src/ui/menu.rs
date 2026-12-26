@@ -110,6 +110,8 @@ pub struct Menu {
     pub(super) sound: bool,
     /// Whether Discord's title bar showed in the last frame.
     pub(super) title_bar: bool,
+    /// Whether nothing of Discord's lay over the button in that frame.
+    reachable: bool,
     /// The chime was asked for and not yet taken by the host.
     chime: bool,
 }
@@ -142,6 +144,7 @@ impl Menu {
             sound: true,
             chime: false,
             title_bar: true,
+            reachable: true,
         }
     }
 
@@ -179,9 +182,21 @@ impl Menu {
         self.title_bar = shown;
     }
 
-    /// Whether this point is on the button, while the button is there.
+    /// Say whether the button lies bare, or under something of Discord's.
+    pub fn set_reachable(&mut self, reachable: bool) {
+        self.reachable = reachable;
+    }
+
+    /// Whether this point is on the button, while a press would reach it.
     pub fn on_button(&self, x: f32, y: f32) -> bool {
-        (self.title_bar || self.is_open()) && self.button_rect().contains(x, y)
+        let bare = self.title_bar && self.reachable;
+        (bare || self.is_open()) && self.button_rect().contains(x, y)
+    }
+
+    /// Whether nothing but the closed button is painted, which then belongs on
+    /// the title bar's layer.
+    pub fn is_only_a_button(&self) -> bool {
+        self.open.value <= 0.0
     }
 
     pub fn is_open(&self) -> bool {

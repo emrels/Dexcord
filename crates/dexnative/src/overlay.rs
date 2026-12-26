@@ -33,6 +33,7 @@ pub use window::has_window;
 
 type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
 type InsertFn = unsafe extern "system-unwind" fn(usize, *const u8) -> usize;
+type PushFn = unsafe extern "system-unwind" fn(usize, *const u8, u32) -> usize;
 type SetDirtyFn = unsafe extern "system-unwind" fn(usize, usize);
 type DrawFn = unsafe extern "system-unwind" fn(
     usize,
@@ -57,8 +58,9 @@ struct State {
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
 static THEME: RwLock<Option<Theme>> = RwLock::new(None);
-static DETOURS: OnceCell<[RawDetour; 3]> = OnceCell::new();
+static DETOURS: OnceCell<[RawDetour; 4]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
+static PUSH: AtomicUsize = AtomicUsize::new(0);
 static DRAW_ROOTS: AtomicUsize = AtomicUsize::new(0);
 static FORCE_FRAME: AtomicU32 = AtomicU32::new(0);
 static WINDOW_DRAW: AtomicUsize = AtomicUsize::new(0);
@@ -82,6 +84,9 @@ thread_local! {
     static EXTENT: Cell<FrameExtent> = Cell::default();
     /// What the frame being painted shows of the title bar.
     static TITLE_BAR: Cell<TitleBar> = Cell::default();
+    /// The layer to file what is being inserted under, in place of the one
+    /// GPUI picked.
+    static LAYER: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 fn failed(message: impl std::fmt::Display) -> DexError {
@@ -111,12 +116,14 @@ pub fn install(
     let draw_roots = base + build.draw_roots;
     let insert = base + build.insert_primitive;
 
+    let push = base + build.push_primitive;
     let window_draw = base + build.window_draw;
     let set_dirty = base + build.set_dirty;
 
     for (address, expected) in [
         (draw_roots, build.draw_roots_prologue),
         (insert, build.insert_prologue),
+        (push, build.push_prologue),
         (window_draw, build.window_draw_prologue),
         (set_dirty, build.set_dirty_prologue),
     ] {
@@ -143,11 +150,13 @@ pub fn install(
     SET_DIRTY.store(set_dirty, Relaxed);
     INVALIDATOR.store(build.invalidator, Relaxed);
 
-    // SAFETY: both targets are verified function entries and each replacement
+    // SAFETY: every target is verified function entries and each replacement
     // has the target's calling convention and arguments.
     let detours = unsafe {
         let insert_detour = RawDetour::new(insert as *const (), on_insert as InsertFn as *const ())
             .map_err(failed)?;
+        let push_detour =
+            RawDetour::new(push as *const (), on_push as PushFn as *const ()).map_err(failed)?;
         let roots_detour = RawDetour::new(
             draw_roots as *const (),
             on_draw_roots as DrawFn as *const (),
@@ -160,8 +169,9 @@ pub fn install(
         .map_err(failed)?;
         WINDOW_DRAW.store(window_detour.trampoline() as *const () as usize, Relaxed);
         INSERT.store(insert_detour.trampoline() as *const () as usize, Relaxed);
+        PUSH.store(push_detour.trampoline() as *const () as usize, Relaxed);
         DRAW_ROOTS.store(roots_detour.trampoline() as *const () as usize, Relaxed);
-        [insert_detour, roots_detour, window_detour]
+        [insert_detour, push_detour, roots_detour, window_detour]
     };
     DETOURS.get_or_init(|| detours);
     // SAFETY: the string is a valid, terminated UTF-16 literal.
@@ -211,6 +221,25 @@ unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -
     }
     // SAFETY: forwards GPUI's own arguments.
     unsafe { forward(scene, primitive) }
+}
+
+/// Sees every primitive with the layer GPUI sorts it by.
+unsafe extern "system-unwind" fn on_push(scene: usize, primitive: *const u8, order: u32) -> usize {
+    if PAINTING.load(Relaxed) {
+        // SAFETY: GPUI passes a primitive laid out as `insert_primitive`
+        // takes it; every offset read lies inside its kind.
+        let kind = unsafe { primitive.cast::<u32>().read_unaligned() };
+        // SAFETY: as above.
+        let field = |at: usize| unsafe { primitive.add(at).cast::<f32>().read_unaligned() };
+        let mut bar = TITLE_BAR.get();
+        bar.filed(kind, order, field);
+        TITLE_BAR.set(bar);
+    }
+    let order = LAYER.get().unwrap_or(order);
+    // SAFETY: published by `install` before the detour was enabled.
+    let original: PushFn = unsafe { std::mem::transmute(PUSH.load(Relaxed)) };
+    // SAFETY: forwards GPUI's own arguments.
+    unsafe { original(scene, primitive, order) }
 }
 
 /// Hand a primitive of Discord's to GPUI, recolored if a theme says so.
@@ -313,24 +342,31 @@ fn paint_frame() {
     let scale = scale();
     text.set_scale(scale);
     menu.set_viewport(width / scale, height / scale);
-    menu.set_title_bar(TITLE_BAR.get().shown());
+    let bar = TITLE_BAR.get();
+    menu.set_title_bar(bar.shown());
+    menu.set_reachable(bar.reachable());
     scenes::refresh(panels);
     panels.set_viewport(width / scale, height / scale);
     let mut quads: Vec<Quad> = Vec::new();
     // The menu goes on top of the plugins' panels.
     panels.paint(text, &mut quads);
+    let under = quads.len();
     menu.paint(text, &mut quads);
+    // The closed button is an item of the title bar; an open menu is on top.
+    let layer = bar.layer().filter(|_| menu.is_only_a_button());
     drop(state);
 
     let mask = Rect::new(0.0, 0.0, width, height);
     // SAFETY: published by `install`.
     let insert: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
-    for quad in &quads {
+    for (index, quad) in quads.iter().enumerate() {
+        LAYER.set(layer.filter(|_| index >= under));
         let primitive: Primitive = quad.scaled(scale).to_primitive(mask);
         // SAFETY: `scene` received primitives during this frame and the value
         // has the verified quad layout.
         unsafe { insert(scene, primitive.0.as_ptr()) };
     }
+    LAYER.set(None);
     PAINTED.store(true, Relaxed);
     MOVING.store(moving, Relaxed);
 }
