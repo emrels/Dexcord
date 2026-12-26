@@ -1,6 +1,7 @@
 //! The menu's page of one plugin's settings.
 
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow};
+use dexnative::ui::quad::Rect;
 use dexnative::ui::settings_page::{Control, Setting, SettingValue};
 
 fn setting(key: &str, control: Control) -> Setting {
@@ -173,4 +174,24 @@ fn a_low_window_shrinks_the_panel_and_keeps_it_usable() {
     let options = menu.options_rect(0);
     menu.click((options.x + 2.0) * fit, (options.y + 2.0) * fit);
     assert_eq!(menu.page(), Some(0));
+}
+
+#[test]
+fn the_pointer_marks_only_controls_that_change_something() {
+    let mut menu = menu();
+    open_settings(&mut menu);
+    let clickable = |menu: &Menu, area: Rect| menu.clickable(area.x + 2.0, area.y + 2.0);
+
+    assert!(clickable(&menu, menu.setting_rect(0)));
+    assert!(clickable(&menu, menu.minus_rect(2)));
+    assert!(clickable(&menu, menu.plus_rect(2)));
+    // A value shown only, and the rest of a number's row.
+    assert!(!clickable(&menu, menu.setting_rect(3)));
+    assert!(!clickable(&menu, menu.setting_rect(2)));
+
+    let plus = menu.plus_rect(2);
+    menu.click(plus.x + 2.0, plus.y + 2.0);
+    // At its largest, only the way down is left.
+    assert!(!clickable(&menu, menu.plus_rect(2)));
+    assert!(clickable(&menu, menu.minus_rect(2)));
 }

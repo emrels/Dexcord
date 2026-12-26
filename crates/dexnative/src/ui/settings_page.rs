@@ -98,8 +98,9 @@ impl Menu {
                     Control::Toggle(_) | Control::Choice { .. } => {
                         self.setting_rect(i).contains(x, y)
                     }
-                    Control::Number { .. } => {
-                        self.minus_rect(i).contains(x, y) || self.plus_rect(i).contains(x, y)
+                    Control::Number { value, min, max } => {
+                        (value > min && self.minus_rect(i).contains(x, y))
+                            || (value < max && self.plus_rect(i).contains(x, y))
                     }
                     Control::Fixed(_) => false,
                 })
