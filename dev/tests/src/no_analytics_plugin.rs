@@ -11,6 +11,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 async fn run(uri: &str, settings: &[(&str, &str)]) -> RestRequestAction {
+    run_with(uri, settings, b"private usage data").await
+}
+
+async fn run_with(uri: &str, settings: &[(&str, &str)], body: &[u8]) -> RestRequestAction {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/dexcord-no-analytics");
     let manifest = PluginManifest::load_from_dir(&dir).unwrap();
     assert!(manifest.capabilities.contains(&Capability::Rest));
@@ -38,7 +42,7 @@ async fn run(uri: &str, settings: &[(&str, &str)]) -> RestRequestAction {
             uri: uri.into(),
             host: "discord.com".into(),
             headers,
-            body: b"private usage data".to_vec(),
+            body: body.to_vec(),
         })
         .await
 }
@@ -79,4 +83,15 @@ async fn a_switched_off_upload_goes_through() {
         panic!("expected a modified request");
     };
     assert_eq!(metrics.body, br#"{"metrics":[]}"#);
+}
+
+#[tokio::test]
+#[ignore = "needs the built plugin component"]
+async fn an_upload_keeps_only_its_token() {
+    let body = br#"{"token":"t","events":[{"type":"private"}],"other":1}"#;
+    let RestRequestAction::Modify(science) = run_with("/api/v9/science", &[], body).await else {
+        panic!("expected a modified request");
+    };
+    let sent: serde_json::Value = serde_json::from_slice(&science.body).unwrap();
+    assert_eq!(sent, serde_json::json!({ "events": [], "token": "t" }));
 }
