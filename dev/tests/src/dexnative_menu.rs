@@ -305,25 +305,26 @@ fn edges_light_up_only_once_the_wave_reaches_them() {
 
 #[test]
 fn the_wave_has_no_bright_front_of_its_own() {
-    let origin = (WIDTH - 230.0, 17.0);
-    let mut quads = Vec::new();
-    Aura {
-        size: (WIDTH, HEIGHT),
-        origin,
-        palette: Palette::default(),
-        age: 0.4,
-        flow: 0.0,
-        strength: 1.0,
-        folding: 0.0,
-    }
-    .paint(&mut quads);
-
-    // Away from the window's edges there is the dim and the wash, no lights.
+    // Lights away from the window's edges, opening or closing.
     let inside = |q: &&Quad| {
         let (x, y) = (q.bounds.x + q.bounds.w / 2.0, q.bounds.y + q.bounds.h / 2.0);
-        q.bounds.w < 200.0 && x > 100.0 && x < WIDTH - 100.0 && y > 100.0 && y < HEIGHT - 100.0
+        let central = x > 100.0 && x < WIDTH - 100.0 && y > 100.0 && y < HEIGHT - 100.0;
+        q.bounds.w < 200.0 && central
     };
-    assert_eq!(quads.iter().filter(inside).count(), 0);
+    for (age, folding) in [(0.4, 0.0), (3.0, 0.4)] {
+        let mut quads = Vec::new();
+        Aura {
+            size: (WIDTH, HEIGHT),
+            origin: (WIDTH - 230.0, 17.0),
+            palette: Palette::default(),
+            age,
+            flow: 0.0,
+            strength: 1.0,
+            folding,
+        }
+        .paint(&mut quads);
+        assert_eq!(quads.iter().filter(inside).count(), 0, "{age} {folding}");
+    }
 }
 
 #[test]

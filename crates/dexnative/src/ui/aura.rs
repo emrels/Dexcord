@@ -37,7 +37,6 @@ impl Aura {
         out.push(Quad::fill(Rect::new(0.0, 0.0, width, height), dim));
         self.wave(out);
         self.edges(out);
-        self.undertow(out);
     }
 
     /// How far from the origin the light still is while it runs back.
@@ -52,20 +51,6 @@ impl Aura {
         }
         let distance = (x - self.origin.0).hypot(y - self.origin.1);
         smooth(-70.0, 70.0, self.shore() - distance) * (1.0 - smooth(0.75, 0.95, self.folding))
-    }
-
-    /// The crest drawing the light back into the button.
-    fn undertow(&self, out: &mut Vec<Quad>) {
-        let lit = smooth(0.0, 0.15, self.folding) * (1.0 - smooth(0.65, 0.85, self.folding));
-        if lit <= 0.0 {
-            return;
-        }
-        self.arc(self.shore(), 34.0, out, |turn| {
-            let color = self
-                .palette
-                .at(turn - self.folding, 0.6 * lit * self.strength);
-            (40.0, color, 20.0)
-        });
     }
 
     /// Distance to the farthest corner from the origin.
@@ -98,33 +83,6 @@ impl Aura {
         );
         let tint = self.palette.at(self.age * 0.5, 0.13 * fade);
         out.push(Quad::glow(wash, tint, 70.0).rounded(front));
-    }
-
-    /// Place a light every `spacing` pixels on the visible part of a slightly
-    /// wavering circle around the origin.
-    fn arc(
-        &self,
-        radius: f32,
-        spacing: f32,
-        out: &mut Vec<Quad>,
-        light: impl Fn(f32) -> (f32, Hsla, f32),
-    ) {
-        if radius < 8.0 {
-            return;
-        }
-        let mut angle = 0.0;
-        while angle < TAU {
-            let waver = (angle * 9.0 + self.age * 9.0).sin() * (radius * 0.02).min(9.0);
-            let x = self.origin.0 + (radius + waver) * angle.cos();
-            let y = self.origin.1 + (radius + waver) * angle.sin();
-            angle += spacing / radius;
-            if x < -40.0 || y < -40.0 || x > self.size.0 + 40.0 || y > self.size.1 + 40.0 {
-                continue;
-            }
-            let (size, color, blur) = light(angle / TAU * 3.0);
-            let dot = Rect::new(x - size / 2.0, y - size / 2.0, size, size);
-            out.push(Quad::glow(dot, color, blur).rounded(size / 2.0));
-        }
     }
 
     /// When the wave front gets `distance` pixels away from the origin.
