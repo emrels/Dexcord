@@ -1,6 +1,6 @@
 # Real Discord Phoenix Validation Procedure
 
-This is a manual maintainer procedure for validating Milestone 1 against the real Discord Phoenix client with a **secondary account**. It cannot be automated in the committed test suite and must not be replaced by the local mock tests.
+This is a manual maintainer procedure for validating the proxy against the real Discord Phoenix client with a **secondary account**. It cannot be automated in the committed test suite and must not be replaced by the local mock tests.
 
 The procedure verifies:
 
@@ -344,11 +344,11 @@ Save notes in the temporary validation directory before deleting it, or in anoth
 - Privacy check: no tokens, webhook URLs, message content, raw paths with IDs, headers, or bodies recorded; debug log deleted and fixture plugin removed: yes/no
 - Safe mode after cleanup (normal Phoenix launch works): yes/no
 - Result: PASS / PASS WITH GAPS / FAIL
-- Milestone 1 acceptance: complete / blocked (reason) / fail
+- Proxy validation: complete / blocked (reason) / fail
 - Follow-up issues:
 ```
 
-Only after a passing run should the README compatibility table and Milestone 1 checkboxes be updated. If any acceptance item fails or remains blocked, record Milestone 1 as **blocked** with the reason.
+Only after a passing run should the README compatibility table be updated. If any item fails or remains blocked, record the run as **blocked** with the reason.
 
 ## Results: native menu
 
