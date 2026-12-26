@@ -10,6 +10,10 @@ use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, WHITE};
 use super::text::TextPainter;
 
 const RADIUS: f32 = 24.0;
+/// How large the panel has to be, of its resting size, for its contents to be
+/// drawn. Squeezed any smaller, thousands of glyph pieces pile onto the same
+/// few pixels, and sorting them holds GPUI up for tens of milliseconds a frame.
+const LEGIBLE: f32 = 0.7;
 
 impl Menu {
     fn palette(&self) -> Palette {
@@ -34,6 +38,7 @@ impl Menu {
     /// menu while it shows, and only its button while it is closed and the
     /// title bar is there.
     pub fn paint(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
+        let first = out.len();
         let palette = self.palette();
         let button = self.button_rect();
         let showing = !self.is_only_a_button();
@@ -65,6 +70,12 @@ impl Menu {
             }
             self.paint_sparks(palette, out);
         }
+        // GPUI sorts whatever it is given, seen or not.
+        let mut index = 0;
+        out.retain(|quad| {
+            index += 1;
+            index <= first || quad.shows()
+        });
     }
 
     fn paint_button(&self, palette: Palette, text: &mut TextPainter, out: &mut Vec<Quad>) {
@@ -143,9 +154,11 @@ impl Menu {
             out.push(Quad::glow(spot, color, 46.0).rounded(40.0).clipped(rest));
         }
 
-        self.paint_contents(rest, palette, alpha, text, out);
-
         let pose = self.pose();
+        if pose.scale >= LEGIBLE {
+            self.paint_contents(rest, palette, alpha, text, out);
+        }
+
         let from = (rest.x + rest.w / 2.0, rest.y + rest.h / 2.0);
         for quad in &mut out[first..] {
             *quad = quad.transformed(from, pose.center, pose.scale);

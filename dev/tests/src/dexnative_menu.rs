@@ -187,6 +187,39 @@ fn the_panel_comes_out_of_the_button_and_lands_in_place() {
 }
 
 #[test]
+fn a_small_panel_carries_no_pile_of_quads() {
+    let mut menu = menu();
+    let mut text = painter();
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
+    let mut small = 0;
+    for frame in 0..150 {
+        if frame == 90 {
+            menu.close();
+        }
+        menu.tick(1.0 / 120.0);
+        if menu.is_only_a_button() {
+            break;
+        }
+        let quads = paint(&menu, &mut text);
+        assert!(quads.iter().all(Quad::shows));
+        // GPUI sorts overlapping quads slowly: a shrunken panel must not
+        // bring its text along.
+        let panel = menu.panel_rect();
+        // The window's dim is as plain as the glass, but has square corners.
+        let glass = quads.iter().find(|q| {
+            let plain = q.gradient.is_none() && q.blur.is_none() && q.radius > 0.0;
+            plain && q.bounds.w > panel.w * 0.9 && q.bounds.w < WIDTH
+        });
+        if glass.is_none() {
+            small += 1;
+            assert!(quads.len() < 1500, "frame {frame}: {} quads", quads.len());
+        }
+    }
+    assert!(small > 20, "{small}");
+}
+
+#[test]
 fn a_closing_menu_takes_no_input_while_it_folds_away() {
     let mut menu = menu();
     let mut text = painter();

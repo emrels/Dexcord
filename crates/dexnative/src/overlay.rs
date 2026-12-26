@@ -380,7 +380,14 @@ fn paint_frame() {
     let now = Instant::now();
     let elapsed = now.duration_since(state.last_frame).as_secs_f32();
     state.last_frame = now;
-    let moving = state.menu.tick(elapsed.min(1.0 / 30.0));
+    // An animation that has just begun has not been running for however long
+    // ago the last frame was.
+    let longest = if MOVING.load(Relaxed) {
+        1.0 / 30.0
+    } else {
+        1.0 / 240.0
+    };
+    let moving = state.menu.tick(elapsed.min(longest));
     let changed = state.menu.theme_change().unwrap_or(1.0);
     CHANGED.store(changed.to_bits(), Relaxed);
 

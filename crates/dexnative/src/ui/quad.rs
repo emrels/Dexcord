@@ -165,6 +165,15 @@ impl Quad {
         quad
     }
 
+    /// Whether any of it can be seen.
+    pub fn shows(&self) -> bool {
+        let fill = match self.gradient {
+            Some(Gradient { from, to, .. }) => from.a > 0.0 || to.a > 0.0,
+            None => self.background.a > 0.0,
+        };
+        fill || (self.border_width > 0.0 && self.border_color.a > 0.0)
+    }
+
     /// Encode as the primitive GPUI expects, clipped to `mask`.
     pub fn to_primitive(&self, mask: Rect) -> Primitive {
         let mut bytes = [0u8; PRIMITIVE_SIZE];

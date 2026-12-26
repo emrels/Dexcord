@@ -1,5 +1,5 @@
-//! Text drawn as quads: glyphs are rasterized here and emitted as horizontal
-//! runs, so no access to GPUI's text system or glyph atlas is needed.
+//! Text drawn as quads: glyphs are rasterized here and emitted as blocks of
+//! equal coverage, so no access to GPUI's text system or glyph atlas is needed.
 
 use super::quad::{Hsla, Quad, Rect};
 use dexcore::{DexError, DexResult};
@@ -11,11 +11,12 @@ const CACHED: usize = 4096;
 /// Coverage is rounded to this many steps so neighbouring pixels merge.
 const ALPHA_STEPS: u16 = 8;
 
-/// One run of equally covered pixels, relative to the glyph's top-left.
+/// A block of equally covered pixels, relative to the glyph's top-left.
 struct Run {
     x: u16,
     y: u16,
     width: u16,
+    height: u16,
     step: u8,
 }
 
@@ -98,7 +99,7 @@ impl TextPainter {
                         (left + f32::from(run.x)) / scale,
                         (top + f32::from(run.y)) / scale,
                         f32::from(run.width) / scale,
-                        1.0 / scale,
+                        f32::from(run.height) / scale,
                     ),
                     color.fade(f32::from(run.step) / f32::from(ALPHA_STEPS)),
                 ));
@@ -120,12 +121,22 @@ fn rasterize(font: &Font, character: char, size: f32) -> Glyph {
                 .take_while(|c| quantize(**c) == step)
                 .count();
             if step > 0 {
-                runs.push(Run {
-                    x: x as u16,
-                    y: y as u16,
-                    width: width as u16,
-                    step,
+                let (x, y, width) = (x as u16, y as u16, width as u16);
+                // The same run as in the row above makes that block taller:
+                // fewer quads for GPUI, mostly in upright strokes.
+                let above = runs.iter_mut().rev().find(|run| {
+                    run.x == x && run.width == width && run.step == step && run.y + run.height == y
                 });
+                match above {
+                    Some(run) => run.height += 1,
+                    None => runs.push(Run {
+                        x,
+                        y,
+                        width,
+                        height: 1,
+                        step,
+                    }),
+                }
             }
             x += width;
         }
