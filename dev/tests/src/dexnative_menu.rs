@@ -289,3 +289,18 @@ fn the_open_menu_keeps_key_presses_from_discord() {
         assert!(!menu.takes_key(message, key), "{message:#x} {key:#x} held");
     }
 }
+
+#[test]
+fn only_what_reacts_to_a_press_is_clickable() {
+    let mut menu = menu();
+    let button = menu.button_rect();
+    assert!(menu.clickable(button.x + 1.0, button.y + 1.0));
+    assert!(!menu.clickable(10.0, 500.0));
+
+    open(&mut menu);
+    let panel = menu.panel_rect();
+    let sound = menu.sound_rect(panel);
+    assert!(menu.clickable(sound.x + 1.0, sound.y + 1.0));
+    // Outside the panel a press only closes the menu.
+    assert!(!menu.clickable(10.0, 500.0));
+}

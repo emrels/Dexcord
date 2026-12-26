@@ -31,3 +31,13 @@ fn other_primitives_do_not_widen_the_frame() {
 
     assert!(extent.fills(1920.0));
 }
+
+#[test]
+fn an_unclipped_quad_does_not_hide_the_window() {
+    let mut extent = FrameExtent::default();
+    observe(&mut extent, 3, 0.0, 1920.0);
+    // Seen live while switching channels and opening a stream.
+    observe(&mut extent, 3, 0.0, 1_000_000.0);
+
+    assert!(extent.fills(1920.0));
+}

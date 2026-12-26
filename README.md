@@ -14,7 +14,7 @@ Dexcord is early-stage. The proxy and plugin runtime work, and on one verified D
 | Proxy (`dexproxy`) | Works, validated on real Phoenix `2.0.101652` (2026-12-16) | HTTP CONNECT tunneling, SNI-based TLS interception, Gateway WebSocket and REST interception, metadata-only logging |
 | Plugin runtime (`dexplugin`) | Works | Component Model runtime, capability-gated host imports, fuel limits, settings schema validation, trap isolation. `http` and `web-socket` calls return an error; `ui` plugins describe their own panels and buttons; `native` is not provided |
 | CLI (`dexcli`) | Partial | `proxy`, `launch` and `plugin list`/`info`/`enable`/`disable` load installed plugins. `plugin install`/`uninstall` copy and delete files. `plugin updates` asks GitHub for newer plugin releases (at proxy start only with `plugins.check_updates = true`). `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
-| Native layer (`dexnative`, `dexhost`) | Works on Phoenix `2.0.102170` only | A **Dexcord** button in the title bar opens an animated menu in the middle of the window, with its own opening chime (switchable), that enables and disables plugins and changes their settings (a running proxy applies both within seconds; free text and lists are only shown). The button belongs to the title bar and hides with it; the open menu takes the keyboard and mouse. Drawn inside Discord's GPUI renderer. Every other build is refused and left untouched. The button and menu follow the monitor's display scaling (tested without Discord; not yet checked on a scaled screen). Plugins draw their own panels and buttons over Discord (tested without Discord; not yet on the real client) |
+| Native layer (`dexnative`, `dexhost`) | Works on Phoenix `2.0.102170` only | A **Dexcord** button in the title bar opens an animated menu in the middle of the window, with its own opening chime (switchable), that enables and disables plugins and changes their settings (a running proxy applies both within seconds; free text and lists are only shown). The button belongs to the title bar and hides with it; the open menu takes the keyboard and mouse. The pointer turns into a hand over what can be pressed. Drawn inside Discord's GPUI renderer. Every other build is refused and left untouched. The button and menu follow the monitor's display scaling (tested without Discord; not yet checked on a scaled screen). Plugins draw their own panels and buttons over Discord (verified on the real client, 2026-12-26) |
 
 The title bar menu also offers color themes. Your own go in `%APPDATA%\dexcord\Dexcord\data\themes\<name>.json`; hues and saturation run from 0 to 1 (surface saturation is capped at 0.45), `radius` is the corner radius of Discord's rounded boxes in pixels at 100% scaling (up to 32; square corners and circles are left alone), and `surface`, `accent` and `radius` are all optional:
 
@@ -45,7 +45,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 
 | Phoenix Version | Date Tested | Proxy Works | Native Works | Notes |
 |-----------------|-------------|-------------|--------------|-------|
-| 2.0.102170      | 2026-12-25  | ✅ Verified | ✅ Menu verified | `dexcli launch`: Gateway connection through the proxy with a trusted CurrentUser CA, title bar menu drawn and clickable. Plugin effects on traffic not re-checked |
+| 2.0.102170      | 2026-12-26  | ✅ Verified | ✅ Menu verified | `dexcli launch`: Gateway connection through the proxy with a trusted CurrentUser CA, title bar menu drawn and clickable, `dexcord-panel` window drawn, updated and clickable, `dexcord-message-editor` replaced text in a sent message. `dexcord-no-analytics` effect not checked |
 | 2.0.101652      | 2026-12-16  | ✅ Verified | ❓ Untested | Proxy-only safe mode via `dexcli launch --no-native` + `--proxy-server`; CONNECT/Gateway/REST interception, Gateway frame metadata/modification/suppression, and cleanup/safe-mode recovery validated on a secondary account |
 | 2.0.101321      | 2026-12-14  | 🧪 Mock-tested | ❓ Untested | Network stack research done; proxy protocol paths covered by local mock tests, real account validation pending |
 
@@ -95,10 +95,10 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [x] Recover the GPUI draw functions from a verified Phoenix binary
 - [x] Automatic disable on unverified Discord builds
 - [x] Plugins with the `ui` capability describe panels, text and buttons; Dexcord draws them and reports presses
-- [ ] **Acceptance**: A plugin draws its own UI in real Phoenix, and a mismatch falls back to proxy-only mode
+- [x] **Acceptance**: A plugin draws its own UI in real Phoenix (2026-12-26), and on a mismatch the native layer is refused (covered by tests), leaving only the proxy
 
 ### Milestone 4: Plugin Ecosystem & Polish
-- [ ] Example plugins: `dexcord-logger`, `dexcord-no-analytics` and `dexcord-panel` (draws its own window; neither it nor no-analytics tried on real Discord), `dexcord-theme` and `dexcord-ui-hider` (stubs), `dexcord-message-editor` (text replacements in messages you send; not tried on real Discord)
+- [ ] Example plugins: `dexcord-logger`, `dexcord-no-analytics` and `dexcord-panel` (draws its own window; verified on real Discord, no-analytics not yet), `dexcord-theme` and `dexcord-ui-hider` (stubs), `dexcord-message-editor` (text replacements in messages you send; verified on real Discord)
 - [x] Plugin config UI: the in-client menu enables/disables plugins and edits switches, choices and bounded numbers; free text and lists are edited in the settings file
 - [x] Auto-update check for plugins (GitHub releases; reports only, opt-in at proxy start)
 - [x] Migration tool for plugin settings across versions
