@@ -233,10 +233,6 @@ impl Menu {
         if aside != 0.0 {
             keep_inside(rest, &mut out[body..]);
         }
-        let (shown, down) = enter(0);
-        let first = out.len();
-        self.paint_sound(rest, palette, alpha * shown, out);
-        shifted(0.0, down, &mut out[first..]);
     }
 
     /// Light falling on the top of the glass: a wash of color behind the
@@ -287,7 +283,7 @@ impl Menu {
         out: &mut Vec<Quad>,
     ) {
         let left = panel.x + PADDING + 48.0;
-        let wide = panel.w - PADDING * 2.0 - 88.0;
+        let wide = panel.w - PADDING * 2.0 - 48.0;
         let color = TEXT.fade(alpha);
         text.draw(heading, (left, panel.y + 39.0), 20.0, wide, color, out);
         let dim = TEXT_DIM.fade(alpha);
@@ -304,38 +300,6 @@ impl Menu {
         for step in -5..=5 {
             let at = Rect::new(x + (step as f32).abs(), y + step as f32 - 1.0, 2.0, 2.0);
             out.push(Quad::fill(at, TEXT.fade(alpha)).rounded(1.0));
-        }
-    }
-
-    /// The sound switch: a speaker, with waves while sounds are on and a cross
-    /// while they are off.
-    fn paint_sound(&self, panel: Rect, palette: Palette, alpha: f32, out: &mut Vec<Quad>) {
-        let area = self.sound_rect(panel);
-        let (x, y) = self.panel_pointer();
-        if area.contains(x, y) {
-            out.push(Quad::fill(area, RAISED.fade(alpha)).rounded(15.0));
-        }
-        let color = if self.sound { TEXT } else { TEXT_DIM }.fade(alpha);
-        let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
-        let mut bar = |dx: f32, width: f32, height: f32, color: Hsla| {
-            let at = Rect::new(x + dx, y - height / 2.0, width, height);
-            out.push(Quad::fill(at, color).rounded(width / 2.0));
-        };
-        bar(-8.0, 3.0, 6.0, color);
-        bar(-5.0, 1.5, 8.0, color);
-        bar(-3.5, 1.5, 11.0, color);
-        bar(-2.0, 1.5, 14.0, color);
-        if self.sound {
-            let wave = palette.at(self.flow * 0.15, alpha);
-            bar(2.5, 1.8, 6.0, wave);
-            bar(6.0, 1.8, 11.0, wave);
-        } else {
-            for step in -3..=3 {
-                for dy in [step, -step] {
-                    let at = Rect::new(x + 4.5 + step as f32, y - 0.8 + dy as f32, 1.6, 1.6);
-                    out.push(Quad::fill(at, color));
-                }
-            }
         }
     }
 }

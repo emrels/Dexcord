@@ -49,15 +49,13 @@ pub fn initialize() -> DexResult<()> {
     dexnative::overlay::set_theme(themes[selected].clone());
     let names = themes.iter().map(|t| t.name.clone()).collect();
     let accents = themes.iter().map(|t| t.accent).collect();
-    let muted = data_dir().join("muted");
     let menu = Menu::new(rows)
         .with_themes(names, selected)
-        .with_accents(accents)
-        .with_sound(!muted.exists());
+        .with_accents(accents);
 
     let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf")?;
     let text = TextPainter::new(&font)?;
-    install(&layer, menu, text, loader, themes, (chosen, muted))?;
+    install(&layer, menu, text, loader, themes, chosen)?;
     std::thread::spawn(crate::panels::follow);
     info!("Menu installed for Discord {}", layer.build.version);
     Ok(())
@@ -70,7 +68,7 @@ fn install(
     text: TextPainter,
     loader: Arc<PluginLoader>,
     themes: Vec<Theme>,
-    (chosen, muted): (PathBuf, PathBuf),
+    chosen: PathBuf,
 ) -> DexResult<()> {
     // The window appears a while after the process starts, or much later when
     // Discord starts minimised or in the tray.
@@ -91,17 +89,6 @@ fn install(
         MenuAction::SetSetting { plugin, key, value } => {
             if let Err(e) = settings::save(&loader, plugin, key, value) {
                 warn!("Could not save a setting of plugin '{plugin}': {e}");
-            }
-        }
-        MenuAction::SetSound(on) => {
-            // The file's presence is the setting.
-            let saved = if *on {
-                std::fs::remove_file(&muted)
-            } else {
-                std::fs::write(&muted, b"")
-            };
-            if let Err(e) = saved {
-                warn!("Could not save the sound setting: {e}");
             }
         }
         MenuAction::SetTheme(index) => {

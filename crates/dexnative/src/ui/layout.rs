@@ -81,16 +81,6 @@ impl Menu {
         )
     }
 
-    /// Where the sound switch sits, in the top right corner of the panel.
-    pub fn sound_rect(&self, panel: Rect) -> Rect {
-        Rect::new(
-            panel.x + panel.w - PADDING - 30.0,
-            panel.y + 24.0,
-            30.0,
-            30.0,
-        )
-    }
-
     /// Where the theme swatches' tray sits, below the plugin rows.
     pub(super) fn tray_rect(&self, panel: Rect) -> Rect {
         Rect::new(

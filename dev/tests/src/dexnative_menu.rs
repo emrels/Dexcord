@@ -260,7 +260,7 @@ fn pressing_the_button_again_catches_a_closing_menu() {
 }
 
 #[test]
-fn themes_share_a_line_and_sound_sits_in_the_header() {
+fn themes_share_a_line() {
     let names = ["Default", "Midnight", "Forest", "Rose", "Amber"];
     let mut menu = menu().with_themes(names.map(String::from).to_vec(), 0);
     open(&mut menu);
@@ -268,8 +268,6 @@ fn themes_share_a_line_and_sound_sits_in_the_header() {
 
     assert_eq!(menu.theme_rect(0).y, menu.theme_rect(4).y);
     assert!(panel.contains(menu.theme_rect(4).x, menu.theme_rect(4).y));
-    let sound = menu.sound_rect(panel);
-    assert!(sound.y - panel.y < 60.0 && sound.x > panel.x + panel.w / 2.0);
 }
 
 #[test]
@@ -486,8 +484,7 @@ fn only_what_reacts_to_a_press_is_clickable() {
 
     open(&mut menu);
     let panel = menu.panel_rect();
-    let sound = menu.sound_rect(panel);
-    assert!(menu.clickable(sound.x + 1.0, sound.y + 1.0));
+    assert!(menu.clickable(panel.x + 60.0, panel.y + 100.0));
     // Outside the panel a press only closes the menu.
     assert!(!menu.clickable(10.0, 500.0));
 }

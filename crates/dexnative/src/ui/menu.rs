@@ -46,7 +46,6 @@ pub enum MenuAction {
     },
     /// Index into the names given to [`Menu::with_themes`].
     SetTheme(usize),
-    SetSound(bool),
 }
 
 /// A value easing towards its target.
@@ -110,7 +109,6 @@ pub struct Menu {
     pub(super) age: f32,
     pub(super) flow: f32,
     idle: f32,
-    pub(super) sound: bool,
     /// Whether Discord's title bar showed in the last frame.
     pub(super) title_bar: bool,
     /// Whether nothing of Discord's lay over the button in that frame.
@@ -148,17 +146,10 @@ impl Menu {
             age: 0.0,
             flow: 0.0,
             idle: 0.0,
-            sound: true,
             chime: false,
             title_bar: true,
             reachable: true,
         }
-    }
-
-    /// Start with the opening chime on or off.
-    pub fn with_sound(mut self, sound: bool) -> Self {
-        self.sound = sound;
-        self
     }
 
     /// Whether the last input asks for the chime; answers once.
@@ -264,7 +255,7 @@ impl Menu {
         };
         self.opened = true;
         self.page = None;
-        self.chime = self.sound;
+        self.chime = true;
     }
 
     /// Whether the menu owns this point, so Discord should not receive it.
@@ -299,9 +290,6 @@ impl Menu {
         let (x, y) = (x / self.fit(), y / self.fit());
         if !panel.contains(x, y) {
             return false;
-        }
-        if self.sound_rect(panel).contains(x, y) {
-            return true;
         }
         if let Some(plugin) = self.page {
             return self.clickable_on_page(plugin, x, y);
@@ -347,10 +335,6 @@ impl Menu {
         if !panel.contains(x, y) {
             self.close();
             return None;
-        }
-        if self.sound_rect(panel).contains(x, y) {
-            self.sound = !self.sound;
-            return Some(MenuAction::SetSound(self.sound));
         }
         if let Some(plugin) = self.page {
             return self.click_page(plugin, x, y);
