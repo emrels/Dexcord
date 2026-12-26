@@ -12,7 +12,7 @@ Dexcord is early-stage. The proxy and plugin runtime work, and on one verified D
 | Area | State | What that means |
 |------|-------|-----------------|
 | Proxy (`dexproxy`) | Works, validated on real Phoenix `2.0.101652` (2026-12-16) | HTTP CONNECT tunneling, SNI-based TLS interception, Gateway WebSocket and REST interception, metadata-only logging |
-| Plugin runtime (`dexplugin`) | Works | Component Model runtime, capability-gated host imports, fuel limits, settings schema validation, trap isolation. `http` and `web-socket` calls return an error; `ui` plugins describe their own panels and buttons; `native` is not provided |
+| Plugin runtime (`dexplugin`) | Works | Component Model runtime, capability-gated host imports, fuel limits, settings schema validation, trap isolation. `storage` is kept in memory only; `http` and `web-socket` calls return an error; `ui` plugins describe their own panels and buttons; `native` is not provided |
 | CLI (`dexcli`) | Partial | `proxy`, `launch` and `plugin list`/`info`/`enable`/`disable` load installed plugins. `plugin install`/`uninstall` copy and delete files. `plugin updates` asks GitHub for newer plugin releases (at proxy start only with `plugins.check_updates = true`). `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
 | Native layer (`dexnative`, `dexhost`) | Works on Phoenix `2.0.102170` only | A **Dexcord** button in the title bar opens an animated menu in the middle of the window, with its own opening chime (switchable), that enables and disables plugins and changes their settings (a running proxy applies both within seconds; free text and lists are only shown). The button behaves like Discord's own title bar buttons: a dialog or the settings dim it and take its presses, and it is absent wherever the bar is; the open menu takes the keyboard and mouse. The pointer turns into a hand over what can be pressed. Drawn inside Discord's GPUI renderer. Every other build is refused and left untouched. The button and menu follow the monitor's display scaling (tested without Discord; not yet checked on a scaled screen). Plugins draw their own panels and buttons over Discord (verified on the real client, 2026-12-26) |
 
@@ -53,66 +53,63 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 
 ## Roadmap
 
-### Milestone 0: Project Setup ✓
-- [x] Git repo, .gitignore, .gitattributes
-- [x] README.md, LICENSE
-- [x] Pinned toolchain, workspace Cargo.toml
-- [x] dev/ test harness with check.ps1
+### Done
 
-### Milestone 1: Proxy Core & Validation ✓
-- [x] Research Discord Phoenix network stack (TLS, proxy support, cert pinning)
-- [x] Build minimal local proxy (tokio + rustls) intercepting Gateway WebSocket
-- [x] Test: Discord connects through proxy, we can read/modify frames
-- [x] Implement `gateway` capability: event interception, modification, suppression
-- [x] Implement `rest` capability: API request/response interception
-- [x] Safe mode: proxy runs as separate process, Discord starts with `--proxy-server`
-- [x] **Acceptance**: Discord connects through proxy, gateway events logged, safe mode works
+- **Proxy**: local proxy intercepting the Gateway and REST API, with safe mode (validated on real Discord, see [docs/phoenix-validation.md](docs/phoenix-validation.md)).
+- **Plugin runtime**: WASM components with capability-gated host calls, settings schemas with migration, install, enable, disable, live reload and an opt-in update check.
+- **Native layer**: on one verified build, a title bar button, the management menu with plugin settings and themes, and panels drawn by plugins. Other builds are refused.
+- **Example plugins** tried on real Discord: `dexcord-panel`, `dexcord-message-editor`, `dexcord-no-analytics`.
 
-*Proxy core is implemented and covered by local mock tests. Real Discord Phoenix validation passed on 2026-12-16 with Phoenix `2.0.101652`; see [docs/phoenix-validation.md](docs/phoenix-validation.md) for the repeatable procedure and the [Compatibility Table](#compatibility-table).*
+The milestones below are in order of priority.
 
-> **Gate:** Milestone 1 real Phoenix validation is complete (2026-12-16, Phoenix `2.0.101652`), so Milestone 3 (native injection) work may begin when scheduled.
+### Milestone 5: Safe to set up and remove
 
-### Milestone 2: Plugin Runtime & API ✓
-- [x] Design Plugin API (WIT for WASM Component Model)
-- [x] Implement plugin loader (discovery, enable/disable, config)
-- [x] Capability system: `gateway`, `rest`, `http`, `storage`, `timers`, `web-socket`, `ui`, `native`
-- [x] Plugin manifest: `dexcord-plugin.toml`
-- [x] Settings schema per plugin (serializable, migratable)
-- [x] **Acceptance**: Load/unload plugins, proxy-layer plugins work (completed 2026-12-17)
-- [x] Logger plugin componentized as valid Component Model component
-- [x] CLI `plugin install`/`uninstall`
-- [x] CLI loads installed plugins
-- [x] `add_plugin`/`remove_plugin` on `PluginProxyInterceptor` (a running proxy follows plugin changes)
-- [x] End-to-end tests: logger component + gateway-test component both validated
+The local certificate authority can currently vouch for any website, and trusting and removing it are manual.
 
-*Plugin runtime, WIT contract, and plugin install/uninstall are implemented and covered by in-memory component tests and proxy integration tests. Both `plugins/dexcord-logger` and `plugins/dexcord-gateway-test` build as validated Component Model components.*
+- [ ] Limit the CA to Discord's domains and shorten its validity; replace existing CAs. Verify on Windows and real Discord that the limit is enforced
+- [ ] `dexcli ca trust`, `untrust` and `status`; trusting asks first
+- [ ] `dexcli uninstall` removes everything Dexcord added, keeping plugin data unless asked
+- [ ] Rotate `dexcord.log`
+- [ ] **Acceptance**: a new user sets up and fully removes Dexcord without running certificate commands by hand, and the CA cannot vouch for another site
 
-### Milestone 3: Native Layer and Plugin Drawing — in progress
-- [x] Inject with standard DLL injection (`dexcli launch`)
-- [x] Build `dexhost.dll` with minimal bootstrap
-- [x] Verified-build table (binary hash, addresses, checked prologues) instead of signature scanning
-- [x] `dexnative` draw hooks and quad-based menu rendering
-- [x] Recover the GPUI draw functions from a verified Phoenix binary
-- [x] Automatic disable on unverified Discord builds
-- [x] Plugins with the `ui` capability describe panels, text and buttons; Dexcord draws them and reports presses
-- [x] **Acceptance**: A plugin draws its own UI in real Phoenix (2026-12-26), and on a mismatch the native layer is refused (covered by tests), leaving only the proxy
+### Milestone 6: Survive Discord updates
 
-### Milestone 4: Plugin Ecosystem & Polish
-- [ ] Example plugins: `dexcord-logger`, `dexcord-no-analytics` and `dexcord-panel` (draws its own window; verified on real Discord, as is no-analytics for `/science`), `dexcord-theme` and `dexcord-ui-hider` (stubs), `dexcord-message-editor` (text replacements in messages you send; verified on real Discord)
-- [x] Plugin config UI: the in-client menu enables/disables plugins and edits switches, choices and bounded numbers; free text and lists are edited in the settings file
-- [x] Auto-update check for plugins (GitHub releases; reports only, opt-in at proxy start)
-- [x] Migration tool for plugin settings across versions
-- [ ] Themes recolor text and icons
-- [ ] Plugins hide or restyle Discord's own elements (needs research; not possible today)
-- [x] **Acceptance**: 3+ example plugins working on real Discord, config UI works (2026-12-26)
+Every Discord update switches the menu and plugin panels off until the new build is analyzed with scripts that only exist on the maintainer's machine.
 
-### Milestone 5: Distribution & Hardening
-- [ ] Installer (NSIS) for `dexcli.exe` + `dexhost.dll`
-- [ ] Optional: load without `dexcli launch` through the `dwmapi.dll` side-load crate (does not work as written)
-- [ ] Uninstaller with clean safe-mode restoration
-- [ ] Self-update mechanism for CLI/proxy
-- [ ] Crash reporting (local only, no telemetry)
-- [ ] **Acceptance**: One-click install/uninstall, safe mode verified
+- [ ] A committed tool that finds the needed functions in an installed `Discord.exe`, checks the layouts and prints a build entry to verify (no Discord code committed)
+- [ ] A written procedure for verifying and adding a build
+- [ ] `dexcli check` reports the installed Discord version and what works on it
+- [ ] `dexcli launch` says when the native layer refused the build, instead of only that it was injected
+- [ ] **Acceptance**: the next Discord build is supported by following the procedure; until then the proxy and plugins keep working and the user is told why the menu is missing
+
+### Milestone 7: Plugins worth installing
+
+- [ ] A `rest` plugin can drop or answer a request (today it can only rewrite it)
+- [ ] `storage` survives a restart (today it is kept in memory)
+- [ ] New plugins: silent typing, and removing tracking parameters from links you send
+- [ ] Installing a plugin shows its capabilities before it is enabled
+- [ ] Remove `http`, `web-socket` and `native` from the plugin contract: they only return errors, and network access would let a plugin send what it reads elsewhere
+- [ ] Remove the `dexcord-theme` and `dexcord-ui-hider` stubs (themes are part of the menu)
+- [ ] **Acceptance**: both new plugins work on real Discord, and every capability in the contract does something
+
+### Milestone 8: First release
+
+- [ ] The release workflow ships `dexcli.exe`, `dexhost.dll` and the plugins, with checksums, and does not push to `main` (today it ships only `dexcli.exe`)
+- [ ] `dexcli setup` adds a shortcut that starts Discord with Dexcord without a console window; Discord's own shortcut stays as it is
+- [ ] Opt-in notice that a newer release exists
+- [ ] Check display scaling, secondary windows and IME input on real Discord
+- [ ] **Acceptance**: on a clean Windows machine, a user installs the release from GitHub, uses it and removes it
+
+### Not planned
+
+| Idea | Why not |
+|------|---------|
+| Hiding or restyling Discord's own elements | GPUI's element builders are compiled inline; there is nothing to hook |
+| Side-loading as `dwmapi.dll` | It would load on every start, leaving no plain way to start without the mod, and the existing crate forwards to itself. Remove the `dexside` crate and `dexcli install --native` |
+| NSIS installer | A second build toolchain for what `dexcli setup` can do |
+| Self-updating binaries | Silently replacing unsigned programs that inject code and hold a CA key is too much trust to ask for |
+| Crash reporting | Logs are already local, and there is nowhere to report to without telemetry |
+| Recoloring text and icons | Cosmetic; not scheduled |
 
 ## Constraints (Non-Negotiable)
 

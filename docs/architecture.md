@@ -149,7 +149,7 @@ Dexcord will install:
 - `dexhost.dll` - Native injection DLL
 - Plugin WASM files in `%APPDATA%\dexcord\Dexcord\data\plugins\`
 
-A packaged installer and uninstaller are not implemented yet; `dexcli install`/`uninstall` cover only part of this (see [dexcli](#dexcli)).
+Setting up and removing Dexcord in one step is not implemented yet (see the [roadmap](../README.md#roadmap)); `dexcli install`/`uninstall` cover only part of this (see [dexcli](#dexcli)).
 
 ## Safe Mode
 
