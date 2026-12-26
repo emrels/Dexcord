@@ -1,5 +1,6 @@
-//! Follows the primitives of a frame to find Discord's title bar, so the
-//! Dexcord button shows only where that bar does and hides when covered.
+//! Follows the primitives of a frame to find Discord's title bar and the layer
+//! its window buttons are on. The Dexcord button is drawn on that layer, so
+//! Discord's own ordering decides what lies over it, as for any item of the bar.
 //!
 //! It only looks: GPUI replays cached views by their position in the frame, so
 //! adding to or dropping from a frame while it is drawn corrupts later ones.
@@ -26,6 +27,9 @@ pub struct TitleBar {
     /// The bar's window buttons have been painted in this frame.
     found: bool,
     covered: bool,
+    /// The highest layer under the button so far; once the bar is found, the
+    /// layer the button belongs on.
+    layer: u32,
 }
 
 impl TitleBar {
@@ -37,6 +41,7 @@ impl TitleBar {
             button,
             found: false,
             covered: false,
+            layer: 0,
         }
     }
 
@@ -46,15 +51,28 @@ impl TitleBar {
         self
     }
 
-    /// Whether the bar is there and nothing was painted over the button.
+    /// Whether the bar is there.
     pub fn shown(&self) -> bool {
+        self.found
+    }
+
+    /// Whether a press on the button would reach it: the bar is there and
+    /// nothing lies over the button.
+    pub fn reachable(&self) -> bool {
         self.found && !self.covered
     }
 
-    /// Take the next primitive: its kind and its `f32` fields by byte offset.
-    pub fn observe(&mut self, kind: u32, field: impl Fn(usize) -> f32) {
+    /// The layer the button is drawn on, once the bar is found.
+    pub fn layer(&self) -> Option<u32> {
+        self.found.then_some(self.layer)
+    }
+
+    /// Take the next primitive: its kind, its layer and its `f32` fields by
+    /// byte offset.
+    pub fn observe(&mut self, kind: u32, order: u32, field: impl Fn(usize) -> f32) {
         let rect = |at: usize| Rect::new(field(at), field(at + 4), field(at + 8), field(at + 12));
-        match kind {
+        // Where a quad or an image is, and whether it hides what is under it.
+        let (area, mask, opaque) = match kind {
             // The window's own buttons (minimise, maximise, close) are the
             // small icons in the right end of the bar.
             ICON if !self.found => {
@@ -64,8 +82,12 @@ impl TitleBar {
                     && icon.x + icon.w <= self.width
                     && icon.y + icon.h <= 48.0 * scale
                     && (6.0 * scale..=24.0 * scale).contains(&icon.w);
+                if self.found {
+                    self.layer = self.layer.max(order);
+                }
+                return;
             }
-            QUAD if self.found => {
+            QUAD => {
                 // Solid background alpha, or that of either gradient stop.
                 let gradient = field(0x30).to_bits() != 0;
                 let alpha = if gradient {
@@ -73,10 +95,19 @@ impl TitleBar {
                 } else {
                     field(0x44)
                 };
-                self.covered |= alpha >= COVERING && self.over_button(rect(0x10), rect(0x20));
+                (rect(0x10), rect(0x20), alpha >= COVERING)
             }
-            IMAGE if self.found => self.covered |= self.over_button(rect(0x38), rect(0x48)),
-            _ => {}
+            IMAGE => (rect(0x38), rect(0x48), true),
+            _ => return,
+        };
+        if !self.over_button(area, mask) {
+            return;
+        }
+        if !self.found {
+            // Painted before the bar's buttons: the bar itself, under ours.
+            self.layer = self.layer.max(order);
+        } else if opaque && order > self.layer {
+            self.covered = true;
         }
     }
 

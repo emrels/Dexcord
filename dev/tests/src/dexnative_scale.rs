@@ -78,7 +78,7 @@ fn bar_at(scale: f32, looking_at: f32) -> TitleBar {
     let button = Menu::button_in(width / looking_at).scaled(looking_at);
     let mut bar = TitleBar::new(width, button).with_scale(looking_at);
     let icon = [1242.0, 10.0, 12.0, 12.0].map(|v| v * scale);
-    bar.observe(6, |at| match at {
+    bar.observe(6, 1, |at| match at {
         0x30 => icon[0],
         0x34 => icon[1],
         0x38 => icon[2],

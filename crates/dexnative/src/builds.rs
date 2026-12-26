@@ -17,6 +17,10 @@ pub struct Build {
     /// `Scene::insert_primitive`.
     pub insert_primitive: usize,
     pub insert_prologue: [u8; 16],
+    /// The part of `insert_primitive` that files a primitive under its kind.
+    /// Its third argument is the layer order the frame is sorted by.
+    pub push_primitive: usize,
+    pub push_prologue: [u8; 16],
     /// `Window::draw`, whose first argument is the window.
     pub window_draw: usize,
     pub window_draw_prologue: [u8; 16],
@@ -44,6 +48,11 @@ pub const VERIFIED_BUILDS: &[Build] = &[Build {
     insert_prologue: [
         0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0x50, 0x01,
         0x00,
+    ],
+    push_primitive: 0x0b8c_7940,
+    push_prologue: [
+        0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec,
+        0x28,
     ],
     window_draw: 0x0b96_d590,
     window_draw_prologue: [

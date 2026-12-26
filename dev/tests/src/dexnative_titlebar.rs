@@ -19,22 +19,31 @@ fn rect(fields: &mut HashMap<usize, f32>, at: usize, [x, y, w, h]: [f32; 4]) {
     }
 }
 
-fn observe(bar: &mut TitleBar, kind: u32, fields: &HashMap<usize, f32>) {
-    bar.observe(kind, |at| fields.get(&at).copied().unwrap_or(0.0));
+/// Layers as GPUI gives them: what lies over something is on a higher one.
+const BAR: u32 = 2;
+const OVER: u32 = 5;
+
+fn observe(bar: &mut TitleBar, kind: u32, order: u32, fields: &HashMap<usize, f32>) {
+    bar.observe(kind, order, |at| fields.get(&at).copied().unwrap_or(0.0));
 }
 
 /// The close button's icon as Discord paints it.
 fn window_button(bar: &mut TitleBar) {
     let mut fields = HashMap::new();
     rect(&mut fields, 0x30, [1242.0, 10.0, 12.0, 12.0]);
-    observe(bar, 6, &fields);
+    observe(bar, 6, BAR, &fields);
 }
 
+/// A quad painted over the bar.
 fn quad(bar: &mut TitleBar, bounds: [f32; 4], alpha: f32) {
+    stacked(bar, OVER, bounds, alpha);
+}
+
+fn stacked(bar: &mut TitleBar, order: u32, bounds: [f32; 4], alpha: f32) {
     let mut fields = HashMap::from([(0x44, alpha)]);
     rect(&mut fields, 0x10, bounds);
     rect(&mut fields, 0x20, [0.0, 0.0, 1264.0, 751.0]);
-    observe(bar, 3, &fields);
+    observe(bar, 3, order, &fields);
 }
 
 #[test]
@@ -44,26 +53,29 @@ fn a_frame_without_window_buttons_has_no_title_bar() {
     // An icon of the page itself, far from the corner.
     let mut fields = HashMap::new();
     rect(&mut fields, 0x30, [44.0, 8.0, 16.0, 16.0]);
-    observe(&mut bar, 6, &fields);
+    observe(&mut bar, 6, BAR, &fields);
 
     assert!(!bar.shown());
+    assert_eq!(bar.layer(), None);
 }
 
 #[test]
-fn the_bar_shows_until_a_layer_is_painted_over_it() {
+fn the_button_is_reachable_until_a_layer_lies_over_it() {
     let mut bar = TitleBar::new(1264.0, BUTTON);
-    quad(&mut bar, [0.0, 0.0, 1264.0, 751.0], 1.0);
+    stacked(&mut bar, 1, [0.0, 0.0, 1264.0, 751.0], 1.0);
     window_button(&mut bar);
     // Content below the bar, an invisible full-window quad and the bar's own
     // divider do not cover it.
     quad(&mut bar, [375.0, 32.0, 889.0, 719.0], 1.0);
     quad(&mut bar, [0.0, 0.0, 1264.0, 751.0], 0.0);
     quad(&mut bar, [1151.0, 6.0, 1.0, 20.0], 1.0);
-    assert!(bar.shown());
+    assert!(bar.reachable());
 
-    // A dialog's dimming backdrop does.
+    // A dialog's dimming backdrop does, and the button stays drawn under it.
     quad(&mut bar, [0.0, 0.0, 1264.0, 751.0], 0.7);
-    assert!(!bar.shown());
+    assert!(!bar.reachable());
+    assert!(bar.shown());
+    assert_eq!(bar.layer(), Some(BAR));
 }
 
 #[test]
@@ -87,14 +99,13 @@ fn a_hidden_button_cannot_be_clicked() {
 }
 
 #[test]
-fn a_layer_over_part_of_the_button_hides_it() {
+fn a_layer_over_part_of_the_button_takes_its_presses() {
     let mut bar = TitleBar::new(1264.0, BUTTON);
     window_button(&mut bar);
     // A popover reaching a few pixels into the button, short of its middle.
-    // The button is painted on top of the frame, so it must give way.
     quad(&mut bar, [1060.0, 0.0, 200.0, 300.0], 1.0);
 
-    assert!(!bar.shown());
+    assert!(!bar.reachable());
 }
 
 fn painted(menu: &Menu, text: &mut TextPainter) -> usize {
@@ -145,17 +156,17 @@ fn closing_the_menu_leaves_the_button_in_the_bar() {
 }
 
 #[test]
-fn a_faint_wash_over_the_button_does_not_hide_it() {
+fn a_faint_wash_over_the_button_leaves_it_reachable() {
     let mut bar = TitleBar::new(1264.0, BUTTON);
     window_button(&mut bar);
     // Seen live, at the alpha Discord uses for it.
     quad(&mut bar, [969.0, -8.0, 93.0, 40.0], 0.12);
 
-    assert!(bar.shown());
+    assert!(bar.reachable());
 }
 
 #[test]
-fn a_layer_with_its_own_coordinates_does_not_hide_the_button() {
+fn a_layer_with_its_own_coordinates_leaves_the_button_reachable() {
     let mut bar = TitleBar::new(1264.0, BUTTON);
     window_button(&mut bar);
     // Seen live in the chat of a voice channel: the mask starts above the
@@ -163,7 +174,17 @@ fn a_layer_with_its_own_coordinates_does_not_hide_the_button() {
     let mut fields = HashMap::from([(0x44, 1.0)]);
     rect(&mut fields, 0x10, [900.0, -111.0, 336.0, 263.0]);
     rect(&mut fields, 0x20, [902.0, -109.0, 330.0, 259.0]);
-    observe(&mut bar, 3, &fields);
+    observe(&mut bar, 3, OVER, &fields);
 
-    assert!(bar.shown());
+    assert!(bar.reachable());
+}
+
+#[test]
+fn the_button_goes_above_what_the_bar_paints_under_it() {
+    let mut bar = TitleBar::new(1264.0, BUTTON);
+    // A background of the bar stacked higher than the window buttons.
+    stacked(&mut bar, OVER, [0.0, 0.0, 1264.0, 32.0], 1.0);
+    window_button(&mut bar);
+
+    assert_eq!(bar.layer(), Some(OVER));
 }

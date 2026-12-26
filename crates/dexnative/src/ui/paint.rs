@@ -17,8 +17,8 @@ impl Menu {
     }
 
     /// Append the quads that go on top of the frame, back to front: all of the
-    /// menu while it shows, and only its button while it is closed and nothing
-    /// of Discord's covers the title bar there.
+    /// menu while it shows, and only its button while it is closed and the
+    /// title bar is there.
     pub fn paint(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let palette = self.palette();
         let button = self.button_rect();
