@@ -17,8 +17,9 @@ const CHIP_LINE: f32 = 38.0;
 const THEME_LABEL: f32 = 32.0;
 const FOOTER: f32 = 44.0;
 const BUTTON: Rect = Rect::new(0.0, 4.0, 88.0, 26.0);
-/// Room left for Discord's help button and the window's caption buttons.
-const CAPTION_BUTTONS: f32 = 190.0;
+/// Room left for Discord's inbox, help and caption buttons, and for the same
+/// gap before inbox as there is between it and help.
+const CAPTION_BUTTONS: f32 = 204.0;
 /// Seconds without input after which the light comes to rest, so that a menu
 /// left open does not keep Discord redrawing.
 pub const REST_AFTER: f32 = 12.0;
