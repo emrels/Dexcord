@@ -5,10 +5,13 @@ use crate::intercept::{
     RestRequestAction, RestResponse, RestResponseAction,
 };
 use base64::Engine as _;
+use dexcore::scene::{PluginScene, UiEvent};
 use dexcore::DexResult;
 use dexplugin::capability::{Capability, CapabilitySet};
 use dexplugin::manifest::LoadedPlugin;
-use dexplugin::runtime::{PluginInstance, PluginRuntime, RuntimeOptions};
+use dexplugin::runtime::{
+    PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
+};
 use http::HeaderMap;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,6 +32,7 @@ pub struct PluginProxyInterceptor {
 struct Slot {
     instance: Arc<Mutex<PluginInstance>>,
     name: String,
+    scene: SharedScene,
     /// What it was started from; `None` for one handed in as an instance.
     origin: Option<Arc<Origin>>,
 }
@@ -53,6 +57,7 @@ impl PluginProxyInterceptor {
     pub fn add_plugin(&mut self, instance: PluginInstance) {
         let slot = Slot {
             name: instance.manifest_name().to_string(),
+            scene: instance.scene(),
             instance: Arc::new(Mutex::new(instance)),
             origin: None,
         };
@@ -100,8 +105,9 @@ impl PluginProxyInterceptor {
             let capabilities = plugin.manifest.capabilities.to_vec();
             if !capabilities.contains(&Capability::Gateway)
                 && !capabilities.contains(&Capability::Rest)
+                && !capabilities.contains(&Capability::Ui)
             {
-                debug!(plugin = %name, "Skipping plugin without gateway/rest capability");
+                debug!(plugin = %name, "Skipping plugin without gateway/rest/ui capability");
                 continue;
             }
             // Proxy mode has no native capabilities.
@@ -128,6 +134,7 @@ impl PluginProxyInterceptor {
                 Ok(instance) => {
                     debug!(plugin = %name, "Plugin instantiated for proxy interception");
                     next.push(Slot {
+                        scene: instance.scene(),
                         instance: Arc::new(Mutex::new(instance)),
                         name,
                         origin: Some(Arc::new(origin)),
@@ -144,6 +151,38 @@ impl PluginProxyInterceptor {
 
         *self.plugins.write().await = next;
         Ok(())
+    }
+
+    /// The panels the running plugins want on screen.
+    pub async fn scenes(&self) -> Vec<PluginScene> {
+        let plugins = self.plugins.read().await;
+        plugins
+            .iter()
+            .map(|slot| PluginScene {
+                plugin: slot.name.clone(),
+                panels: slot.scene.get().panels,
+            })
+            .filter(|scene| !scene.panels.is_empty())
+            .collect()
+    }
+
+    /// Tell a plugin that one of its buttons was pressed.
+    pub async fn ui_event(&self, event: &UiEvent) {
+        let instance = {
+            let plugins = self.plugins.read().await;
+            let slot = plugins.iter().find(|slot| slot.name == event.plugin);
+            slot.map(|slot| slot.instance.clone())
+        };
+        let Some(instance) = instance else {
+            return;
+        };
+        let json = serde_json::json!({ "panel": event.panel, "button": event.button });
+        let mut plugin = instance.lock().await;
+        if plugin.has_export(UI_EVENT_EXPORT) {
+            if let Err(e) = plugin.on_ui_event(&json.to_string()).await {
+                warn!(plugin = %event.plugin, "UI event failed: {}", e);
+            }
+        }
     }
 
     async fn instances(&self) -> Vec<Arc<Mutex<PluginInstance>>> {

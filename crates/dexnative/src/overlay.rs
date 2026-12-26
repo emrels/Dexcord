@@ -8,10 +8,12 @@ use crate::audio;
 use crate::builds::Build;
 use crate::ui::frame::FrameExtent;
 use crate::ui::menu::{Menu, MenuAction};
+use crate::ui::panels::Panels;
 use crate::ui::quad::{Primitive, Quad, Rect};
 use crate::ui::text::TextPainter;
 use crate::ui::theme::{Theme, QUAD_SIZE};
 use crate::ui::titlebar::TitleBar;
+use dexcore::scene::{PluginScene, UiEvent};
 use dexcore::{DexError, DexResult};
 use input::window_proc;
 use once_cell::sync::OnceCell;
@@ -44,6 +46,7 @@ type DrawFn = unsafe extern "system-unwind" fn(
 
 struct State {
     menu: Menu,
+    panels: Panels,
     text: TextPainter,
     on_action: ActionHandler,
     last_frame: Instant,
@@ -53,6 +56,8 @@ struct State {
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
 static THEME: RwLock<Option<Theme>> = RwLock::new(None);
+/// Buttons of plugin panels pressed since they were last taken.
+static PRESSES: Mutex<Vec<UiEvent>> = Mutex::new(Vec::new());
 static DETOURS: OnceCell<[RawDetour; 3]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static DRAW_ROOTS: AtomicUsize = AtomicUsize::new(0);
@@ -93,6 +98,21 @@ pub fn set_theme(theme: Theme) {
     *THEME.write() = changes.then_some(theme);
 }
 
+/// Show the plugins' panels from the next frame on.
+pub fn set_scenes(scenes: Vec<PluginScene>) {
+    let Some(state) = STATE.get() else {
+        return;
+    };
+    if state.lock().panels.set_scenes(scenes) {
+        request_frame();
+    }
+}
+
+/// Take the presses on plugin buttons since the last call.
+pub fn take_presses() -> Vec<UiEvent> {
+    std::mem::take(&mut *PRESSES.lock())
+}
+
 /// Start drawing `menu` in this process, which must be the verified `build`.
 pub fn install(
     build: &'static Build,
@@ -127,6 +147,7 @@ pub fn install(
     STATE
         .set(Mutex::new(State {
             menu,
+            panels: Panels::default(),
             text,
             on_action: Box::new(on_action),
             last_frame: Instant::now(),
@@ -301,13 +322,18 @@ fn paint_frame() {
     state.last_frame = now;
     let moving = state.menu.tick(elapsed.min(1.0 / 30.0));
 
-    let State { menu, text, .. } = &mut *state;
+    let State {
+        menu, panels, text, ..
+    } = &mut *state;
     // The menu is laid out in logical pixels, like the rest of Discord.
     let scale = scale();
     text.set_scale(scale);
     menu.set_viewport(width / scale, height / scale);
     menu.set_title_bar(TITLE_BAR.get().shown());
+    panels.set_viewport(width / scale, height / scale);
     let mut quads: Vec<Quad> = Vec::new();
+    // The menu goes on top of the plugins' panels.
+    panels.paint(text, &mut quads);
     menu.paint(text, &mut quads);
     drop(state);
 

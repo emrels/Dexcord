@@ -48,6 +48,7 @@ jobs:
           - plugins/dexcord-logger/Cargo.toml
           - plugins/dexcord-gateway-test/Cargo.toml
           - plugins/dexcord-no-analytics/Cargo.toml
+          - plugins/dexcord-panel/Cargo.toml
           - plugins/dexcord-theme/Cargo.toml
           - plugins/dexcord-ui-hider/Cargo.toml
 
@@ -176,3 +177,15 @@ jobs:
         env:
           DEXCORD_NO_ANALYTICS: ${{ github.workspace }}/plugins/dexcord-no-analytics/target/wasm32-unknown-unknown/release/dexcord_no_analytics.component.wasm
         run: cargo test --manifest-path dev/Cargo.toml no_analytics -- --ignored
+
+      - name: Build and componentize dexcord-panel
+        run: |
+          cargo build --manifest-path plugins/dexcord-panel/Cargo.toml --target wasm32-unknown-unknown --release --locked
+          $out = "plugins/dexcord-panel/target/wasm32-unknown-unknown/release"
+          wasm-tools component new "$out/dexcord_panel.wasm" -o "$out/dexcord_panel.component.wasm"
+          wasm-tools validate "$out/dexcord_panel.component.wasm"
+
+      - name: Test panel component through the UI pipe
+        env:
+          DEXCORD_PANEL_WASM: ${{ github.workspace }}/plugins/dexcord-panel/target/wasm32-unknown-unknown/release/dexcord_panel.component.wasm
+        run: cargo test --manifest-path dev/Cargo.toml panel_plugin -- --ignored

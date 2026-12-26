@@ -58,6 +58,7 @@ pub fn initialize() -> DexResult<()> {
     let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf")?;
     let text = TextPainter::new(&font)?;
     install(&layer, menu, text, loader, themes, (chosen, muted))?;
+    std::thread::spawn(crate::panels::follow);
     info!("Menu installed for Discord {}", layer.build.version);
     Ok(())
 }

@@ -2,7 +2,7 @@
 //! and the message queue.
 
 use super::window::{client_size, scale};
-use super::{request_frame, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
+use super::{request_frame, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, PRESSES, STATE, WINDOW};
 use crate::audio;
 use parking_lot::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
@@ -135,11 +135,19 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         return forward;
     };
     state.menu.set_viewport(width / scale, height / scale);
-    let captured = state.menu.captures(x, y);
+    state.panels.set_viewport(width / scale, height / scale);
+    // The open menu covers the panels.
+    let on_panel =
+        !state.menu.is_open() && !state.menu.on_button(x, y) && state.panels.captures(x, y);
+    let captured = on_panel || state.menu.captures(x, y);
 
     match message {
         WM_MOUSEMOVE => {
             state.menu.pointer_moved(x, y);
+            let menu_open = state.menu.is_open();
+            if !menu_open && state.panels.pointer_moved(x, y) {
+                request_frame();
+            }
             if !MOVING.load(Relaxed) && state.menu.tick(0.0) {
                 request_frame();
             }
@@ -154,6 +162,11 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         // Nothing else, so the window can still be resized by its edges.
         WM_NCHITTEST if state.menu.on_button(x, y) => return Handled::Consumed(HTCLIENT as isize),
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            if on_panel {
+                if let Some(press) = state.panels.click(x, y) {
+                    PRESSES.lock().push(press);
+                }
+            }
             let action = state.menu.click(x, y);
             if state.menu.take_chime() {
                 audio::play();

@@ -60,7 +60,7 @@ fn capability_risk_level_mapping() {
 }
 
 #[test]
-fn capability_proxy_mode_excludes_native_ui() {
+fn capability_proxy_mode_excludes_native_access() {
     let proxy_caps = Capability::proxy_mode();
     assert!(proxy_caps.contains(&Capability::Gateway));
     assert!(proxy_caps.contains(&Capability::Rest));
@@ -68,15 +68,15 @@ fn capability_proxy_mode_excludes_native_ui() {
     assert!(proxy_caps.contains(&Capability::Storage));
     assert!(proxy_caps.contains(&Capability::Timers));
     assert!(proxy_caps.contains(&Capability::WebSocket));
-    assert!(!proxy_caps.contains(&Capability::Ui));
+    // Drawing is described by the plugin and done by the native layer.
+    assert!(proxy_caps.contains(&Capability::Ui));
     assert!(!proxy_caps.contains(&Capability::Native));
 }
 
 #[test]
-fn capability_native_required_only_ui_and_native() {
+fn capability_native_required_only_native() {
     let native_caps = Capability::native_required();
-    assert_eq!(native_caps.len(), 2);
-    assert!(native_caps.contains(&Capability::Ui));
+    assert_eq!(native_caps.len(), 1);
     assert!(native_caps.contains(&Capability::Native));
 }
 
@@ -133,7 +133,7 @@ fn capability_set_check_availability_safe_mode() {
     assert!(set.check_availability(false).is_ok());
 
     let set: CapabilitySet = [Capability::Ui].into_iter().collect();
-    assert!(set.check_availability(false).is_err());
+    assert!(set.check_availability(false).is_ok());
 
     let set: CapabilitySet = [Capability::Native].into_iter().collect();
     assert!(set.check_availability(false).is_err());

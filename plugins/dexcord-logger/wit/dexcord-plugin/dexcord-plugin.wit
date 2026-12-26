@@ -62,4 +62,14 @@ interface websocket {
   connect: func(url: string) -> string;
   send: func(id: string, payload: string) -> string;
   close: func(id: string);
+}/// Drawing inside Discord, gated by the `ui` capability.
+///
+/// A plugin describes panels made of rectangles, text and buttons; Dexcord
+/// draws them and reports presses. Nothing is drawn without the native layer.
+/// See docs/plugin-api.md for the JSON form.
+interface ui {
+  /// Replace everything this plugin shows. Returns an empty string, or why
+  /// the scene was refused (the previous one then stays).
+  set-scene: func(scene: string) -> string;
 }
+

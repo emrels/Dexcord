@@ -7,7 +7,7 @@ Plugins are WebAssembly **Component Model** components (`.wasm`) using the **WAS
 The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 
 - Package: `dexcord:plugin@0.1.0`
-- Host imports: `log`, `settings` (always available), plus `storage`, `timers`, `http`, `websocket` (manifest capability `web-socket`), `ui`, and `native` (the last two only in native mode) when the matching capability is declared
+- Host imports: `log`, `settings` (always available), plus `storage`, `timers`, `http`, `websocket` (manifest capability `web-socket`), and `ui` when the matching capability is declared
 - Host-called exports: `init`, `on-gateway-message`, `on-rest-request`, `on-rest-response`
 
 ## Current Status
@@ -16,8 +16,9 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - The bundled `dexcord-logger` plugin implements the WIT `Guest` trait with `wit-bindgen`. Building it with `cargo build --target wasm32-unknown-unknown --release` produces a core WebAssembly module, which is then converted to a **validated Component Model component** using `wasm-tools component new` and `wasm-tools validate`. CI builds and validates both `dexcord-logger` and `dexcord-gateway-test` component artifacts.
 - `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and can be loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
 - `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty ones; each of the two is a setting. It is tested through the proxy interceptor but not yet against real Discord.
+- `plugins/dexcord-panel/` draws its own window: a corner button opens a panel counting Gateway frames (see [Plugin UI](#plugin-ui)). It is off until enabled.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
-- The `ui` and `native` capabilities have WIT interfaces and are registered when the native layer is active, but every host function is a stub: it does nothing and returns `0`, `false`, or an error envelope. Plugins cannot draw UI or access memory yet.
+- `ui` plugins draw through `set-scene` (see [Plugin UI](#plugin-ui)). The `native` capability has no host interface; plugins that declare it are rejected. Neither has been tried on the real client.
 - `dexcli proxy` and `launch` load every enabled plugin that has the `gateway` or `rest` capability; a plugin that fails to instantiate is logged and skipped.
 - A running proxy looks at the plugin and settings directories every two seconds and, once they have stayed the same that long, applies what changed: enabled or disabled, installed, removed or reconfigured. Only changed plugins restart; what such a plugin held in memory is gone. If the new version cannot start, the running one stays.
 - A plugin that traps is restarted on its next event, keeping its settings and storage, and is left stopped after three failures in a row. The event that trapped it passes through unchanged. Each event gets 500 units of fuel per byte (at most 2,000,000,000) on top of the fixed budget.
@@ -131,12 +132,12 @@ A repository that holds several plugins has one latest release, so their version
 | `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map |
 | `timers` | Clock access (`now-millis`) | Both | Low | WIT import registered |
 | `web-socket` | External WebSocket connections | Proxy | Medium | WIT import registered; returns `{"error"}` because transport is not wired |
-| `ui` | Inject GPUI elements | Native | High | WIT interface `ui` registered in native mode; all functions are stubs |
-| `native` | Direct FFI access | Native | Critical | WIT interface `native` registered in native mode; all functions are stubs |
+| `ui` | Draw its own panels and buttons over Discord | Any (drawn only with the native layer) | High | Implemented; see [Plugin UI](#plugin-ui) |
+| `native` | Direct access to Discord's memory | Native | Critical | Not provided: no host interface |
 
 `log` and `settings` are always available and do not require a capability. The runtime registers only the host-import interfaces matching declared capabilities, so a plugin that imports an undeclared interface fails instantiation.
 
-Plugins that declare `ui` or `native` are rejected when `RuntimeOptions::native_enabled` is `false` (safe/proxy mode). `PluginProxyInterceptor` skips plugins that have neither `gateway` nor `rest`, and skips plugins that require native capabilities.
+Plugins that declare `native` are rejected when `RuntimeOptions::native_enabled` is `false` (safe/proxy mode). `PluginProxyInterceptor` runs plugins with `gateway`, `rest` or `ui`, and skips those that require native access.
 
 **Export gating limitation**: host *imports* are gated by declared capabilities at linker construction, but host-called exports are selected only by whether the plugin has the export and has at least one of `gateway`/`rest` in its manifest. There is currently no per-export capability check: a plugin declaring only `rest` that also exports `on-gateway-message` will still receive Gateway frames. Do not rely on per-export capability isolation yet.
 
@@ -178,19 +179,7 @@ interface websocket {
 }
 
 interface ui {
-  div-new: func() -> u64;
-  div-set-text: func(div: u64, text: string);
-  div-add-child: func(div: u64, child: u64);
-  div-into-any-element: func(div: u64) -> u64;
-  registry-insert: func(registry: string, element: u64);
-  registry-remove: func(registry: string, element: u64);
-}
-
-interface native {
-  call: func(name: string, args: string) -> string;
-  get-function-address: func(name: string) -> u64;
-  read-memory: func(address: u64, size: u32) -> string;
-  write-memory: func(address: u64, data: string) -> bool;
+  set-scene: func(scene: string) -> string;
 }
 
 world plugin {
@@ -201,7 +190,6 @@ world plugin {
   import http;
   import websocket;
   import ui;
-  import native;
 
   export init: func();
   export on-gateway-message: func(direction: string, payload: string) -> string;
@@ -218,8 +206,7 @@ world plugin {
 - **`timers`**: `now-millis` returns milliseconds since the Unix epoch.
 - **`http`**: per the WIT comment, the request envelope is JSON `{"method","url","headers","body"}` and the response envelope is `{"status","headers","body"}` or `{"error"}`. In the current build the transport is not wired, so calls return an error envelope (`{"error": ...}`).
 - **`websocket`**: `connect`/`send` return JSON envelopes; in the current build the transport is not wired and calls return `{"error": ...}`. `close` is a no-op.
-- **`ui`**: Intended for native UI injection (requires `ui` capability and native layer): `div-new`, `div-set-text`, `div-add-child`, `div-into-any-element`, `registry-insert`, `registry-remove`. **Not wired yet**: `div-new` and `div-into-any-element` return `0` and the other calls do nothing.
-- **`native`**: Intended for direct FFI access (requires `native` capability and native layer): `call`, `get-function-address`, `read-memory`, `write-memory`. **Not wired yet**: `call` and `read-memory` return an error envelope, `get-function-address` returns `0`, and `write-memory` returns `false`. Once wired it will be able to crash Discord.
+- **`ui`**: `set-scene` replaces what the plugin shows; presses come back through the `on-ui-event` export. See [Plugin UI](#plugin-ui).
 
 ## Entry Point and Exports
 
@@ -385,21 +372,30 @@ cargo test --manifest-path dev/Cargo.toml
 
 Runtime tests build in-memory WAT components and exercise the WIT contract, capability gating, fuel limits, settings/storage, and trap isolation. Proxy interceptor tests cover Gateway frame modification, suppression, and binary frame-kind preservation; real-client validation of the fixture plugin is documented in [docs/phoenix-validation.md](phoenix-validation.md). There is no stand-in fake Discord gateway; proxy tests use local mock upstream servers.
 
-## Plugin UI (proposal, not implemented)
+## Plugin UI
 
-The `ui` and `native` interfaces cannot be built as written, and `dexcord-theme`, `dexcord-ui-hider` and a message editor wait on what replaces them. This section is a proposal awaiting a maintainer decision.
+A plugin with the `ui` capability decides what it shows; Dexcord draws it inside Discord. The plugin never gets an element, an address or memory.
 
-What the verified build allows:
+Call `ui.set-scene` with JSON, in `init` and whenever something changes. Each call replaces everything the plugin showed. An empty result means it was accepted; otherwise it says why not and the previous scene stays.
 
-- GPUI's element builders are inlined, so there is no `div` to create. Dexcord draws its menu from quads.
-- A primitive cannot be added or dropped while Discord draws a frame (it corrupts GPUI's view cache and crashes), and a primitive does not say which element it belongs to.
-- Plugins run in the proxy process, not inside Discord.
+```json
+{"panels": [{
+  "id": "window", "anchor": "bottom-right", "x": 24, "y": 96,
+  "width": 280, "height": 120, "color": "#1b1d2bf2", "radius": 16,
+  "items": [
+    {"type": "text", "x": 16, "y": 12, "size": 18, "color": "#ffffff", "text": "Hello"},
+    {"type": "rect", "x": 16, "y": 44, "width": 248, "height": 1, "color": "#ffffff33"},
+    {"type": "button", "id": "ok", "x": 16, "y": 64, "width": 90, "height": 32,
+     "label": "OK", "color": "#5865f2", "radius": 10}
+  ]
+}]}
+```
 
-Proposal:
+- **Placing**: `anchor` is `top-left` (default), `top-right`, `bottom-left`, `bottom-right` or `center`; `x`/`y` measure inwards from it (from the middle for `center`). Items are placed from the panel's top-left and clipped to it. Lengths are logical pixels and follow display scaling.
+- **Presses**: export `on-ui-event: func(event-json: string)`; it receives `{"panel": "window", "button": "ok"}`. Buttons light up under the pointer.
+- **Own settings window**: a plugin can show a small button and open its own menu when it is pressed, as `dexcord-panel` does. A [settings schema](#settings) still gives it a page in Dexcord's menu as well.
+- **Limits**: 8 panels, 256 items, 200 characters per string, 64 KiB per scene. There is no text input, scrolling or images.
+- **What Dexcord enforces**: panels stay below the title bar and under Dexcord's own menu; a panel over 200×100 is headed with the plugin's name; a plugin that is stopped or disabled loses its panels.
+- **When it shows**: only with `dexcli launch` (native layer and proxy together) on a verified build. A press reaches the plugin and its new scene appears within about a tenth of a second. A scene changed by traffic shows at the same pace.
 
-1. **Plugins declare data, Dexcord draws it.** A plugin never gets an element, an address or memory. Settings pages already work this way (see [Settings](#settings)).
-2. **Remove `ui` and `native` from the WIT contract.** Every function is a stub today, and `native.read-memory`/`write-memory` would undo the sandbox. This changes the contract, so it needs a new WIT version.
-3. **Themes stay data files** (`themes/*.json`), and the `dexcord-theme` stub is deleted.
-4. **Delete `dexcord-ui-hider`.** There is no safe way to find or remove one element.
-5. **A message editor needs no UI**: it is a `rest` plugin that rewrites the body of a message the user is sending, for example with the user's own text replacements. It holds content in memory only, never logs it, and never sends anything by itself.
-
+Not possible: placing a panel next to one of Discord's own elements, or hiding or restyling such an element. The verified build gives no safe way to tell which primitive belongs to what; this is why `dexcord-ui-hider` is still a stub.
