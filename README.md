@@ -104,7 +104,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [x] Migration tool for plugin settings across versions
 - [ ] Themes recolor text and icons
 - [ ] Plugins hide or restyle Discord's own elements (needs research; not possible today)
-- [ ] **Acceptance**: 3+ example plugins working on real Discord, config UI works
+- [x] **Acceptance**: 3+ example plugins working on real Discord, config UI works (2026-12-26)
 
 ### Milestone 5: Distribution & Hardening
 - [ ] Installer (NSIS) for `dexcli.exe` + `dexhost.dll`
