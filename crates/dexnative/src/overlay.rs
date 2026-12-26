@@ -215,6 +215,9 @@ unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -
         let mut extent = EXTENT.get();
         extent.observe(kind, field);
         EXTENT.set(extent);
+        let mut bar = TITLE_BAR.get();
+        bar.observe(kind, field);
+        TITLE_BAR.set(bar);
     }
     // SAFETY: forwards GPUI's own arguments.
     unsafe { forward(scene, primitive) }
@@ -229,7 +232,7 @@ unsafe extern "system-unwind" fn on_push(scene: usize, primitive: *const u8, ord
         // SAFETY: as above.
         let field = |at: usize| unsafe { primitive.add(at).cast::<f32>().read_unaligned() };
         let mut bar = TITLE_BAR.get();
-        bar.observe(kind, order, field);
+        bar.filed(kind, order, field);
         TITLE_BAR.set(bar);
     }
     let order = LAYER.get().unwrap_or(order);

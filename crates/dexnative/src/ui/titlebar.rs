@@ -1,6 +1,7 @@
 //! Follows the primitives of a frame to find Discord's title bar and the layer
-//! its window buttons are on. The Dexcord button is drawn on that layer, so
-//! Discord's own ordering decides what lies over it, as for any item of the bar.
+//! of its help and inbox buttons. The Dexcord button is drawn on that layer, so
+//! Discord's own ordering decides what lies over it, as it does for those two.
+//! The window's own buttons will not do: Discord keeps them above dialogs.
 //!
 //! It only looks: GPUI replays cached views by their position in the frame, so
 //! adding to or dropping from a frame while it is drawn corrupts later ones.
@@ -24,12 +25,13 @@ pub struct TitleBar {
     scale: f32,
     width: f32,
     button: Rect,
-    /// The bar's window buttons have been painted in this frame.
+    /// The bar's buttons have been painted in this frame.
     found: bool,
     covered: bool,
-    /// The highest layer under the button so far; once the bar is found, the
-    /// layer the button belongs on.
+    /// The highest layer under the button so far; once one of the bar's
+    /// buttons is filed, the layer the button belongs on.
     layer: u32,
+    anchored: bool,
 }
 
 impl TitleBar {
@@ -42,6 +44,7 @@ impl TitleBar {
             found: false,
             covered: false,
             layer: 0,
+            anchored: false,
         }
     }
 
@@ -62,53 +65,65 @@ impl TitleBar {
         self.found && !self.covered
     }
 
-    /// The layer the button is drawn on, once the bar is found.
+    /// The layer the button is drawn on, once a button of the bar is filed.
     pub fn layer(&self) -> Option<u32> {
-        self.found.then_some(self.layer)
+        self.anchored.then_some(self.layer)
     }
 
-    /// Take the next primitive: its kind, its layer and its `f32` fields by
-    /// byte offset.
-    pub fn observe(&mut self, kind: u32, order: u32, field: impl Fn(usize) -> f32) {
+    /// Take the next primitive painted: its kind and its `f32` fields by byte
+    /// offset. Every primitive comes through here, in painting order.
+    pub fn observe(&mut self, kind: u32, field: impl Fn(usize) -> f32) {
+        if kind == ICON {
+            self.found |= self.is_bar_button(&field);
+        } else if self.found {
+            self.covered |= self.covers(kind, &field, COVERING);
+        }
+    }
+
+    /// Take a primitive GPUI has put on a layer. Those of some groups, such as
+    /// a dialog's, get theirs only after the frame is painted.
+    pub fn filed(&mut self, kind: u32, order: u32, field: impl Fn(usize) -> f32) {
+        if self.anchored {
+            return;
+        }
+        if kind == ICON && self.is_bar_button(&field) {
+            self.anchored = true;
+        } else if !self.covers(kind, &field, 0.0) {
+            return;
+        }
+        // What was painted before the bar's buttons is the bar itself.
+        self.layer = self.layer.max(order);
+    }
+
+    /// Help and inbox are the 18 pixel icons just left of the window's own
+    /// buttons. Other icons reach that corner too, such as those over a full
+    /// screen stream.
+    fn is_bar_button(&self, field: &impl Fn(usize) -> f32) -> bool {
+        let icon = Rect::new(field(0x30), field(0x34), field(0x38), field(0x3c));
+        let scale = self.scale;
+        icon.x >= self.width - 200.0 * scale
+            && icon.x + icon.w <= self.width - 100.0 * scale
+            && icon.y + icon.h <= 32.0 * scale
+            && (16.0 * scale..=20.0 * scale).contains(&icon.w)
+    }
+
+    /// Whether this is a quad at least `alpha` opaque, or an image, lying over
+    /// the button.
+    fn covers(&self, kind: u32, field: &impl Fn(usize) -> f32, alpha: f32) -> bool {
         let rect = |at: usize| Rect::new(field(at), field(at + 4), field(at + 8), field(at + 12));
-        // Where a quad or an image is, and whether it hides what is under it.
-        let (area, mask, opaque) = match kind {
-            // The window's own buttons (minimise, maximise, close) are the
-            // 12 pixel icons in the right end of the bar. Larger icons reach
-            // that corner too, such as those over a full screen stream.
-            ICON if !self.found => {
-                let icon = rect(0x30);
-                let scale = self.scale;
-                self.found = icon.x >= self.width - 150.0 * scale
-                    && icon.x + icon.w <= self.width
-                    && icon.y + icon.h <= 32.0 * scale
-                    && (10.0 * scale..=14.0 * scale).contains(&icon.w);
-                if self.found {
-                    self.layer = self.layer.max(order);
-                }
-                return;
-            }
+        match kind {
             QUAD => {
                 // Solid background alpha, or that of either gradient stop.
                 let gradient = field(0x30).to_bits() != 0;
-                let alpha = if gradient {
+                let opacity = if gradient {
                     field(0x58).max(field(0x6c))
                 } else {
                     field(0x44)
                 };
-                (rect(0x10), rect(0x20), alpha >= COVERING)
+                opacity >= alpha && self.over_button(rect(0x10), rect(0x20))
             }
-            IMAGE => (rect(0x38), rect(0x48), true),
-            _ => return,
-        };
-        if !self.over_button(area, mask) {
-            return;
-        }
-        if !self.found {
-            // Painted before the bar's buttons: the bar itself, under ours.
-            self.layer = self.layer.max(order);
-        } else if opaque && order > self.layer {
-            self.covered = true;
+            IMAGE => self.over_button(rect(0x38), rect(0x48)),
+            _ => false,
         }
     }
 

@@ -72,13 +72,13 @@ fn text_width_does_not_depend_on_the_scale() {
     assert_eq!(painter(2.0).width("Dexcord", 14.0), width);
 }
 
-/// The window buttons and a dialog backdrop of a window at `scale`.
+/// The help button of the title bar in a window at `scale`.
 fn bar_at(scale: f32, looking_at: f32) -> TitleBar {
     let width = 1264.0 * scale;
     let button = Menu::button_in(width / looking_at).scaled(looking_at);
     let mut bar = TitleBar::new(width, button).with_scale(looking_at);
-    let icon = [1242.0, 10.0, 12.0, 12.0].map(|v| v * scale);
-    bar.observe(6, 1, |at| match at {
+    let icon = [1078.0, 7.0, 18.0, 18.0].map(|v| v * scale);
+    bar.observe(6, |at| match at {
         0x30 => icon[0],
         0x34 => icon[1],
         0x38 => icon[2],
