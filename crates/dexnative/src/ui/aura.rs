@@ -19,8 +19,11 @@ pub struct Aura {
     pub age: f32,
     /// Running clock of the flowing colors.
     pub flow: f32,
-    /// Overall strength, fading to `0` as the menu closes.
+    /// Overall strength.
     pub strength: f32,
+    /// How far the menu's closing is: the light runs back to where it came
+    /// from. `0` while open, `1` once over.
+    pub folding: f32,
 }
 
 impl Aura {
@@ -29,10 +32,40 @@ impl Aura {
             return;
         }
         let (width, height) = self.size;
-        let dim = Hsla::new(0.68, 0.4, 0.03, 0.55 * self.strength);
+        let lifting = 1.0 - smooth(0.2, 0.9, self.folding);
+        let dim = Hsla::new(0.68, 0.4, 0.03, 0.55 * self.strength * lifting);
         out.push(Quad::fill(Rect::new(0.0, 0.0, width, height), dim));
         self.wave(out);
         self.edges(out);
+        self.undertow(out);
+    }
+
+    /// How far from the origin the light still is while it runs back.
+    fn shore(&self) -> f32 {
+        (self.reach() + 120.0) * (1.0 - smooth(0.02, 0.8, self.folding))
+    }
+
+    /// How much of the light at a point the closing has not yet taken.
+    fn kept(&self, x: f32, y: f32) -> f32 {
+        if self.folding <= 0.0 {
+            return 1.0;
+        }
+        let distance = (x - self.origin.0).hypot(y - self.origin.1);
+        smooth(-70.0, 70.0, self.shore() - distance) * (1.0 - smooth(0.75, 0.95, self.folding))
+    }
+
+    /// The crest drawing the light back into the button.
+    fn undertow(&self, out: &mut Vec<Quad>) {
+        let lit = smooth(0.0, 0.15, self.folding) * (1.0 - smooth(0.65, 0.85, self.folding));
+        if lit <= 0.0 {
+            return;
+        }
+        self.arc(self.shore(), 34.0, out, |turn| {
+            let color = self
+                .palette
+                .at(turn - self.folding, 0.6 * lit * self.strength);
+            (40.0, color, 20.0)
+        });
     }
 
     /// Distance to the farthest corner from the origin.
@@ -48,7 +81,9 @@ impl Aura {
     }
 
     fn wave(&self, out: &mut Vec<Quad>) {
-        let fade = (1.0 - smooth(0.7 * WAVE, 1.1 * WAVE, self.age)) * self.strength;
+        let fade = (1.0 - smooth(0.7 * WAVE, 1.1 * WAVE, self.age))
+            * (1.0 - smooth(0.0, 0.25, self.folding))
+            * self.strength;
         if fade <= 0.001 {
             return;
         }
@@ -145,7 +180,7 @@ impl Aura {
             let turn = index as f32 / count as f32;
             let (x, y, flat) = self.around(turn);
             let (lit, flash) = self.struck(x, y);
-            let lit = lit * self.strength;
+            let lit = lit * self.strength * self.kept(x, y);
             if lit <= 0.001 {
                 continue;
             }
@@ -188,8 +223,9 @@ impl Aura {
                     (false, false) => Rect::new(0.0, start, THICK, length),
                     (false, true) => Rect::new(width - THICK, start, THICK, length),
                 };
-                let (lit, _) = self.struck(area.x + area.w / 2.0, area.y + area.h / 2.0);
-                let alpha = 0.95 * lit * self.strength;
+                let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+                let (lit, _) = self.struck(x, y);
+                let alpha = 0.95 * lit * self.strength * self.kept(x, y);
                 if alpha <= 0.001 {
                     continue;
                 }

@@ -3,6 +3,7 @@
 pub mod aura;
 pub mod frame;
 pub mod menu;
+mod motion;
 mod paint;
 pub mod palette;
 pub mod panels;

@@ -1,7 +1,8 @@
 //! How the menu looks in one frame.
 
 use super::aura::Aura;
-use super::menu::{Menu, Row, BURST, HEADER, PADDING, TITLE_BAR};
+use super::menu::{Menu, Row, BURST, HEADER, PADDING, TITLE_BAR, TURN};
+use super::motion::{bump, inflate};
 use super::palette::{overshoot, smooth, Palette};
 use super::quad::{Hsla, Quad, Rect};
 use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, TRACK, WHITE};
@@ -11,8 +12,12 @@ const RADIUS: f32 = 24.0;
 
 impl Menu {
     fn palette(&self) -> Palette {
+        self.palette_of(self.theme)
+    }
+
+    fn palette_of(&self, theme: usize) -> Palette {
         Palette {
-            accent: self.accents.get(self.theme).copied().flatten(),
+            accent: self.accents.get(theme).copied().flatten(),
         }
     }
 
@@ -22,79 +27,86 @@ impl Menu {
     pub fn paint(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let palette = self.palette();
         let button = self.button_rect();
-        let shown = self.open.value;
-        Aura {
-            size: self.view,
-            origin: (button.x + button.w / 2.0, button.y + button.h / 2.0),
-            palette,
-            age: self.age,
-            flow: self.flow,
-            strength: shown,
+        let showing = !self.is_only_a_button();
+        if showing {
+            Aura {
+                size: self.view,
+                origin: (button.x + button.w / 2.0, button.y + button.h / 2.0),
+                palette,
+                age: self.age,
+                flow: self.flow,
+                strength: smooth(0.0, 0.2, self.age),
+                folding: self.folding(),
+            }
+            .paint(out);
+            self.paint_ripple(palette, out);
         }
-        .paint(out);
-        if shown > 0.0 || self.title_bar {
+        if showing || self.title_bar {
             self.paint_button(palette, text, out);
         }
-        if shown > 0.0 {
+        if showing {
             let (fit, scale) = (self.fit(), text.scale());
             let first = out.len();
             text.set_scale(scale * fit);
-            self.paint_panel(palette, shown, text, out);
+            self.paint_wake(palette, out);
+            self.paint_panel(palette, text, out);
+            self.paint_spark_home(palette, out);
             text.set_scale(scale);
             for quad in &mut out[first..] {
                 *quad = quad.scaled(fit);
             }
+            self.paint_sparks(palette, out);
         }
     }
 
     fn paint_button(&self, palette: Palette, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let button = self.button_rect();
-        let lit = self.button_hover.value.max(self.open.value);
+        let button = self.button_shape();
+        let radius = button.h / 2.0;
+        // Lit while open, and until it has swallowed the closing light.
+        let open = if self.is_open() {
+            1.0
+        } else {
+            1.0 - smooth(0.88, 1.0, self.folding())
+        };
+        let lit = self.button_hover.value.max(open);
         if lit > 0.0 {
             let halo = palette.at(self.flow * 0.2, 0.6 * lit);
-            out.push(Quad::glow(button, halo, 10.0).rounded(13.0));
+            out.push(Quad::glow(button, halo, 10.0).rounded(radius));
         }
-        out.push(Quad::fill(button, RAISED).rounded(13.0));
+        out.push(Quad::fill(button, RAISED).rounded(radius));
         if lit > 0.0 {
             let from = palette.at(self.flow * 0.2, lit);
             let to = palette.at(self.flow * 0.2 + 0.3, lit);
             out.push(
                 Quad::fill(button, from)
                     .gradient(90.0, from, to)
-                    .rounded(13.0),
+                    .rounded(radius),
             );
         }
         let label = "Dexcord";
-        let x = button.x + (button.w - text.width(label, 14.0)) / 2.0;
-        text.draw(label, (x, button.y + 18.0), 14.0, button.w, TEXT, out);
+        let rest = self.button_rect();
+        let x = rest.x + (rest.w - text.width(label, 14.0)) / 2.0;
+        text.draw(label, (x, rest.y + 18.0), 14.0, rest.w, TEXT, out);
     }
 
-    fn paint_panel(
-        &self,
-        palette: Palette,
-        shown: f32,
-        text: &mut TextPainter,
-        out: &mut Vec<Quad>,
-    ) {
+    /// The panel and its contents, laid out where it rests and then moved to
+    /// where it is.
+    fn paint_panel(&self, palette: Palette, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let rest = self.panel_rect();
-        // It grows out of the light just behind the wave, a touch past its
-        // size before settling.
-        let grow = overshoot((self.age - 0.14) / 0.55);
-        let scale = (0.82 + 0.18 * grow) * (0.94 + 0.06 * shown);
-        let alpha = smooth(0.12, 0.34, self.age) * shown;
+        let folding = self.folding();
+        let alpha = smooth(0.04, 0.3, self.age) * (1.0 - smooth(0.46, 0.6, folding));
         if alpha <= 0.0 {
             return;
         }
-        let panel = Rect::new(
-            rest.x + rest.w * (1.0 - scale) / 2.0,
-            rest.y + rest.h * (1.0 - scale) / 2.0,
-            rest.w * scale,
-            rest.h * scale,
-        );
+        let first = out.len();
+        // Folding, its corners round off until it is a drop of light.
+        let fold = smooth(0.2, 0.5, folding);
+        let radius = RADIUS + (rest.w.min(rest.h) / 2.0 - RADIUS) * fold;
+
         let shade = Hsla::new(0.68, 0.5, 0.02, 0.6 * alpha);
-        out.push(Quad::glow(panel, shade, 28.0).rounded(RADIUS));
+        out.push(Quad::glow(rest, shade, 28.0).rounded(radius));
         // A gradient a little larger than the panel is its border.
-        let edge = Rect::new(panel.x - 1.5, panel.y - 1.5, panel.w + 3.0, panel.h + 3.0);
+        let edge = inflate(rest, 1.5 + 6.0 * fold);
         // Squared, or it shows through the glass while that is still faint.
         let lit = 0.95 * alpha * alpha * alpha;
         let from = palette.at(self.flow * 0.12, lit);
@@ -103,123 +115,181 @@ impl Menu {
         out.push(
             Quad::fill(edge, from)
                 .gradient(turn, from, to)
-                .rounded(RADIUS + 1.5),
+                .rounded(radius + 1.5),
         );
-        out.push(Quad::fill(panel, PANEL.fade(alpha)).rounded(RADIUS));
+        out.push(Quad::fill(rest, PANEL.fade(alpha)).rounded(radius));
+        // And the whole of it catches light.
+        if fold > 0.0 {
+            let color = palette.at(self.flow * 0.12 + 0.2, 0.85 * fold * alpha);
+            out.push(Quad::glow(rest, color, 34.0).rounded(radius));
+            let heart = inflate(rest, -rest.w.min(rest.h) * 0.3);
+            out.push(Quad::glow(heart, WHITE.fade(0.7 * fold * alpha), 46.0).rounded(radius));
+        }
 
         // A soft light that follows the pointer across the glass.
         let (x, y) = self.panel_pointer();
-        if panel.contains(x, y) {
+        if self.is_open() && rest.contains(x, y) {
             let spot = Rect::new(x - 40.0, y - 40.0, 80.0, 80.0);
-            let color = palette.at(x / self.view.0 + self.flow * 0.1, 0.2 * alpha);
-            out.push(Quad::glow(spot, color, 46.0).rounded(40.0).clipped(panel));
+            let color = palette.at(x / self.view.0 + self.flow * 0.1, 0.16 * alpha);
+            out.push(Quad::glow(spot, color, 46.0).rounded(40.0).clipped(rest));
         }
 
-        // Contents rise into place one after another; they follow the panel's
-        // resting layout, shifted with its center.
-        let enter = |order: usize| {
-            let start = 0.22 + 0.05 * order as f32;
-            smooth(start, start + 0.3, self.age)
-        };
-        if let Some(plugin) = self.page {
-            self.paint_page(plugin, rest, palette, alpha, text, out);
-            self.paint_footer(rest, palette, alpha, text, out);
-            return;
-        }
-        let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
-        let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
-        let mut header = rest;
-        header.y += 14.0 * (1.0 - enter(0));
-        let fade = alpha * enter(0);
-        self.paint_header("Dexcord", &summary, header, palette, fade, text, out);
-        if self.rows.is_empty() {
-            let fade = alpha * enter(1);
-            let at = (rest.x + PADDING, rest.y + HEADER + 36.0);
-            let dim = TEXT_DIM.fade(fade);
-            text.draw("No plugins installed", at, 15.0, rest.w, dim, out);
-        }
-        for (index, row) in self.rows.iter().enumerate() {
-            let step = enter(index + 1);
-            let mut area = Self::row_rect(rest, index);
-            area.y += 18.0 * (1.0 - step);
-            self.paint_row(row, area, palette, alpha * step, text, out);
-        }
-        let last = self.rows.len() + 1;
-        self.paint_themes(rest, palette, alpha * enter(last), text, out);
+        self.paint_contents(rest, palette, alpha, text, out);
 
-        self.paint_footer(rest, palette, alpha * enter(last + 1), text, out);
+        let pose = self.pose();
+        let from = (rest.x + rest.w / 2.0, rest.y + rest.h / 2.0);
+        for quad in &mut out[first..] {
+            *quad = quad.transformed(from, pose.center, pose.scale);
+        }
     }
 
-    fn paint_footer(
+    fn paint_contents(
         &self,
-        panel: Rect,
+        rest: Rect,
         palette: Palette,
         alpha: f32,
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
-        if self.page.is_some() {
-            self.paint_chip(self.back_rect(), "< Back", alpha, text, out);
-        } else {
-            let dim = TEXT_DIM.fade(alpha);
-            let at = (panel.x + PADDING, panel.y + panel.h - 17.0);
-            text.draw("Esc to close", at, 12.0, panel.w, dim, out);
-        }
-
-        let chip = self.sound_rect(panel);
-        let (x, y) = self.panel_pointer();
-        let lift = if chip.contains(x, y) { 1.0 } else { 0.55 };
-        out.push(Quad::fill(chip, RAISED.fade(lift * alpha)).rounded(12.0));
-        // A small light that is lit while sounds are on.
-        let dot = Rect::new(chip.x + 11.0, chip.y + 9.0, 6.0, 6.0);
-        let (label, color) = if self.sound {
-            let color = palette.at(self.flow * 0.15, alpha);
-            out.push(Quad::glow(dot, color, 5.0).rounded(3.0));
-            ("Sound on", color)
-        } else {
-            ("Sound off", TRACK.fade(alpha))
+        let folding = self.folding();
+        let last = self.rows.len() + 1;
+        // Contents rise into place one after another, and leave the other way
+        // round: how much of part `order` shows, and how far below it sits.
+        let enter = |order: usize| {
+            let start = 0.45 + 0.055 * order as f32;
+            let come = smooth(start, start + 0.35, self.age);
+            let start = 0.025 * last.saturating_sub(order) as f32;
+            let go = smooth(start, start + 0.16, folding);
+            (come * (1.0 - go), 20.0 * (1.0 - come) - 14.0 * go)
         };
-        out.push(Quad::fill(dot, color).rounded(3.0));
-        let at = (chip.x + 25.0, chip.y + 16.0);
-        text.draw(label, at, 12.0, chip.w - 29.0, TEXT.fade(alpha), out);
+        // Turning to a settings page and back slides the contents in.
+        let turned = smooth(0.0, TURN, self.turned);
+        let aside = 32.0 * (1.0 - turned) * if self.page.is_some() { 1.0 } else { -1.0 };
+        let alpha = alpha * turned;
+        let shifted = |dx: f32, dy: f32, out: &mut [Quad]| {
+            for quad in out {
+                *quad = quad.transformed((0.0, 0.0), (dx, dy), 1.0);
+            }
+        };
+
+        let body = out.len();
+        let first = out.len();
+        if let Some(plugin) = self.page {
+            let (shown, down) = enter(1);
+            self.paint_page(plugin, rest, palette, alpha * shown, text, out);
+            shifted(aside, down, &mut out[first..]);
+        } else {
+            let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
+            let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
+            let (shown, down) = enter(0);
+            self.paint_mark(rest, palette, alpha * shown, out);
+            self.paint_header("Dexcord", &summary, rest, alpha * shown, text, out);
+            shifted(aside, down, &mut out[first..]);
+            if self.rows.is_empty() {
+                let (shown, _) = enter(1);
+                let at = (rest.x + PADDING, rest.y + HEADER + 32.0);
+                let dim = TEXT_DIM.fade(alpha * shown);
+                text.draw("No plugins installed", at, 15.0, rest.w, dim, out);
+            }
+            for (index, row) in self.rows.iter().enumerate() {
+                let (shown, down) = enter(index + 1);
+                let area = Self::row_rect(rest, index);
+                let first = out.len();
+                self.paint_row(row, area, palette, alpha * shown, text, out);
+                // A row that is pressed gives a little.
+                let pressed = 1.0 - 0.025 * bump(row.switched / (BURST * 0.5));
+                let center = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+                for quad in &mut out[first..] {
+                    *quad = quad.transformed(center, (center.0 + aside, center.1 + down), pressed);
+                }
+            }
+            let (shown, down) = enter(last);
+            let first = out.len();
+            self.paint_themes(rest, alpha * shown, text, out);
+            shifted(aside, down, &mut out[first..]);
+        }
+        if aside != 0.0 {
+            keep_inside(rest, &mut out[body..]);
+        }
+        let (shown, down) = enter(0);
+        let first = out.len();
+        self.paint_sound(rest, palette, alpha * shown, out);
+        shifted(0.0, down, &mut out[first..]);
     }
 
-    /// The mark, a title and a line under it.
-    #[allow(clippy::too_many_arguments)]
+    /// A small orb of light, the menu's mark.
+    fn paint_mark(&self, panel: Rect, palette: Palette, alpha: f32, out: &mut Vec<Quad>) {
+        let orb = Rect::new(panel.x + PADDING, panel.y + 24.0, 30.0, 30.0);
+        let from = palette.at(self.flow * 0.25, alpha);
+        let to = palette.at(self.flow * 0.25 + 0.4, alpha);
+        out.push(Quad::glow(orb, from.fade(0.8), 10.0).rounded(15.0));
+        let turn = (self.flow * 90.0).rem_euclid(360.0);
+        out.push(Quad::fill(orb, from).gradient(turn, from, to).rounded(15.0));
+        let core = Rect::new(orb.x + 9.0, orb.y + 9.0, 12.0, 12.0);
+        out.push(Quad::glow(core, WHITE.fade(0.85 * alpha), 4.0).rounded(6.0));
+    }
+
+    /// The title beside the mark, and a line about it.
     pub(super) fn paint_header(
         &self,
         heading: &str,
         note: &str,
         panel: Rect,
-        palette: Palette,
         alpha: f32,
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
-        let left = panel.x + PADDING;
-        let y = panel.y;
-
-        // A small orb of light as the mark.
-        let orb = Rect::new(left, y + 28.0, 40.0, 40.0);
-        let from = palette.at(self.flow * 0.25, alpha);
-        let to = palette.at(self.flow * 0.25 + 0.4, alpha);
-        out.push(Quad::glow(orb, from.fade(0.8), 12.0).rounded(20.0));
-        let turn = (self.flow * 90.0).rem_euclid(360.0);
-        out.push(Quad::fill(orb, from).gradient(turn, from, to).rounded(20.0));
-        let core = Rect::new(orb.x + 12.0, orb.y + 12.0, 16.0, 16.0);
-        out.push(Quad::glow(core, WHITE.fade(0.85 * alpha), 5.0).rounded(8.0));
-
-        let title = left + 56.0;
-        let wide = panel.w - PADDING * 2.0 - 56.0;
+        let left = panel.x + PADDING + 44.0;
+        let wide = panel.w - PADDING * 2.0 - 84.0;
         let color = TEXT.fade(alpha);
-        text.draw(heading, (title, y + 49.0), 26.0, wide, color, out);
+        text.draw(heading, (left, panel.y + 39.0), 20.0, wide, color, out);
         let dim = TEXT_DIM.fade(alpha);
-        text.draw(note, (title, y + 69.0), 13.0, wide, dim, out);
+        text.draw(note, (left, panel.y + 56.0), 12.0, wide, dim, out);
+    }
 
-        let line = Rect::new(left, y + HEADER - 14.0, panel.w - PADDING * 2.0, 1.0);
-        let from = palette.at(self.flow * 0.12, 0.7 * alpha);
-        let to = palette.at(self.flow * 0.12 + 0.45, 0.05 * alpha);
-        out.push(Quad::fill(line, from).gradient(90.0, from, to));
+    /// The way back from a settings page: a chevron pointing left.
+    pub(super) fn paint_back(&self, alpha: f32, out: &mut Vec<Quad>) {
+        let area = self.back_rect();
+        let (x, y) = self.panel_pointer();
+        let lift = if area.contains(x, y) { 1.0 } else { 0.5 };
+        out.push(Quad::fill(area, RAISED.fade(lift * alpha)).rounded(15.0));
+        let (x, y) = (area.x + 12.0, area.y + area.h / 2.0);
+        for step in -5..=5 {
+            let at = Rect::new(x + (step as f32).abs(), y + step as f32 - 1.0, 2.0, 2.0);
+            out.push(Quad::fill(at, TEXT.fade(alpha)).rounded(1.0));
+        }
+    }
+
+    /// The sound switch: a speaker, with waves while sounds are on and a cross
+    /// while they are off.
+    fn paint_sound(&self, panel: Rect, palette: Palette, alpha: f32, out: &mut Vec<Quad>) {
+        let area = self.sound_rect(panel);
+        let (x, y) = self.panel_pointer();
+        if area.contains(x, y) {
+            out.push(Quad::fill(area, RAISED.fade(alpha)).rounded(15.0));
+        }
+        let color = if self.sound { TEXT } else { TEXT_DIM }.fade(alpha);
+        let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+        let mut bar = |dx: f32, width: f32, height: f32, color: Hsla| {
+            let at = Rect::new(x + dx, y - height / 2.0, width, height);
+            out.push(Quad::fill(at, color).rounded(width / 2.0));
+        };
+        bar(-8.0, 3.0, 6.0, color);
+        bar(-5.0, 1.5, 8.0, color);
+        bar(-3.5, 1.5, 11.0, color);
+        bar(-2.0, 1.5, 14.0, color);
+        if self.sound {
+            let wave = palette.at(self.flow * 0.15, alpha);
+            bar(2.5, 1.8, 6.0, wave);
+            bar(6.0, 1.8, 11.0, wave);
+        } else {
+            for step in -3..=3 {
+                for dy in [step, -step] {
+                    let at = Rect::new(x + 4.5 + step as f32, y - 0.8 + dy as f32, 1.6, 1.6);
+                    out.push(Quad::fill(at, color));
+                }
+            }
+        }
     }
 
     fn paint_row(
@@ -231,16 +301,29 @@ impl Menu {
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
+        // Bare until the pointer is on it: then a wash and a mark at its side.
         let hover = row.hover.value;
-        out.push(Quad::fill(area, RAISED.fade(alpha * (0.35 + 0.45 * hover))).rounded(14.0));
+        if hover > 0.0 {
+            out.push(Quad::fill(area, RAISED.fade(alpha * 0.7 * hover)).rounded(12.0));
+            let tall = 26.0 * hover;
+            let mark = Rect::new(area.x, area.y + (area.h - tall) / 2.0, 3.0, tall);
+            let from = palette.at(self.flow * 0.15, alpha * hover);
+            let to = palette.at(self.flow * 0.15 + 0.3, alpha * hover);
+            out.push(Quad::glow(mark, from.fade(0.7), 5.0).rounded(1.5));
+            out.push(
+                Quad::fill(mark, from)
+                    .gradient(180.0, from, to)
+                    .rounded(1.5),
+            );
+        }
 
-        let left = area.x + 14.0;
+        let left = area.x + 12.0 + 3.0 * hover;
         let configurable = !row.plugin.settings.is_empty();
-        let wide = area.w - if configurable { 176.0 } else { 100.0 };
+        let wide = area.w - if configurable { 128.0 } else { 90.0 };
         let name = TEXT.fade(alpha);
         text.draw(
             &row.plugin.name,
-            (left, area.y + 25.0),
+            (left, area.y + 22.0),
             15.0,
             wide,
             name,
@@ -248,12 +331,12 @@ impl Menu {
         );
         let dim = TEXT_DIM.fade(alpha);
         let detail = &row.plugin.description;
-        text.draw(detail, (left, area.y + 44.0), 12.0, wide, dim, out);
+        text.draw(detail, (left, area.y + 40.0), 12.0, wide, dim, out);
         if configurable {
-            self.paint_chip(Self::options_in(area), "Options", alpha, text, out);
+            self.paint_more(Self::options_in(area), alpha, out);
         }
 
-        let track = Rect::new(area.x + area.w - 62.0, area.y + 17.0, 46.0, 25.0);
+        let track = Rect::new(area.x + area.w - 56.0, area.y + 15.0, 42.0, 22.0);
         let knob = self.paint_switch(track, row.knob.value, palette, alpha, out);
 
         // A flash of light from a switch that was just flipped.
@@ -271,6 +354,21 @@ impl Menu {
         }
     }
 
+    /// Three dots that open a plugin's settings.
+    fn paint_more(&self, area: Rect, alpha: f32, out: &mut Vec<Quad>) {
+        let (x, y) = self.panel_pointer();
+        let over = area.contains(x, y);
+        if over {
+            out.push(Quad::fill(area, TRACK.fade(0.6 * alpha)).rounded(13.0));
+        }
+        let color = if over { TEXT } else { TEXT_DIM }.fade(alpha);
+        let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+        for step in [-7.0, 0.0, 7.0] {
+            let at = Rect::new(x + step - 2.0, y - 2.0, 4.0, 4.0);
+            out.push(Quad::fill(at, color).rounded(2.0));
+        }
+    }
+
     /// A switch `on` of the way across `track`; returns where its knob is.
     pub(super) fn paint_switch(
         &self,
@@ -282,56 +380,81 @@ impl Menu {
     ) -> Rect {
         let from = palette.at(self.flow * 0.15, alpha * on);
         let to = palette.at(self.flow * 0.15 + 0.3, alpha * on);
+        let round = track.h / 2.0;
         if on > 0.0 {
-            out.push(Quad::glow(track, from.fade(0.55), 9.0).rounded(12.5));
+            out.push(Quad::glow(track, from.fade(0.55), 9.0).rounded(round));
         }
-        out.push(Quad::fill(track, TRACK.fade(alpha)).rounded(12.5));
+        out.push(Quad::fill(track, TRACK.fade(alpha)).rounded(round));
         out.push(
             Quad::fill(track, from)
                 .gradient(90.0, from, to)
-                .rounded(12.5),
+                .rounded(round),
         );
-        let knob = Rect::new(track.x + 3.0 + 21.0 * on, track.y + 3.0, 19.0, 19.0);
-        out.push(Quad::fill(knob, WHITE.fade(alpha)).rounded(9.5));
+        // The knob stretches while it travels.
+        let size = track.h - 6.0;
+        let wide = size + 8.0 * (4.0 * on * (1.0 - on)).clamp(0.0, 1.0);
+        let x = track.x + 3.0 + (track.w - 6.0 - wide) * on;
+        let knob = Rect::new(x, track.y + 3.0, wide, size);
+        out.push(Quad::fill(knob, WHITE.fade(alpha)).rounded(size / 2.0));
         knob
     }
 
-    fn paint_themes(
-        &self,
-        panel: Rect,
-        palette: Palette,
-        alpha: f32,
-        text: &mut TextPainter,
-        out: &mut Vec<Quad>,
-    ) {
+    /// The themes as a line of swatches in their own colors, under the name of
+    /// the one in use or pointed at.
+    fn paint_themes(&self, panel: Rect, alpha: f32, text: &mut TextPainter, out: &mut Vec<Quad>) {
         if self.themes.is_empty() {
             return;
         }
-        let at = (panel.x + PADDING, self.themes_top(panel) + 20.0);
-        let dim = TEXT_DIM.fade(alpha);
-        text.draw("THEME", at, 12.0, panel.w, dim, out);
+        let top = self.themes_top(panel);
+        let line = Rect::new(panel.x + PADDING, top + 6.0, panel.w - PADDING * 2.0, 1.0);
+        out.push(Quad::fill(line, TRACK.fade(0.5 * alpha)));
+
         let (x, y) = self.panel_pointer();
-        for (index, name) in self.themes.iter().enumerate() {
-            let chip = self.chip_rect(panel, index);
+        let over = (0..self.themes.len())
+            .find(|i| self.chip_rect(panel, *i).contains(x, y) && y >= TITLE_BAR);
+        let at = (panel.x + PADDING, top + 26.0);
+        text.draw("Theme", at, 12.0, panel.w, TEXT_DIM.fade(alpha), out);
+        let name = self.themes.get(over.unwrap_or(self.theme));
+        let after = (at.0 + text.width("Theme", 12.0) + 10.0, at.1);
+        let name = name.map(String::as_str).unwrap_or_default();
+        text.draw(name, after, 12.0, panel.w / 2.0, TEXT.fade(alpha), out);
+
+        for index in 0..self.themes.len() {
+            let swatch = self.chip_rect(panel, index);
+            let palette = self.palette_of(index);
             let selected = index == self.theme;
-            let hover = chip.contains(x, y) && y >= TITLE_BAR;
-            if selected {
-                let from = palette.at(self.flow * 0.12, alpha);
-                let to = palette.at(self.flow * 0.12 + 0.3, alpha);
-                out.push(Quad::glow(chip, from.fade(0.5), 10.0).rounded(15.0));
-                out.push(
-                    Quad::fill(chip, from)
-                        .gradient(90.0, from, to)
-                        .rounded(15.0),
-                );
+            let grown = if over == Some(index) { 2.0 } else { 0.0 };
+            let popped = if selected {
+                3.0 * bump(self.themed / 0.3)
             } else {
-                let lift = if hover { 1.0 } else { 0.55 };
-                out.push(Quad::fill(chip, RAISED.fade(lift * alpha)).rounded(15.0));
+                0.0
+            };
+            let shown = inflate(swatch, grown + popped);
+            let from = palette.at(0.0, alpha);
+            let to = palette.at(0.3, alpha);
+            if selected {
+                let ring = inflate(shown, 4.0);
+                out.push(Quad::glow(shown, from.fade(0.6), 9.0).rounded(shown.h / 2.0));
+                out.push(
+                    Quad::fill(ring, Hsla::new(0.0, 0.0, 0.0, 0.0))
+                        .rounded(ring.h / 2.0)
+                        .bordered(2.0, TEXT.fade(alpha)),
+                );
             }
-            let wide = chip.w - 12.0;
-            let left = chip.x + ((chip.w - text.width(name, 13.0)) / 2.0).max(6.0);
-            let color = TEXT.fade(alpha);
-            text.draw(name, (left, chip.y + 20.0), 13.0, wide, color, out);
+            out.push(
+                Quad::fill(shown, from)
+                    .gradient(135.0, from, to)
+                    .rounded(shown.h / 2.0),
+            );
+        }
+    }
+}
+
+/// Keep what slides sideways from showing past the panel.
+fn keep_inside(panel: Rect, quads: &mut [Quad]) {
+    for quad in quads {
+        if quad.clip.is_none() {
+            quad.clip = Some(panel);
         }
     }
 }
