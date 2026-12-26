@@ -128,7 +128,7 @@ impl TitleBar {
     }
 
     /// Whether a primitive with these bounds and content mask reaches over
-    /// the button, which is painted above the whole frame.
+    /// the button's place.
     fn over_button(&self, bounds: Rect, mask: Rect) -> bool {
         // A window's own masks never start outside it. One that does belongs
         // to a layer drawn with coordinates of its own, as in the chat of a

@@ -150,7 +150,7 @@ pub fn install(
     SET_DIRTY.store(set_dirty, Relaxed);
     INVALIDATOR.store(build.invalidator, Relaxed);
 
-    // SAFETY: both targets are verified function entries and each replacement
+    // SAFETY: every target is verified function entries and each replacement
     // has the target's calling convention and arguments.
     let detours = unsafe {
         let insert_detour = RawDetour::new(insert as *const (), on_insert as InsertFn as *const ())

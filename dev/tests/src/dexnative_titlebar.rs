@@ -219,3 +219,34 @@ fn a_dialog_filed_after_the_frame_still_takes_the_presses() {
     assert!(!bar.reachable());
     assert_eq!(bar.layer(), Some(BAR));
 }
+
+#[test]
+fn a_covered_button_is_painted_but_takes_no_press_until_the_menu_is_open() {
+    let mut text = painter();
+    let mut menu = Menu::new(Vec::new());
+    menu.set_viewport(1264.0, 751.0);
+    let button = menu.button_rect();
+    let (x, y) = (button.x + 1.0, button.y + 1.0);
+
+    menu.set_reachable(false);
+    assert!(painted(&menu, &mut text) > 0);
+    assert!(!menu.captures(x, y));
+    menu.click(x, y);
+    assert!(!menu.is_open());
+
+    menu.set_reachable(true);
+    assert!(menu.is_only_a_button());
+    menu.click(x, y);
+    menu.tick(1.0 / 60.0);
+    assert!(!menu.is_only_a_button());
+    // Open, the menu is on top of everything, button included.
+    menu.set_reachable(false);
+    assert!(menu.captures(x, y));
+
+    menu.close();
+    assert!(!menu.is_only_a_button(), "still fading out");
+    for _ in 0..600 {
+        menu.tick(1.0 / 60.0);
+    }
+    assert!(menu.is_only_a_button());
+}
