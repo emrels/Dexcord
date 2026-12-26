@@ -303,7 +303,10 @@ fn palette_loops_and_follows_an_accent() {
     let spectrum = Palette::default();
     assert_eq!(spectrum.at(0.25, 1.0), spectrum.at(1.25, 1.0));
 
-    let green = Palette { accent: Some(0.4) };
+    let green = Palette {
+        accent: Some(0.4),
+        ..Palette::default()
+    };
     for step in 0..10 {
         let color = green.at(step as f32 / 10.0, 1.0);
         assert!((color.h - 0.4).abs() <= 0.1, "{color:?}");
@@ -338,7 +341,7 @@ fn dump_menu_frames() {
     let mut text = painter();
 
     let mut bytes = Vec::new();
-    for frame in 0..165u32 {
+    for frame in 0..195u32 {
         let fit = menu.fit();
         let panel = menu.panel_rect();
         let row = |index: f32| {
@@ -363,15 +366,15 @@ fn dump_menu_frames() {
                 let at = middle(menu.theme_rect(3));
                 press(&mut menu, at);
             }
-            105 => {
+            135 => {
                 let at = middle(menu.options_rect(3));
                 press(&mut menu, at);
             }
-            123 => {
+            153 => {
                 let at = middle(menu.back_rect());
                 press(&mut menu, at);
             }
-            138 => menu.close(),
+            168 => menu.close(),
             _ => {}
         }
         for _ in 0..2 {

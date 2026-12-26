@@ -21,7 +21,7 @@ use parking_lot::{Mutex, RwLock};
 use retour::RawDetour;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use window::{client_size, main_window, scale};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -58,6 +58,10 @@ struct State {
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
 static THEME: RwLock<Option<Theme>> = RwLock::new(None);
+/// The themes being changed from and to.
+static CHANGE: Mutex<Option<(Theme, Theme)>> = Mutex::new(None);
+/// Bits of the `f32` saying how far the menu is through that change.
+static CHANGED: AtomicU32 = AtomicU32::new(0x3f80_0000);
 static DETOURS: OnceCell<[RawDetour; 4]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static PUSH: AtomicUsize = AtomicUsize::new(0);
@@ -95,11 +99,49 @@ fn failed(message: impl std::fmt::Display) -> DexError {
     }
 }
 
-/// Restyle what Discord draws with `theme` from the next full redraw on. A
-/// theme without any replacement leaves Discord as it is.
+/// Restyle what Discord draws with `theme`. Once the menu is drawn, Discord
+/// goes over to it through every color, in step with the menu; a theme without
+/// any replacement leaves Discord as it is.
 pub fn set_theme(theme: Theme) {
+    if DETOURS.get().is_none() {
+        write_theme(theme);
+        return;
+    }
+    let from = THEME.read().clone().unwrap_or_default();
+    CHANGED.store(0.0f32.to_bits(), Relaxed);
+    write_theme(from.toward(&theme, 0.0));
+    *CHANGE.lock() = Some((from, theme));
+    // Views GPUI has cached keep the colors they were given, so Discord is
+    // asked to draw from scratch for as long as the colors are moving.
+    std::thread::spawn(|| {
+        for _ in 0..300 {
+            std::thread::sleep(Duration::from_millis(16));
+            request_frame();
+            if CHANGE.lock().is_none() {
+                break;
+            }
+        }
+    });
+}
+
+fn write_theme(theme: Theme) {
     let changes = theme.changes_anything();
     *THEME.write() = changes.then_some(theme);
+}
+
+/// Give the frame about to be drawn its step of a change of theme.
+fn turn_theme() {
+    let Some(mut change) = CHANGE.try_lock() else {
+        return;
+    };
+    let Some((from, to)) = change.as_ref() else {
+        return;
+    };
+    let done = f32::from_bits(CHANGED.load(Relaxed));
+    write_theme(from.toward(to, done));
+    if done >= 1.0 {
+        *change = None;
+    }
 }
 
 /// Start drawing `menu` in this process, which must be the verified `build`.
@@ -282,6 +324,8 @@ unsafe extern "system-unwind" fn on_draw_roots(
         let button = Menu::button_in(width / scale).scaled(scale);
         TITLE_BAR.set(TitleBar::new(width, button).with_scale(scale));
     }
+    // A panic of ours must not unwind into Discord.
+    let _ = std::panic::catch_unwind(turn_theme);
     PAINTING.store(true, Relaxed);
     // SAFETY: published by `install` before the detour was enabled.
     let original: DrawFn = unsafe { std::mem::transmute(DRAW_ROOTS.load(Relaxed)) };
@@ -334,6 +378,8 @@ fn paint_frame() {
     let elapsed = now.duration_since(state.last_frame).as_secs_f32();
     state.last_frame = now;
     let moving = state.menu.tick(elapsed.min(1.0 / 30.0));
+    let changed = state.menu.theme_change().unwrap_or(1.0);
+    CHANGED.store(changed.to_bits(), Relaxed);
 
     let State {
         menu, panels, text, ..

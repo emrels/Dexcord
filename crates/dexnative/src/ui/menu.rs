@@ -2,6 +2,7 @@
 //!
 //! Pure logic in logical pixels; it knows nothing about how quads reach Discord.
 
+use super::palette::{through, BLURPLE};
 use super::quad::Rect;
 use super::settings_page::{Control, Setting, SettingValue};
 
@@ -15,8 +16,12 @@ pub(super) const PADDING: f32 = 26.0;
 const SWATCH: f32 = 22.0;
 const SWATCH_STEP: f32 = 36.0;
 const SWATCH_LINE: f32 = 34.0;
-const THEME_LABEL: f32 = 34.0;
-const BOTTOM: f32 = 16.0;
+/// The tray they sit in: the gap above it, its height with one line of
+/// swatches, and the room its label takes.
+const TRAY_GAP: f32 = 10.0;
+const TRAY: f32 = 44.0;
+const TRAY_LABEL: f32 = 150.0;
+const BOTTOM: f32 = 14.0;
 const BUTTON: Rect = Rect::new(0.0, 4.0, 88.0, 26.0);
 /// Room left for Discord's inbox, help and caption buttons, and for the same
 /// gap before inbox as there is between it and help.
@@ -35,8 +40,8 @@ pub(super) const CLOSE: f32 = 0.62;
 pub(super) const LANDED: f32 = 0.9;
 /// Seconds a settings page takes to slide in.
 pub(super) const TURN: f32 = 0.22;
-/// Seconds the wave of a newly chosen theme takes to cross the window.
-pub(super) const RIPPLE: f32 = 0.7;
+/// Seconds a change of theme takes to go through the colors.
+const SWEEP: f32 = 1.8;
 
 /// A plugin as the menu shows it.
 #[derive(Debug, Clone)]
@@ -110,6 +115,8 @@ pub struct Menu {
     pub(super) turned: f32,
     /// Seconds since a theme was chosen.
     pub(super) themed: f32,
+    /// The accent hue its colors are changing from.
+    pub(super) themed_from: Option<f32>,
     pub(super) button_hover: Spring,
     pub(super) themes: Vec<String>,
     pub(super) theme: usize,
@@ -149,7 +156,8 @@ impl Menu {
             opened: false,
             closing: CLOSE,
             turned: TURN,
-            themed: RIPPLE,
+            themed: SWEEP,
+            themed_from: None,
             button_hover: Spring::default(),
             themes: Vec::new(),
             theme: 0,
@@ -276,7 +284,6 @@ impl Menu {
         self.closing = CLOSE;
         self.page = None;
         self.turned = TURN;
-        self.themed = RIPPLE;
         self.chime = self.sound;
     }
 
@@ -309,8 +316,7 @@ impl Menu {
     fn panel_height(&self) -> f32 {
         let mut height = HEADER + ROW * self.rows.len().max(1) as f32 + BOTTOM;
         if !self.themes.is_empty() {
-            let lines = self.themes.len().div_ceil(swatches_per_line(PANEL_WIDTH));
-            height += THEME_LABEL + SWATCH_LINE * lines as f32;
+            height += TRAY_GAP + self.tray_height(PANEL_WIDTH);
         }
         // One size for every page, so nothing moves under the pointer.
         height.max(HEADER + self.pages_height() + BOTTOM)
@@ -349,9 +355,19 @@ impl Menu {
         )
     }
 
-    /// Where the theme section starts, below the plugin rows.
-    pub(super) fn themes_top(&self, panel: Rect) -> f32 {
-        panel.y + HEADER + ROW * self.rows.len().max(1) as f32
+    /// Where the theme swatches' tray sits, below the plugin rows.
+    pub(super) fn tray_rect(&self, panel: Rect) -> Rect {
+        Rect::new(
+            panel.x + 14.0,
+            panel.y + HEADER + ROW * self.rows.len().max(1) as f32 + TRAY_GAP,
+            panel.w - 28.0,
+            self.tray_height(panel.w),
+        )
+    }
+
+    fn tray_height(&self, panel_width: f32) -> f32 {
+        let lines = self.themes.len().div_ceil(swatches_per_line(panel_width));
+        TRAY + SWATCH_LINE * lines.saturating_sub(1) as f32
     }
 
     /// Where the swatch of theme `index` is drawn.
@@ -359,11 +375,15 @@ impl Menu {
         self.chip_rect(self.panel_rect(), index)
     }
 
+    /// Swatches line up against the right end of their tray.
     pub(super) fn chip_rect(&self, panel: Rect, index: usize) -> Rect {
+        let tray = self.tray_rect(panel);
         let per_line = swatches_per_line(panel.w);
+        let columns = self.themes.len().min(per_line).max(1);
+        let wide = SWATCH_STEP * (columns - 1) as f32 + SWATCH;
         Rect::new(
-            panel.x + PADDING + SWATCH_STEP * (index % per_line) as f32,
-            self.themes_top(panel) + THEME_LABEL + SWATCH_LINE * (index / per_line) as f32,
+            tray.x + tray.w - 14.0 - wide + SWATCH_STEP * (index % per_line) as f32,
+            tray.y + (TRAY - SWATCH) / 2.0 + SWATCH_LINE * (index / per_line) as f32,
             SWATCH,
             SWATCH,
         )
@@ -412,6 +432,24 @@ impl Menu {
             || (0..self.rows.len()).any(|i| Self::row_rect(panel, i).contains(x, y))
     }
 
+    /// How far the change to a newly chosen theme is, while it goes on.
+    pub fn theme_change(&self) -> Option<f32> {
+        (self.themed < SWEEP).then_some(self.themed / SWEEP)
+    }
+
+    /// The accent hue showing now.
+    fn shown_hue(&self) -> Option<f32> {
+        let chosen = self.accents.get(self.theme).copied().flatten();
+        match self.theme_change() {
+            Some(done) => Some(through(
+                self.themed_from.unwrap_or(BLURPLE),
+                chosen.unwrap_or(BLURPLE),
+                done,
+            )),
+            None => chosen,
+        }
+    }
+
     /// Handle a primary click. Clicking outside the open panel closes it.
     pub fn click(&mut self, x: f32, y: f32) -> Option<MenuAction> {
         self.idle = 0.0;
@@ -442,9 +480,10 @@ impl Menu {
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
         if let Some(index) = chip {
             if index != self.theme {
+                self.themed_from = self.shown_hue();
                 self.themed = 0.0;
+                self.theme = index;
             }
-            self.theme = index;
             return Some(MenuAction::SetTheme(index));
         }
         let index = (0..self.rows.len()).find(|i| Self::row_rect(panel, *i).contains(x, y))?;
@@ -474,7 +513,7 @@ impl Menu {
             moving |= advance(&mut row.switched, dt, BURST);
         }
         moving |= advance(&mut self.turned, dt, TURN);
-        moving |= advance(&mut self.themed, dt, RIPPLE);
+        moving |= advance(&mut self.themed, dt, SWEEP);
         // The frame that finishes closing puts the button back into the title
         // bar, so it still counts as moving.
         if !self.opened {
@@ -499,7 +538,7 @@ fn advance(clock: &mut f32, dt: f32, end: f32) -> bool {
 }
 
 fn swatches_per_line(panel_width: f32) -> usize {
-    let room = panel_width - PADDING * 2.0 + SWATCH_STEP - SWATCH;
+    let room = panel_width - PADDING * 2.0 - TRAY_LABEL + SWATCH_STEP - SWATCH;
     ((room / SWATCH_STEP) as usize).max(1)
 }
 

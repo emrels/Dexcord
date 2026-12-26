@@ -1,7 +1,7 @@
 //! How the menu moves: the panel leaving its button and folding back into it,
 //! and the lights that come along.
 
-use super::menu::{Menu, CLOSE, RIPPLE, TITLE_BAR};
+use super::menu::{Menu, CLOSE};
 use super::palette::{overshoot, smooth, Palette};
 use super::quad::{Hsla, Quad, Rect};
 use super::style::WHITE;
@@ -174,28 +174,6 @@ impl Menu {
             let color = palette.at(turn, left);
             out.push(dot(at, 2.0 + 5.0 * left, color, 2.5));
         }
-    }
-
-    /// The wave of a newly chosen theme, from its swatch across the window.
-    pub(super) fn paint_ripple(&self, palette: Palette, out: &mut Vec<Quad>) {
-        let part = self.themed / RIPPLE;
-        if !self.is_open() || part >= 1.0 {
-            return;
-        }
-        let swatch = self.theme_rect(self.theme).scaled(self.fit());
-        let (x, y) = (swatch.x + swatch.w / 2.0, swatch.y + swatch.h / 2.0);
-        let (width, height) = self.view;
-        let reach = x.max(width - x).hypot((y - TITLE_BAR).max(height - y));
-        let radius = 20.0 + reach * (1.0 - (1.0 - part).powi(2));
-        let left = (1.0 - part) * (1.0 - part);
-        let area = Rect::new(x - radius, y - radius, radius * 2.0, radius * 2.0);
-        let wash = palette.at(0.15, 0.2 * left);
-        out.push(Quad::glow(area, wash, 60.0).rounded(radius));
-        out.push(
-            Quad::fill(area, Hsla::new(0.0, 0.0, 0.0, 0.0))
-                .rounded(radius)
-                .bordered(3.0, palette.at(0.4, 0.75 * left)),
-        );
     }
 }
 

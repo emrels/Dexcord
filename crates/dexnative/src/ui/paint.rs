@@ -3,7 +3,7 @@
 use super::aura::Aura;
 use super::menu::{Menu, Row, BURST, HEADER, PADDING, TITLE_BAR, TURN};
 use super::motion::{bump, inflate};
-use super::palette::{overshoot, smooth, Palette};
+use super::palette::{overshoot, smooth, Palette, Shift};
 use super::quad::{Hsla, Quad, Rect};
 use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, TRACK, WHITE};
 use super::text::TextPainter;
@@ -12,12 +12,20 @@ const RADIUS: f32 = 24.0;
 
 impl Menu {
     fn palette(&self) -> Palette {
-        self.palette_of(self.theme)
+        let shift = self.theme_change().map(|done| Shift {
+            from: self.themed_from,
+            done,
+        });
+        Palette {
+            shift,
+            ..self.palette_of(self.theme)
+        }
     }
 
     fn palette_of(&self, theme: usize) -> Palette {
         Palette {
             accent: self.accents.get(theme).copied().flatten(),
+            shift: None,
         }
     }
 
@@ -39,7 +47,6 @@ impl Menu {
                 folding: self.folding(),
             }
             .paint(out);
-            self.paint_ripple(palette, out);
         }
         if showing || self.title_bar {
             self.paint_button(palette, text, out);
@@ -73,7 +80,7 @@ impl Menu {
             let halo = palette.at(self.flow * 0.2, 0.6 * lit);
             out.push(Quad::glow(button, halo, 10.0).rounded(radius));
         }
-        out.push(Quad::fill(button, RAISED).rounded(radius));
+        out.push(Quad::fill(button, palette.tint(RAISED)).rounded(radius));
         if lit > 0.0 {
             let from = palette.at(self.flow * 0.2, lit);
             let to = palette.at(self.flow * 0.2 + 0.3, lit);
@@ -117,7 +124,8 @@ impl Menu {
                 .gradient(turn, from, to)
                 .rounded(radius + 1.5),
         );
-        out.push(Quad::fill(rest, PANEL.fade(alpha)).rounded(radius));
+        out.push(Quad::fill(rest, palette.tint(PANEL).fade(alpha)).rounded(radius));
+        self.paint_sheen(rest, radius, palette, alpha, out);
         // And the whole of it catches light.
         if fold > 0.0 {
             let color = palette.at(self.flow * 0.12 + 0.2, 0.85 * fold * alpha);
@@ -195,7 +203,7 @@ impl Menu {
                 let (shown, down) = enter(index + 1);
                 let area = Self::row_rect(rest, index);
                 let first = out.len();
-                self.paint_row(row, area, palette, alpha * shown, text, out);
+                self.paint_row((index, row), area, palette, alpha * shown, text, out);
                 // A row that is pressed gives a little.
                 let pressed = 1.0 - 0.025 * bump(row.switched / (BURST * 0.5));
                 let center = (area.x + area.w / 2.0, area.y + area.h / 2.0);
@@ -205,7 +213,7 @@ impl Menu {
             }
             let (shown, down) = enter(last);
             let first = out.len();
-            self.paint_themes(rest, alpha * shown, text, out);
+            self.paint_themes(rest, palette, alpha * shown, text, out);
             shifted(aside, down, &mut out[first..]);
         }
         if aside != 0.0 {
@@ -217,16 +225,41 @@ impl Menu {
         shifted(0.0, down, &mut out[first..]);
     }
 
+    /// Light falling on the top of the glass: a wash of color behind the
+    /// header and a bright line along the edge.
+    fn paint_sheen(
+        &self,
+        panel: Rect,
+        radius: f32,
+        palette: Palette,
+        alpha: f32,
+        out: &mut Vec<Quad>,
+    ) {
+        let band = Rect::new(panel.x, panel.y, panel.w, HEADER + 40.0);
+        let color = palette.at(self.flow * 0.12 + 0.1, 0.16 * alpha);
+        out.push(
+            Quad::fill(band, color)
+                .gradient(180.0, color, color.fade(0.0))
+                .rounded(radius),
+        );
+        let half = panel.w / 2.0 - radius;
+        let edge = Rect::new(panel.x + radius, panel.y + 1.0, half, 1.0);
+        let (bright, clear) = (WHITE.fade(0.28 * alpha), WHITE.fade(0.0));
+        out.push(Quad::fill(edge, clear).gradient(90.0, clear, bright));
+        let edge = Rect::new(edge.x + half, edge.y, half, 1.0);
+        out.push(Quad::fill(edge, bright).gradient(90.0, bright, clear));
+    }
+
     /// A small orb of light, the menu's mark.
     fn paint_mark(&self, panel: Rect, palette: Palette, alpha: f32, out: &mut Vec<Quad>) {
-        let orb = Rect::new(panel.x + PADDING, panel.y + 24.0, 30.0, 30.0);
+        let orb = Rect::new(panel.x + PADDING, panel.y + 24.0, 34.0, 34.0);
         let from = palette.at(self.flow * 0.25, alpha);
         let to = palette.at(self.flow * 0.25 + 0.4, alpha);
-        out.push(Quad::glow(orb, from.fade(0.8), 10.0).rounded(15.0));
+        out.push(Quad::glow(orb, from.fade(0.8), 12.0).rounded(17.0));
         let turn = (self.flow * 90.0).rem_euclid(360.0);
-        out.push(Quad::fill(orb, from).gradient(turn, from, to).rounded(15.0));
-        let core = Rect::new(orb.x + 9.0, orb.y + 9.0, 12.0, 12.0);
-        out.push(Quad::glow(core, WHITE.fade(0.85 * alpha), 4.0).rounded(6.0));
+        out.push(Quad::fill(orb, from).gradient(turn, from, to).rounded(17.0));
+        let core = Rect::new(orb.x + 10.0, orb.y + 10.0, 14.0, 14.0);
+        out.push(Quad::glow(core, WHITE.fade(0.85 * alpha), 4.0).rounded(7.0));
     }
 
     /// The title beside the mark, and a line about it.
@@ -239,8 +272,8 @@ impl Menu {
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
-        let left = panel.x + PADDING + 44.0;
-        let wide = panel.w - PADDING * 2.0 - 84.0;
+        let left = panel.x + PADDING + 48.0;
+        let wide = panel.w - PADDING * 2.0 - 88.0;
         let color = TEXT.fade(alpha);
         text.draw(heading, (left, panel.y + 39.0), 20.0, wide, color, out);
         let dim = TEXT_DIM.fade(alpha);
@@ -294,32 +327,27 @@ impl Menu {
 
     fn paint_row(
         &self,
-        row: &Row,
+        (index, row): (usize, &Row),
         area: Rect,
         palette: Palette,
         alpha: f32,
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
-        // Bare until the pointer is on it: then a wash and a mark at its side.
+        // Bare until the pointer is on it.
         let hover = row.hover.value;
         if hover > 0.0 {
-            out.push(Quad::fill(area, RAISED.fade(alpha * 0.7 * hover)).rounded(12.0));
-            let tall = 26.0 * hover;
-            let mark = Rect::new(area.x, area.y + (area.h - tall) / 2.0, 3.0, tall);
-            let from = palette.at(self.flow * 0.15, alpha * hover);
-            let to = palette.at(self.flow * 0.15 + 0.3, alpha * hover);
-            out.push(Quad::glow(mark, from.fade(0.7), 5.0).rounded(1.5));
-            out.push(
-                Quad::fill(mark, from)
-                    .gradient(180.0, from, to)
-                    .rounded(1.5),
-            );
+            let wash = palette.tint(RAISED).fade(alpha * 0.75 * hover);
+            out.push(Quad::fill(area, wash).rounded(14.0));
         }
 
-        let left = area.x + 12.0 + 3.0 * hover;
+        let badge = Rect::new(area.x + 12.0, area.y + (area.h - 34.0) / 2.0, 34.0, 34.0);
+        let badge = inflate(badge, 1.5 * hover);
+        self.paint_badge(index, row, badge, palette, alpha, text, out);
+
+        let left = area.x + 60.0;
         let configurable = !row.plugin.settings.is_empty();
-        let wide = area.w - if configurable { 128.0 } else { 90.0 };
+        let wide = area.w - if configurable { 176.0 } else { 134.0 };
         let name = TEXT.fade(alpha);
         text.draw(
             &row.plugin.name,
@@ -352,6 +380,41 @@ impl Menu {
             let color = palette.at(self.flow * 0.15 + 0.15, 0.55 * (1.0 - spent) * alpha);
             out.push(Quad::glow(flash, color, 14.0).rounded(size / 2.0));
         }
+    }
+
+    /// A plugin's initial on a tile, lit while the plugin is enabled.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_badge(
+        &self,
+        index: usize,
+        row: &Row,
+        badge: Rect,
+        palette: Palette,
+        alpha: f32,
+        text: &mut TextPainter,
+        out: &mut Vec<Quad>,
+    ) {
+        let on = row.knob.value;
+        let radius = badge.h / 3.0;
+        out.push(Quad::fill(badge, palette.tint(TRACK).fade(0.55 * alpha)).rounded(radius));
+        if on > 0.0 {
+            // Each a little further round the colors than the one above.
+            let position = self.flow * 0.1 + 0.13 * index as f32;
+            let from = palette.at(position, 0.9 * alpha * on);
+            let to = palette.at(position + 0.22, 0.9 * alpha * on);
+            out.push(Quad::glow(badge, from.fade(0.35), 8.0).rounded(radius));
+            out.push(
+                Quad::fill(badge, from)
+                    .gradient(135.0, from, to)
+                    .rounded(radius),
+            );
+        }
+        let initial = row.plugin.name.chars().next();
+        let initial: String = initial.into_iter().flat_map(char::to_uppercase).collect();
+        let x = badge.x + (badge.w - text.width(&initial, 16.0)) / 2.0;
+        let color = TEXT_DIM.mix(WHITE, on).fade(alpha);
+        let baseline = badge.y + badge.h / 2.0 + 6.0;
+        text.draw(&initial, (x, baseline), 16.0, badge.w, color, out);
     }
 
     /// Three dots that open a plugin's settings.
@@ -399,30 +462,43 @@ impl Menu {
         knob
     }
 
-    /// The themes as a line of swatches in their own colors, under the name of
-    /// the one in use or pointed at.
-    fn paint_themes(&self, panel: Rect, alpha: f32, text: &mut TextPainter, out: &mut Vec<Quad>) {
+    /// A tray with the name of the theme in use, or pointed at, and every
+    /// theme as a swatch of its own colors.
+    fn paint_themes(
+        &self,
+        panel: Rect,
+        palette: Palette,
+        alpha: f32,
+        text: &mut TextPainter,
+        out: &mut Vec<Quad>,
+    ) {
         if self.themes.is_empty() {
             return;
         }
-        let top = self.themes_top(panel);
-        let line = Rect::new(panel.x + PADDING, top + 6.0, panel.w - PADDING * 2.0, 1.0);
-        out.push(Quad::fill(line, TRACK.fade(0.5 * alpha)));
+        let tray = self.tray_rect(panel);
+        let wash = palette.tint(RAISED).fade(0.5 * alpha);
+        out.push(Quad::fill(tray, wash).rounded(16.0));
 
         let (x, y) = self.panel_pointer();
         let over = (0..self.themes.len())
             .find(|i| self.chip_rect(panel, *i).contains(x, y) && y >= TITLE_BAR);
-        let at = (panel.x + PADDING, top + 26.0);
-        text.draw("Theme", at, 12.0, panel.w, TEXT_DIM.fade(alpha), out);
+        let left = tray.x + 16.0;
+        let dim = TEXT_DIM.fade(alpha);
+        text.draw("Theme", (left, tray.y + 18.0), 11.0, tray.w, dim, out);
         let name = self.themes.get(over.unwrap_or(self.theme));
-        let after = (at.0 + text.width("Theme", 12.0) + 10.0, at.1);
         let name = name.map(String::as_str).unwrap_or_default();
-        text.draw(name, after, 12.0, panel.w / 2.0, TEXT.fade(alpha), out);
+        let color = TEXT.fade(alpha);
+        text.draw(name, (left, tray.y + 34.0), 13.0, 120.0, color, out);
 
         for index in 0..self.themes.len() {
             let swatch = self.chip_rect(panel, index);
-            let palette = self.palette_of(index);
             let selected = index == self.theme;
+            // The chosen one goes through the colors with everything else.
+            let colors = if selected {
+                palette
+            } else {
+                self.palette_of(index)
+            };
             let grown = if over == Some(index) { 2.0 } else { 0.0 };
             let popped = if selected {
                 3.0 * bump(self.themed / 0.3)
@@ -430,8 +506,8 @@ impl Menu {
                 0.0
             };
             let shown = inflate(swatch, grown + popped);
-            let from = palette.at(0.0, alpha);
-            let to = palette.at(0.3, alpha);
+            let from = colors.at(0.0, alpha);
+            let to = colors.at(0.3, alpha);
             if selected {
                 let ring = inflate(shown, 4.0);
                 out.push(Quad::glow(shown, from.fade(0.6), 9.0).rounded(shown.h / 2.0));

@@ -1,5 +1,6 @@
 //! Color themes applied to the quads Discord draws.
 
+use super::palette::{smooth, through, BLURPLE};
 use super::quad::Hsla;
 use serde::Deserialize;
 use std::path::Path;
@@ -29,7 +30,7 @@ pub struct Tint {
 
 /// Replacement tones; lightness and alpha are always Discord's own, so
 /// contrast is kept. Hues and saturations are in `0.0..=1.0`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Theme {
     pub name: String,
     #[serde(default)]
@@ -50,6 +51,38 @@ impl Theme {
             surface: surface.map(|(hue, saturation)| Tint { hue, saturation }),
             accent,
             radius: None,
+        }
+    }
+
+    /// What Discord is drawn with `done` of the way through a change from this
+    /// theme to `to`: its hues go once round the whole wheel.
+    pub fn toward(&self, to: &Self, done: f32) -> Self {
+        if done >= 1.0 {
+            return to.clone();
+        }
+        // Discord's own greys, for a theme that leaves them.
+        let own = Tint {
+            hue: BLURPLE,
+            saturation: 0.08,
+        };
+        let (old, new) = (self.surface.unwrap_or(own), to.surface.unwrap_or(own));
+        let saturation = old.saturation + (new.saturation - old.saturation) * done;
+        // Stronger on the way, so that the colors can be seen going by.
+        let rich = smooth(0.0, 0.2, done) * (1.0 - smooth(0.8, 1.0, done));
+        let saturation = saturation + (MAX_SURFACE_SATURATION - saturation) * rich;
+        let accent = through(
+            self.accent.unwrap_or(BLURPLE),
+            to.accent.unwrap_or(BLURPLE),
+            done,
+        );
+        Self {
+            name: to.name.clone(),
+            surface: Some(Tint {
+                hue: through(old.hue, new.hue, done),
+                saturation,
+            }),
+            accent: Some(accent),
+            radius: to.radius,
         }
     }
 

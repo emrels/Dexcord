@@ -1,6 +1,7 @@
 //! Theme color mapping, theme files and the theme buttons of the menu.
 
 use dexnative::ui::menu::{Menu, MenuAction};
+use dexnative::ui::palette::{Palette, Shift};
 use dexnative::ui::quad::{Hsla, Quad, Rect};
 use dexnative::ui::theme::{load_themes, Theme, Tint, QUAD_SIZE};
 use tempfile::tempdir;
@@ -149,4 +150,66 @@ fn clicking_a_theme_button_selects_it() {
     let action = menu.click(chip.x + 1.0, chip.y + 1.0);
 
     assert_eq!(action, Some(MenuAction::SetTheme(1)));
+}
+
+/// Which twelfths of the color wheel some hues fall in.
+fn twelfths(hues: impl Iterator<Item = f32>) -> usize {
+    hues.map(|hue| (hue * 12.0) as usize % 12)
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+}
+
+#[test]
+fn a_change_of_colors_goes_through_all_of_them_from_dark_to_light() {
+    let at = |done: f32| {
+        Palette {
+            accent: Some(0.6),
+            shift: Some(Shift {
+                from: Some(0.0),
+                done,
+            }),
+        }
+        .at(0.0, 1.0)
+    };
+    let steps = || (0..=100).map(|step| at(step as f32 / 100.0));
+    let settled = |accent| Palette {
+        accent: Some(accent),
+        shift: None,
+    };
+
+    assert_eq!(twelfths(steps().map(|c| c.h)), 12);
+    assert!(steps().any(|c| c.l < 0.15) && steps().any(|c| c.l > 0.85));
+    assert!((at(0.0).h - settled(0.0).at(0.0, 1.0).h).abs() < 0.001);
+    assert!((at(1.0).h - settled(0.6).at(0.0, 1.0).h).abs() < 0.001);
+}
+
+#[test]
+fn discord_goes_through_every_hue_to_the_new_theme() {
+    let themes = load_themes(std::path::Path::new("no such directory"));
+    let (default, rose) = (&themes[0], &themes[3]);
+    let steps = || (0..100).map(|step| default.toward(rose, step as f32 / 100.0));
+
+    assert_eq!(twelfths(steps().filter_map(|t| t.accent)), 12);
+    assert_eq!(twelfths(steps().filter_map(|t| Some(t.surface?.hue))), 12);
+    assert!(steps().all(|t| t.surface.is_some_and(|s| s.saturation <= 0.45)));
+    assert_eq!(&default.toward(rose, 1.0), rose);
+    assert!(!rose.toward(default, 1.0).changes_anything());
+}
+
+#[test]
+fn choosing_a_theme_runs_the_change_once() {
+    let mut menu = Menu::new(Vec::new()).with_themes(vec!["One".into(), "Two".into()], 0);
+    menu.set_viewport(1920.0, 1080.0);
+    let button = menu.button_rect();
+    menu.click(button.x + 1.0, button.y + 1.0);
+    assert_eq!(menu.theme_change(), None);
+
+    let chip = menu.theme_rect(1);
+    menu.click(chip.x + 1.0, chip.y + 1.0);
+    menu.tick(0.5);
+    let part = menu.theme_change().expect("no change under way");
+    assert!(part > 0.0 && part < 1.0, "{part}");
+
+    menu.tick(3.0);
+    assert_eq!(menu.theme_change(), None);
 }
