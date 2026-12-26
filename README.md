@@ -95,7 +95,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [x] Recover the GPUI draw functions from a verified Phoenix binary
 - [x] Automatic disable on unverified Discord builds
 - [x] Plugins with the `ui` capability describe panels, text and buttons; Dexcord draws them and reports presses
-- [x] **Acceptance**: A plugin draws its own UI in real Phoenix (2026-12-26), and a mismatch falls back to proxy-only mode (covered by tests)
+- [x] **Acceptance**: A plugin draws its own UI in real Phoenix (2026-12-26), and on a mismatch the native layer is refused (covered by tests), leaving only the proxy
 
 ### Milestone 4: Plugin Ecosystem & Polish
 - [ ] Example plugins: `dexcord-logger`, `dexcord-no-analytics` and `dexcord-panel` (draws its own window; verified on real Discord, no-analytics not yet), `dexcord-theme` and `dexcord-ui-hider` (stubs), `dexcord-message-editor` (text replacements in messages you send; verified on real Discord)
