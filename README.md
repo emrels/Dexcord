@@ -45,7 +45,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 
 | Phoenix Version | Date Tested | Proxy Works | Native Works | Notes |
 |-----------------|-------------|-------------|--------------|-------|
-| 2.0.102170      | 2026-12-26  | ✅ Verified | ✅ Menu verified | `dexcli launch`: Gateway connection through the proxy with a trusted CurrentUser CA, title bar menu drawn and clickable, `dexcord-panel` window drawn, updated and clickable, `dexcord-message-editor` replaced text in a sent message. `dexcord-no-analytics` effect not checked |
+| 2.0.102170      | 2026-12-26  | ✅ Verified | ✅ Menu verified | `dexcli launch`: Gateway connection through the proxy with a trusted CurrentUser CA, title bar menu drawn and clickable, `dexcord-panel` window drawn, updated and clickable, `dexcord-message-editor` replaced text in a sent message, `dexcord-no-analytics` emptied `/science` uploads |
 | 2.0.101652      | 2026-12-16  | ✅ Verified | ❓ Untested | Proxy-only safe mode via `dexcli launch --no-native` + `--proxy-server`; CONNECT/Gateway/REST interception, Gateway frame metadata/modification/suppression, and cleanup/safe-mode recovery validated on a secondary account |
 | 2.0.101321      | 2026-12-14  | 🧪 Mock-tested | ❓ Untested | Network stack research done; proxy protocol paths covered by local mock tests, real account validation pending |
 
@@ -98,13 +98,13 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [x] **Acceptance**: A plugin draws its own UI in real Phoenix (2026-12-26), and on a mismatch the native layer is refused (covered by tests), leaving only the proxy
 
 ### Milestone 4: Plugin Ecosystem & Polish
-- [ ] Example plugins: `dexcord-logger`, `dexcord-no-analytics` and `dexcord-panel` (draws its own window; verified on real Discord, no-analytics not yet), `dexcord-theme` and `dexcord-ui-hider` (stubs), `dexcord-message-editor` (text replacements in messages you send; verified on real Discord)
+- [ ] Example plugins: `dexcord-logger`, `dexcord-no-analytics` and `dexcord-panel` (draws its own window; verified on real Discord, as is no-analytics for `/science`), `dexcord-theme` and `dexcord-ui-hider` (stubs), `dexcord-message-editor` (text replacements in messages you send; verified on real Discord)
 - [x] Plugin config UI: the in-client menu enables/disables plugins and edits switches, choices and bounded numbers; free text and lists are edited in the settings file
 - [x] Auto-update check for plugins (GitHub releases; reports only, opt-in at proxy start)
 - [x] Migration tool for plugin settings across versions
 - [ ] Themes recolor text and icons
 - [ ] Plugins hide or restyle Discord's own elements (needs research; not possible today)
-- [ ] **Acceptance**: 3+ example plugins working on real Discord, config UI works
+- [x] **Acceptance**: 3+ example plugins working on real Discord, config UI works (2026-12-26)
 
 ### Milestone 5: Distribution & Hardening
 - [ ] Installer (NSIS) for `dexcli.exe` + `dexhost.dll`
