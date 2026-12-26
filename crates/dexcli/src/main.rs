@@ -315,6 +315,13 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
             stamp,
             interceptor.clone(),
         ));
+        let panels = interceptor.clone();
+        tokio::spawn(async move {
+            let pipe = dexcore::scene::ui_pipe_name();
+            if let Err(e) = dexproxy::serve_ui(pipe, panels).await {
+                tracing::warn!("Plugins cannot draw in this run: {e}");
+            }
+        });
 
         let options = dexproxy::ProxyOptions {
             interceptor: Some(interceptor),

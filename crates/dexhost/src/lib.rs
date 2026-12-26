@@ -2,6 +2,7 @@
 //! Installs the native management menu on verified builds.
 
 pub mod bootstrap;
+mod panels;
 mod settings;
 use bootstrap::initialize;
 use dexcore::init_logging;

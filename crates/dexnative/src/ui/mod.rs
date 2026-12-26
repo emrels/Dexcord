@@ -5,6 +5,7 @@ pub mod frame;
 pub mod menu;
 mod paint;
 pub mod palette;
+pub mod panels;
 pub mod quad;
 pub mod settings_page;
 pub mod sound;

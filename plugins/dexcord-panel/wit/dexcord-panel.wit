@@ -1,0 +1,11 @@
+package dexcord:panel@0.1.0;
+
+use dexcord:plugin/ui@0.1.0;
+
+world panel {
+    import ui;
+
+    export init: func();
+    export on-gateway-message: func(direction: string, payload: string) -> string;
+    export on-ui-event: func(event-json: string);
+}

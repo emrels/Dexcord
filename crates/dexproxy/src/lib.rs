@@ -7,6 +7,7 @@ pub mod plugin_interceptor;
 pub mod proxy;
 pub mod rest;
 mod stream;
+pub mod ui_bridge;
 
 pub use intercept::{
     BoxFuture, GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor,
@@ -14,6 +15,7 @@ pub use intercept::{
 };
 pub use plugin_interceptor::PluginProxyInterceptor;
 pub use proxy::{ProxyOptions, ProxyServer};
+pub use ui_bridge::serve_ui;
 
 use dexcore::{DexConfig, DexResult};
 

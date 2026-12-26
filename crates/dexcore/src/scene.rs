@@ -1,0 +1,239 @@
+//! What plugins ask Dexcord to draw, and the messages that carry it between
+//! the proxy, where plugins run, and the native layer inside Discord.
+
+use crate::{DexError, DexResult};
+use serde::{Deserialize, Serialize};
+
+/// Longest scene a plugin may hand over, in bytes.
+pub const MAX_SCENE_BYTES: usize = 64 * 1024;
+const MAX_PANELS: usize = 8;
+const MAX_ITEMS: usize = 256;
+const MAX_TEXT: usize = 200;
+/// Largest length or offset, in logical pixels.
+const MAX_LENGTH: f32 = 8192.0;
+
+/// Everything one plugin wants on screen.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    #[serde(default)]
+    pub panels: Vec<Panel>,
+}
+
+/// The corner (or middle) of the window a panel is placed from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Anchor {
+    #[default]
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    Center,
+}
+
+/// A rectangle of the window that belongs to a plugin. It takes the mouse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Panel {
+    pub id: String,
+    #[serde(default)]
+    pub anchor: Anchor,
+    /// Distance inwards from the anchor; from the middle for `center`.
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    /// `#rrggbb` or `#rrggbbaa`; Dexcord's panel color without one.
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub radius: f32,
+    #[serde(default)]
+    pub items: Vec<Item>,
+}
+
+/// Something drawn inside a panel, placed from the panel's top-left.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Item {
+    Rect {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        color: String,
+        #[serde(default)]
+        radius: f32,
+    },
+    Text {
+        x: f32,
+        y: f32,
+        text: String,
+        #[serde(default)]
+        size: Option<f32>,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    Button {
+        id: String,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        label: String,
+        #[serde(default)]
+        color: Option<String>,
+        #[serde(default)]
+        radius: f32,
+    },
+}
+
+impl Scene {
+    /// Read a scene from a plugin's JSON, refusing one that is too large or
+    /// holds numbers or colors that cannot be drawn.
+    pub fn parse(json: &str) -> DexResult<Self> {
+        let refuse = |why: &str| Err(DexError::plugin(format!("Scene refused: {why}")));
+        if json.len() > MAX_SCENE_BYTES {
+            return refuse("longer than 64 KiB");
+        }
+        let scene: Self = serde_json::from_str(json)
+            .map_err(|e| DexError::plugin(format!("Scene refused: {e}")))?;
+        scene.check()?;
+        Ok(scene)
+    }
+
+    /// The limits `parse` puts on a scene, for one that arrives already read.
+    pub fn check(&self) -> DexResult<()> {
+        let refuse = |why: &str| Err(DexError::plugin(format!("Scene refused: {why}")));
+        let scene = self;
+        if scene.panels.len() > MAX_PANELS {
+            return refuse("more than 8 panels");
+        }
+        if scene.panels.iter().map(|p| p.items.len()).sum::<usize>() > MAX_ITEMS {
+            return refuse("more than 256 items");
+        }
+        for panel in &scene.panels {
+            check_text(&panel.id)?;
+            check_numbers(&[panel.x, panel.y, panel.width, panel.height, panel.radius])?;
+            check_color(panel.color.as_deref())?;
+            for item in &panel.items {
+                match item {
+                    Item::Rect {
+                        x,
+                        y,
+                        width,
+                        height,
+                        color,
+                        radius,
+                    } => {
+                        check_numbers(&[*x, *y, *width, *height, *radius])?;
+                        check_color(Some(color))?;
+                    }
+                    Item::Text {
+                        x,
+                        y,
+                        text,
+                        size,
+                        color,
+                    } => {
+                        check_numbers(&[*x, *y, size.unwrap_or_default()])?;
+                        check_text(text)?;
+                        check_color(color.as_deref())?;
+                    }
+                    Item::Button {
+                        id,
+                        x,
+                        y,
+                        width,
+                        height,
+                        label,
+                        color,
+                        radius,
+                    } => {
+                        check_numbers(&[*x, *y, *width, *height, *radius])?;
+                        check_text(id)?;
+                        check_text(label)?;
+                        check_color(color.as_deref())?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check_text(text: &str) -> DexResult<()> {
+    if text.chars().count() > MAX_TEXT {
+        return Err(DexError::plugin("Scene refused: text over 200 characters"));
+    }
+    Ok(())
+}
+
+fn check_numbers(numbers: &[f32]) -> DexResult<()> {
+    if numbers
+        .iter()
+        .any(|n| !n.is_finite() || n.abs() > MAX_LENGTH)
+    {
+        return Err(DexError::plugin("Scene refused: number out of range"));
+    }
+    Ok(())
+}
+
+fn check_color(color: Option<&str>) -> DexResult<()> {
+    match color {
+        Some(text) if rgba(text).is_none() => Err(DexError::plugin(
+            "Scene refused: colors are #rrggbb or #rrggbbaa",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Red, green, blue and alpha in `0.0..=1.0` of `#rrggbb` or `#rrggbbaa`.
+pub fn rgba(color: &str) -> Option<[f32; 4]> {
+    let digits = color.strip_prefix('#')?;
+    if !matches!(digits.len(), 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [1.0; 4];
+    for (channel, value) in out.iter_mut().enumerate().take(digits.len() / 2) {
+        let byte = u8::from_str_radix(&digits[channel * 2..channel * 2 + 2], 16).ok()?;
+        *value = f32::from(byte) / 255.0;
+    }
+    Some(out)
+}
+
+/// One plugin's panels, as the native layer receives them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginScene {
+    pub plugin: String,
+    pub panels: Vec<Panel>,
+}
+
+/// A button the user pressed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiEvent {
+    pub plugin: String,
+    pub panel: String,
+    pub button: String,
+}
+
+/// One line from the native layer to the proxy.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct UiRequest {
+    pub events: Vec<UiEvent>,
+}
+
+/// The line the proxy answers with.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct UiReply {
+    pub scenes: Vec<PluginScene>,
+}
+
+/// The pipe the two talk over, one per Windows user.
+pub fn ui_pipe_name() -> String {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    format!(r"\\.\pipe\dexcord-ui-{user}")
+}

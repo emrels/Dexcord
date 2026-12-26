@@ -24,7 +24,7 @@ Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS
 
 1. **Proxy process boundary**: The proxy terminates TLS for configured Discord hosts. It is a single-user local process with no authentication on its listening socket.
 2. **Plugin boundary**: WASM plugins are untrusted code. They must only reach host functions gated by declared capabilities.
-3. **Native layer boundary**: `dexhost.dll` and `dexnative` run in-process with Discord and can access arbitrary memory. `ui` and `native` capabilities represent high/critical risk once their host functions are wired.
+3. **Native layer boundary**: `dexhost.dll` and `dexnative` run in-process with Discord and can access arbitrary memory. Plugins run in the proxy process and only hand the layer data to draw.
 4. **Filesystem boundary**: CA material, plugin files, and configuration live under user profile directories.
 
 ## Mitigations Implemented Today
@@ -45,7 +45,8 @@ Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS
 
 - **WASM Component Model sandbox**: Plugins execute in Wasmtime; WASI is intentionally not linked.
 - **Capability-gated imports**: The runtime constructs a per-plugin `Linker` with only the host interfaces implied by the manifest; the manifest/capability mapping is documented in [Capabilities](plugin-api.md#capabilities).
-- **Capability gating for native**: Manifests declaring `ui` or `native` are rejected in proxy-only mode (`RuntimeOptions::native_enabled == false`).
+- **Capability gating for native**: Manifests declaring `native` are rejected in proxy-only mode, and no host interface grants memory access.
+- **Plugin drawing**: The `ui` interface takes a size-limited list of rectangles, text and buttons. A panel spans at most three quarters of the window each way and stays below the title bar; one larger than 200×100 in area carries the plugin's name and is opaque; a plugin's drawing is cut off at about 20,000 quads; there is no text input. The proxy and Discord exchange scenes over a named pipe that only its owner may open and remote clients cannot reach; Discord checks every scene again and only talks to a server in its own session.
 - **Fuel metering**: Each call gets a budget of 50,000,000 units plus 500 per byte of the event (at most 2,000,000,000 more), so an infinite loop consumes fuel and traps instead of hanging the host.
 - **Trap isolation**: Guest traps and errors are converted into `DexError::Plugin`; a failing plugin is logged and skipped while remaining plugins/connections proceed. No panic unwinds into the host from guest execution.
 - **No secret logging convention**: Plugin API documentation and WIT comments prohibit logging tokens or message content.
@@ -86,8 +87,8 @@ The following controls are planned or assumed in documentation but are **not cur
 - **Log content is not filtered**: The host truncates messages at 8 KiB and emits them via `tracing`, but does not detect or redact tokens/message content if a plugin logs them. Plugin code review and user trust remain the primary control.
 - **No plugin signature verification**: `PluginLoader` accepts an `allow_unsigned` flag, but the loader does not verify signatures; distribution trust relies on obtaining plugin files from trusted sources.
 - **Manifest/schema defaults**: `settings_schema` implementation and schema edges should be fuzzed before treating schema validation as a security boundary.
-- **UI/native host functions are stubs**: The `ui` and `native` interfaces are registered in native mode but perform no native access. Review this section again when they are wired.
-- **Core-Wasm vs Component gap**: Plugin builds produce core modules that must be converted with `wasm-tools component new`. CI converts and validates `dexcord-logger`, `dexcord-gateway-test` and `dexcord-no-analytics`; `dexcord-theme` and `dexcord-ui-hider` are stubs. Loading a core module fails closed at compile time.
+- **A plugin can imitate Discord**: a `ui` plugin chooses colors, text and buttons, so it can draw a convincing fake notice. It cannot read typing, and presses only report its own button ids. Another program running in the same Windows session could take the pipe name first and draw in Discord.
+- **Core-Wasm vs Component gap**: Plugin builds produce core modules that must be converted with `wasm-tools component new`. CI converts and validates `dexcord-logger`, `dexcord-gateway-test`, `dexcord-no-analytics` and `dexcord-panel`; `dexcord-theme` and `dexcord-ui-hider` are stubs. Loading a core module fails closed at compile time.
 
 ### Native Layer and Host DLL
 
@@ -98,7 +99,7 @@ The following controls are planned or assumed in documentation but are **not cur
 ### CLI, Installer, and Supply Chain
 
 - **Install/uninstall are partial**: `dexcli install --native` copies `dexhost.dll` and a marker file to the Discord directory; `dexcli uninstall` removes them and clears the saved Discord path. CA trust and removal in the CurrentUser Root store remain manual.
-- **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds and validates the logger, gateway test and no-analytics components. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
+- **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds and validates the logger, gateway test, no-analytics and panel components. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
 - **Third-party references**: `phoenix-sigs` and `rekindle-desktop`/`rekindle-ui-hook` are references only. Verify license compatibility and audit any code before reuse; do not copy code from them without review.
 
 ## Safe Mode Guarantees

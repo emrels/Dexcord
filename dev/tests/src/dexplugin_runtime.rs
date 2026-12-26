@@ -124,10 +124,8 @@ async fn runtime_always_provides_log_and_settings() {
     let plugin = loaded("logger", &[Capability::Gateway], LOG_IMPORT_COMPONENT);
     runtime.instantiate(&plugin).await.unwrap();
 
-    let interfaces = PluginRuntime::imported_interfaces(
-        &plugin.manifest.capabilities.iter().copied().collect(),
-        false,
-    );
+    let interfaces =
+        PluginRuntime::imported_interfaces(&plugin.manifest.capabilities.iter().copied().collect());
     assert!(interfaces.contains(&"dexcord:plugin/log@0.1.0"));
     assert!(interfaces.contains(&"dexcord:plugin/settings@0.1.0"));
 }
@@ -150,7 +148,7 @@ async fn runtime_blocks_interface_without_capability() {
 #[tokio::test]
 async fn runtime_rejects_native_capabilities_in_safe_mode() {
     let runtime = PluginRuntime::new().unwrap();
-    let plugin = loaded("ui-plugin", &[Capability::Ui], EMPTY_COMPONENT);
+    let plugin = loaded("native-plugin", &[Capability::Native], EMPTY_COMPONENT);
     let err = runtime.instantiate(&plugin).await.unwrap_err();
     assert!(err.to_string().contains("cannot run in this mode"), "{err}");
 

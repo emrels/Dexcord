@@ -45,6 +45,7 @@ impl Capability {
         &[
             Capability::Gateway,
             Capability::Rest,
+            Capability::Ui,
             Capability::Http,
             Capability::Storage,
             Capability::Timers,
@@ -54,7 +55,7 @@ impl Capability {
 
     /// Capabilities requiring native injection layer.
     pub fn native_required() -> &'static [Capability] {
-        &[Capability::Ui, Capability::Native]
+        &[Capability::Native]
     }
 
     /// Human-readable description.
@@ -62,7 +63,7 @@ impl Capability {
         match self {
             Capability::Gateway => "Read, modify, or suppress Gateway WebSocket events",
             Capability::Rest => "Read or modify REST API requests and responses",
-            Capability::Ui => "Inject or modify native GPUI elements",
+            Capability::Ui => "Draw its own panels and buttons over Discord",
             Capability::Native => "Direct unsafe FFI access to Discord internals",
             Capability::Http => "Make HTTP requests to external services",
             Capability::Storage => "Persistent key-value storage",
@@ -134,9 +135,6 @@ impl CapabilitySet {
     pub fn check_availability(&self, native_enabled: bool) -> Result<(), CapabilityError> {
         for cap in &self.capabilities {
             if *cap == Capability::Native && !native_enabled {
-                return Err(CapabilityError::NativeRequired { capability: *cap });
-            }
-            if *cap == Capability::Ui && !native_enabled {
                 return Err(CapabilityError::NativeRequired { capability: *cap });
             }
         }

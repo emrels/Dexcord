@@ -2,12 +2,14 @@
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
 mod input;
+mod scenes;
 mod window;
 
 use crate::audio;
 use crate::builds::Build;
 use crate::ui::frame::FrameExtent;
 use crate::ui::menu::{Menu, MenuAction};
+use crate::ui::panels::Panels;
 use crate::ui::quad::{Primitive, Quad, Rect};
 use crate::ui::text::TextPainter;
 use crate::ui::theme::{Theme, QUAD_SIZE};
@@ -26,6 +28,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+pub use scenes::{set_scenes, take_presses};
 pub use window::has_window;
 
 type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
@@ -44,6 +47,7 @@ type DrawFn = unsafe extern "system-unwind" fn(
 
 struct State {
     menu: Menu,
+    panels: Panels,
     text: TextPainter,
     on_action: ActionHandler,
     last_frame: Instant,
@@ -127,6 +131,7 @@ pub fn install(
     STATE
         .set(Mutex::new(State {
             menu,
+            panels: Panels::default(),
             text,
             on_action: Box::new(on_action),
             last_frame: Instant::now(),
@@ -301,13 +306,19 @@ fn paint_frame() {
     state.last_frame = now;
     let moving = state.menu.tick(elapsed.min(1.0 / 30.0));
 
-    let State { menu, text, .. } = &mut *state;
+    let State {
+        menu, panels, text, ..
+    } = &mut *state;
     // The menu is laid out in logical pixels, like the rest of Discord.
     let scale = scale();
     text.set_scale(scale);
     menu.set_viewport(width / scale, height / scale);
     menu.set_title_bar(TITLE_BAR.get().shown());
+    scenes::refresh(panels);
+    panels.set_viewport(width / scale, height / scale);
     let mut quads: Vec<Quad> = Vec::new();
+    // The menu goes on top of the plugins' panels.
+    panels.paint(text, &mut quads);
     menu.paint(text, &mut quads);
     drop(state);
 

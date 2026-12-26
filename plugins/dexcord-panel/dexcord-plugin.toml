@@ -1,0 +1,9 @@
+name = "dexcord-panel"
+version = "0.1.0"
+description = "Example of a plugin drawing its own window: counts Gateway frames"
+author = "Dexcord Team"
+repository = "https://github.com/emrels/Dexcord"
+capabilities = ["ui", "gateway"]
+entry = "dexcord_panel::init"
+min_api_version = "0.1.0"
+enabled_by_default = false

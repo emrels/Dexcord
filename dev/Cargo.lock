@@ -876,6 +876,7 @@ dependencies = [
  "tracing",
  "url",
  "webpki-roots",
+ "windows",
 ]
 
 [[package]]
