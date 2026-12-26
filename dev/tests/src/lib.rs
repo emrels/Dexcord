@@ -47,6 +47,8 @@ mod loader;
 #[cfg(test)]
 mod manifest;
 #[cfg(test)]
+mod message_editor_plugin;
+#[cfg(test)]
 mod no_analytics_plugin;
 #[cfg(test)]
 mod plugin_panels;

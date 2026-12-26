@@ -88,7 +88,7 @@ The following controls are planned or assumed in documentation but are **not cur
 - **No plugin signature verification**: `PluginLoader` accepts an `allow_unsigned` flag, but the loader does not verify signatures; distribution trust relies on obtaining plugin files from trusted sources.
 - **Manifest/schema defaults**: `settings_schema` implementation and schema edges should be fuzzed before treating schema validation as a security boundary.
 - **A plugin can imitate Discord**: a `ui` plugin chooses colors, text and buttons, so it can draw a convincing fake notice. It cannot read typing, and presses only report its own button ids. Another program running in the same Windows session could take the pipe name first and draw in Discord.
-- **Core-Wasm vs Component gap**: Plugin builds produce core modules that must be converted with `wasm-tools component new`. CI converts and validates `dexcord-logger`, `dexcord-gateway-test`, `dexcord-no-analytics` and `dexcord-panel`; `dexcord-theme` and `dexcord-ui-hider` are stubs. Loading a core module fails closed at compile time.
+- **Core-Wasm vs Component gap**: Plugin builds produce core modules that must be converted with `wasm-tools component new`. CI converts and validates `dexcord-logger`, `dexcord-gateway-test`, `dexcord-no-analytics`, `dexcord-panel` and `dexcord-message-editor`; `dexcord-theme` and `dexcord-ui-hider` are stubs. Loading a core module fails closed at compile time.
 
 ### Native Layer and Host DLL
 
@@ -99,7 +99,7 @@ The following controls are planned or assumed in documentation but are **not cur
 ### CLI, Installer, and Supply Chain
 
 - **Install/uninstall are partial**: `dexcli install --native` copies `dexhost.dll` and a marker file to the Discord directory; `dexcli uninstall` removes them and clears the saved Discord path. CA trust and removal in the CurrentUser Root store remain manual.
-- **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds and validates the logger, gateway test, no-analytics and panel components. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
+- **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds and validates the logger, gateway test, no-analytics, panel and message editor components. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader.
 - **Third-party references**: `phoenix-sigs` and `rekindle-desktop`/`rekindle-ui-hook` are references only. Verify license compatibility and audit any code before reuse; do not copy code from them without review.
 
 ## Safe Mode Guarantees
