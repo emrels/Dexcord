@@ -188,3 +188,14 @@ fn the_button_goes_above_what_the_bar_paints_under_it() {
 
     assert_eq!(bar.layer(), Some(OVER));
 }
+
+#[test]
+fn a_larger_icon_in_the_corner_is_not_a_window_button() {
+    let mut bar = TitleBar::new(1264.0, BUTTON);
+    // Seen live over a full screen stream, where there is no title bar.
+    let mut fields = HashMap::new();
+    rect(&mut fields, 0x30, [1224.0, 12.0, 24.0, 24.0]);
+    observe(&mut bar, 6, BAR, &fields);
+
+    assert!(!bar.shown());
+}

@@ -74,14 +74,15 @@ impl TitleBar {
         // Where a quad or an image is, and whether it hides what is under it.
         let (area, mask, opaque) = match kind {
             // The window's own buttons (minimise, maximise, close) are the
-            // small icons in the right end of the bar.
+            // 12 pixel icons in the right end of the bar. Larger icons reach
+            // that corner too, such as those over a full screen stream.
             ICON if !self.found => {
                 let icon = rect(0x30);
                 let scale = self.scale;
                 self.found = icon.x >= self.width - 150.0 * scale
                     && icon.x + icon.w <= self.width
-                    && icon.y + icon.h <= 48.0 * scale
-                    && (6.0 * scale..=24.0 * scale).contains(&icon.w);
+                    && icon.y + icon.h <= 32.0 * scale
+                    && (10.0 * scale..=14.0 * scale).contains(&icon.w);
                 if self.found {
                     self.layer = self.layer.max(order);
                 }
