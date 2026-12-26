@@ -24,6 +24,13 @@ jobs:
           components: rustfmt, clippy
           targets: x86_64-pc-windows-msvc, wasm32-unknown-unknown
 
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            dev -> target
+
       - name: Check formatting
         run: cargo fmt --check --all
 
@@ -74,6 +81,13 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            dev -> target
 
       - name: Install wasm-tools
         shell: pwsh

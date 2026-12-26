@@ -60,7 +60,7 @@ This runs:
 
 ### Continuous Integration
 
-GitHub Actions workflows under `.github/workflows/`:
+GitHub Actions workflows under `.github/workflows/`. The Windows build jobs of CI and coverage keep compiled dependencies between runs with `Swatinem/rust-cache`; releases build from scratch:
 
 | Workflow | Trigger | Runs On | Description |
 |----------|---------|---------|-------------|
