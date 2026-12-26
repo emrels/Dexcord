@@ -27,6 +27,13 @@ jobs:
         with:
           components: rustfmt, clippy, llvm-tools-preview
 
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            dev -> target
+
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
 
