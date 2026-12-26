@@ -101,6 +101,14 @@ impl Scene {
         }
         let scene: Self = serde_json::from_str(json)
             .map_err(|e| DexError::plugin(format!("Scene refused: {e}")))?;
+        scene.check()?;
+        Ok(scene)
+    }
+
+    /// The limits `parse` puts on a scene, for one that arrives already read.
+    pub fn check(&self) -> DexResult<()> {
+        let refuse = |why: &str| Err(DexError::plugin(format!("Scene refused: {why}")));
+        let scene = self;
         if scene.panels.len() > MAX_PANELS {
             return refuse("more than 8 panels");
         }
@@ -153,7 +161,7 @@ impl Scene {
                 }
             }
         }
-        Ok(scene)
+        Ok(())
     }
 }
 

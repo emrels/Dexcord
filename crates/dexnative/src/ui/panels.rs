@@ -9,9 +9,17 @@ use dexcore::scene::{rgba, Anchor, Item, Panel, PluginScene, UiEvent};
 
 /// Height of the strip naming the plugin above a large panel.
 const TAG: f32 = 18.0;
-/// A panel larger than this in both directions is tagged with its plugin's
-/// name, so that it cannot pass for part of Discord.
-const TAGGED: (f32, f32) = (200.0, 100.0);
+/// A panel with more area than this is tagged with its plugin's name and
+/// cannot be see-through, so that it can neither pass for part of Discord nor
+/// swallow presses unseen.
+const TAGGED_AREA: f32 = 200.0 * 100.0;
+/// Least alpha of a tagged panel.
+const OPACITY: f32 = 0.9;
+/// Most of the window one panel may span, in each direction.
+const SPAN: f32 = 0.75;
+/// Most quads one plugin may put in a frame: they are rebuilt on Discord's UI
+/// thread every time.
+const MAX_QUADS: usize = 20_000;
 const TEXT_SIZE: f32 = 14.0;
 
 /// What the running plugins show, in logical pixels.
@@ -38,9 +46,10 @@ impl Panels {
     /// the title bar and its window buttons.
     pub fn bounds(&self, panel: &Panel) -> Rect {
         let (width, height) = self.view;
-        let w = panel.width.clamp(0.0, width);
+        let w = panel.width.clamp(0.0, width.max(0.0) * SPAN);
         let tag = if tagged(panel) { TAG } else { 0.0 };
-        let h = (panel.height.max(0.0) + tag).min((height - TITLE_BAR).max(0.0));
+        let h = (panel.height.clamp(0.0, height.max(0.0) * SPAN) + tag)
+            .min((height - TITLE_BAR).max(0.0));
         let right = width - w - panel.x;
         let bottom = height - h - panel.y;
         let (x, y) = match panel.anchor {
@@ -115,17 +124,33 @@ impl Panels {
     /// Append every panel, later ones on top.
     pub fn paint(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let hovered = self.hovered();
+        let (mut owner, mut start) = ("", out.len());
         for (plugin, panel) in self.all() {
+            if plugin != owner {
+                (owner, start) = (plugin, out.len());
+            }
+            if out.len() - start >= MAX_QUADS {
+                continue;
+            }
             let bounds = self.bounds(panel);
-            let background = color(panel.color.as_deref(), PANEL);
+            let mut background = color(panel.color.as_deref(), PANEL);
+            if tagged(panel) {
+                background.a = background.a.max(OPACITY);
+            }
             out.push(Quad::fill(bounds, background).rounded(panel.radius));
             if tagged(panel) {
                 let at = (bounds.x + 8.0, bounds.y + 13.0);
-                text.draw(plugin, at, 11.0, bounds.x + bounds.w - 8.0, TEXT_DIM, out);
+                text.draw(plugin, at, 11.0, bounds.w - 16.0, TEXT_DIM, out);
             }
             let content = content_of(bounds, panel);
             let first = out.len();
             for item in &panel.items {
+                if out.len() - start >= MAX_QUADS {
+                    break;
+                }
+                if !shows(item, content) {
+                    continue;
+                }
                 let lit = hovered.as_ref().is_some_and(|hovered| {
                     let id = match item {
                         Item::Button { id, .. } => id,
@@ -143,7 +168,21 @@ impl Panels {
 }
 
 fn tagged(panel: &Panel) -> bool {
-    panel.width > TAGGED.0 && panel.height > TAGGED.1
+    panel.width * panel.height > TAGGED_AREA
+}
+
+/// Whether any of `item` falls inside the panel.
+fn shows(item: &Item, content: Rect) -> bool {
+    let (x, y, height) = match item {
+        Item::Rect { x, y, height, .. } | Item::Button { x, y, height, .. } => (*x, *y, *height),
+        Item::Text { x, y, size, .. } => (*x, *y, text_size(*size) * 1.5),
+    };
+    x < content.w && y < content.h && y + height > 0.0
+}
+
+/// Whole pixels only: every size is rasterized and kept.
+fn text_size(size: Option<f32>) -> f32 {
+    size.unwrap_or(TEXT_SIZE).round().clamp(8.0, 48.0)
 }
 
 /// Where a panel's items go: below the name tag.
@@ -178,9 +217,11 @@ fn paint_item(item: &Item, content: Rect, lit: bool, text: &mut TextPainter, out
             size,
             color: ink,
         } => {
-            let size = size.unwrap_or(TEXT_SIZE).clamp(8.0, 48.0);
-            let at = (content.x + x, content.y + y + size);
-            text.draw(line, at, size, end, color(ink.as_deref(), TEXT), out);
+            let size = text_size(*size);
+            // Text does not start left of the panel: it would be rasterized
+            // only to be clipped away.
+            let at = (content.x + x.max(0.0), content.y + y + size);
+            text.draw(line, at, size, end - at.0, color(ink.as_deref(), TEXT), out);
         }
         Item::Button {
             x,
@@ -200,10 +241,11 @@ fn paint_item(item: &Item, content: Rect, lit: bool, text: &mut TextPainter, out
                 background.a = alpha;
             }
             out.push(Quad::fill(area, background).rounded(*radius));
-            let size = TEXT_SIZE.min((area.h * 0.6).max(8.0));
+            let size = text_size(Some(TEXT_SIZE.min(area.h * 0.6)));
             let left = area.x + ((area.w - text.width(label, size)) / 2.0).max(4.0);
             let at = (left, area.y + (area.h + size * 0.7) / 2.0);
-            text.draw(label, at, size, area.x + area.w, TEXT, out);
+            let room = (area.x + area.w).min(end) - at.0;
+            text.draw(label, at, size, room, TEXT, out);
         }
     }
 }

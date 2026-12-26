@@ -151,10 +151,37 @@ async fn panel_plugin_opens_its_window_through_the_pipe() {
         let button = panels.bounds(&closed[0].panels[0]);
         let press = panels.click(button.x + 5.0, button.y + 5.0).unwrap();
 
-        let open = exchange(&mut pipe, vec![press]).scenes;
-        assert_eq!(open[0].panels.len(), 2);
+        exchange(&mut pipe, vec![press]);
+        let opened = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            exchange(&mut pipe, Vec::new()).scenes[0].panels.len() == 2
+        });
+        assert!(opened, "the window did not open");
     })
     .await
     .unwrap();
     server.abort();
+}
+
+#[test]
+fn a_hostile_scene_is_drawn_within_bounds() {
+    let line = "W".repeat(200);
+    let text = format!(r#"{{"type":"text","x":-8000,"y":0,"size":48,"text":"{line}"}}"#);
+    let items = vec![text; 256].join(",");
+    let json = format!(
+        r##"{{"panels":[{{"id":"a","width":8000,"height":8000,"color":"#00000000",
+            "items":[{items}]}}]}}"##
+    );
+    let panels = scene(&json);
+    let bounds = panels.bounds(&Scene::parse(&json).unwrap().panels[0]);
+    // Never the whole window, and never unseen.
+    assert!(bounds.w <= 750.0 && bounds.h <= 618.0);
+
+    let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf").unwrap();
+    let mut painter = TextPainter::new(&font).unwrap();
+    let mut quads = Vec::new();
+    panels.paint(&mut painter, &mut quads);
+    assert!(quads[0].background.a >= 0.9);
+    // One text run past the budget at most.
+    assert!(quads.len() < 40_000, "{}", quads.len());
 }

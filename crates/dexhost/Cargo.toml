@@ -12,7 +12,7 @@ dexplugin = { path = "../dexplugin", version = "0.1.0" }
 dexnative = { path = "../dexnative", version = "0.1.0" }
 tracing = { workspace = true }
 serde_json = { workspace = true }
-windows = { workspace = true }
+windows = { workspace = true, features = ["Win32_System_Pipes", "Win32_System_RemoteDesktop"] }
 
 [lib]
 crate-type = ["cdylib", "staticlib"]

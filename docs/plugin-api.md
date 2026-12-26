@@ -395,7 +395,7 @@ Call `ui.set-scene` with JSON, in `init` and whenever something changes. Each ca
 - **Presses**: export `on-ui-event: func(event-json: string)`; it receives `{"panel": "window", "button": "ok"}`. Buttons light up under the pointer.
 - **Own settings window**: a plugin can show a small button and open its own menu when it is pressed, as `dexcord-panel` does. A [settings schema](#settings) still gives it a page in Dexcord's menu as well.
 - **Limits**: 8 panels, 256 items, 200 characters per string, 64 KiB per scene. There is no text input, scrolling or images.
-- **What Dexcord enforces**: panels stay below the title bar and under Dexcord's own menu; a panel over 200×100 is headed with the plugin's name; a plugin that is stopped or disabled loses its panels.
+- **What Dexcord enforces**: panels stay below the title bar and under Dexcord's own menu; a panel spans at most three quarters of the window each way; one larger in area than 200×100 is headed with the plugin's name and is at least 90% opaque; drawing past about 20,000 quads per plugin (long or large text) is dropped; a plugin that is stopped or disabled loses its panels.
 - **When it shows**: only with `dexcli launch` (native layer and proxy together) on a verified build. A press reaches the plugin and its new scene appears within about a tenth of a second. A scene changed by traffic shows at the same pace.
 
 Not possible: placing a panel next to one of Discord's own elements, or hiding or restyling such an element. The verified build gives no safe way to tell which primitive belongs to what; this is why `dexcord-ui-hider` is still a stub.

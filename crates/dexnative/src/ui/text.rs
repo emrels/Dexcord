@@ -6,6 +6,8 @@ use dexcore::{DexError, DexResult};
 use fontdue::{Font, FontSettings, Metrics};
 use std::collections::HashMap;
 
+/// Most glyphs kept rasterized; past it they are all made again as needed.
+const CACHED: usize = 4096;
 /// Coverage is rounded to this many steps so neighbouring pixels merge.
 const ALPHA_STEPS: u16 = 8;
 
@@ -73,6 +75,9 @@ impl TextPainter {
         let pixels = size * scale;
         let mut pen = x;
         for character in text.chars() {
+            if self.cache.len() >= CACHED {
+                self.cache.clear();
+            }
             let font = &self.font;
             let glyph = self
                 .cache

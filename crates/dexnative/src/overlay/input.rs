@@ -1,8 +1,9 @@
 //! What the menu takes of the mouse and keyboard, through the window procedure
 //! and the message queue.
 
+use super::scenes::{self, PRESSES};
 use super::window::{client_size, scale};
-use super::{request_frame, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, PRESSES, STATE, WINDOW};
+use super::{request_frame, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
 use crate::audio;
 use parking_lot::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
@@ -108,6 +109,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             | WM_LBUTTONDBLCLK
             | WM_RBUTTONDOWN
             | WM_RBUTTONUP
+            | WM_RBUTTONDBLCLK
+            | WM_MBUTTONUP
+            | WM_MBUTTONDBLCLK
             | WM_MBUTTONDOWN
             | WM_XBUTTONDOWN
             | WM_MOUSEWHEEL
@@ -135,6 +139,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         return forward;
     };
     state.menu.set_viewport(width / scale, height / scale);
+    scenes::refresh(&mut state.panels);
     state.panels.set_viewport(width / scale, height / scale);
     // The open menu covers the panels.
     let on_panel =
@@ -184,6 +189,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         WM_LBUTTONUP if state.pressed => {
             state.pressed = false;
             return Handled::Consumed(0);
+        }
+        WM_RBUTTONUP | WM_RBUTTONDBLCLK | WM_MBUTTONUP | WM_MBUTTONDBLCLK if on_panel => {
+            return Handled::Consumed(0)
         }
         WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL
             if captured =>

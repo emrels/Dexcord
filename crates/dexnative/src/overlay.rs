@@ -2,6 +2,7 @@
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
 mod input;
+mod scenes;
 mod window;
 
 use crate::audio;
@@ -13,7 +14,6 @@ use crate::ui::quad::{Primitive, Quad, Rect};
 use crate::ui::text::TextPainter;
 use crate::ui::theme::{Theme, QUAD_SIZE};
 use crate::ui::titlebar::TitleBar;
-use dexcore::scene::{PluginScene, UiEvent};
 use dexcore::{DexError, DexResult};
 use input::window_proc;
 use once_cell::sync::OnceCell;
@@ -28,6 +28,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+pub use scenes::{set_scenes, take_presses};
 pub use window::has_window;
 
 type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
@@ -56,8 +57,6 @@ struct State {
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
 static THEME: RwLock<Option<Theme>> = RwLock::new(None);
-/// Buttons of plugin panels pressed since they were last taken.
-static PRESSES: Mutex<Vec<UiEvent>> = Mutex::new(Vec::new());
 static DETOURS: OnceCell<[RawDetour; 3]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static DRAW_ROOTS: AtomicUsize = AtomicUsize::new(0);
@@ -96,21 +95,6 @@ fn failed(message: impl std::fmt::Display) -> DexError {
 pub fn set_theme(theme: Theme) {
     let changes = theme.changes_anything();
     *THEME.write() = changes.then_some(theme);
-}
-
-/// Show the plugins' panels from the next frame on.
-pub fn set_scenes(scenes: Vec<PluginScene>) {
-    let Some(state) = STATE.get() else {
-        return;
-    };
-    if state.lock().panels.set_scenes(scenes) {
-        request_frame();
-    }
-}
-
-/// Take the presses on plugin buttons since the last call.
-pub fn take_presses() -> Vec<UiEvent> {
-    std::mem::take(&mut *PRESSES.lock())
 }
 
 /// Start drawing `menu` in this process, which must be the verified `build`.
@@ -330,6 +314,7 @@ fn paint_frame() {
     text.set_scale(scale);
     menu.set_viewport(width / scale, height / scale);
     menu.set_title_bar(TITLE_BAR.get().shown());
+    scenes::refresh(panels);
     panels.set_viewport(width / scale, height / scale);
     let mut quads: Vec<Quad> = Vec::new();
     // The menu goes on top of the plugins' panels.
