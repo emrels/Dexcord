@@ -100,8 +100,8 @@ fn failed(message: impl std::fmt::Display) -> DexError {
 }
 
 /// Restyle what Discord draws with `theme`. Once the menu is drawn, Discord
-/// goes over to it through every color, in step with the menu; a theme without
-/// any replacement leaves Discord as it is.
+/// bounces over to it in step with the menu; a theme without any replacement
+/// leaves Discord as it is.
 pub fn set_theme(theme: Theme) {
     if DETOURS.get().is_none() {
         write_theme(theme);

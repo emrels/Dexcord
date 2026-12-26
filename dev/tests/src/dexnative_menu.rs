@@ -341,7 +341,7 @@ fn dump_menu_frames() {
     let mut text = painter();
 
     let mut bytes = Vec::new();
-    for frame in 0..195u32 {
+    for frame in 0..165u32 {
         let fit = menu.fit();
         let panel = menu.panel_rect();
         let row = |index: f32| {
@@ -366,15 +366,15 @@ fn dump_menu_frames() {
                 let at = middle(menu.theme_rect(3));
                 press(&mut menu, at);
             }
-            135 => {
+            105 => {
                 let at = middle(menu.options_rect(3));
                 press(&mut menu, at);
             }
-            153 => {
+            123 => {
                 let at = middle(menu.back_rect());
                 press(&mut menu, at);
             }
-            168 => menu.close(),
+            138 => menu.close(),
             _ => {}
         }
         for _ in 0..2 {

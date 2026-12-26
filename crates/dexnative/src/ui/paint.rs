@@ -493,12 +493,7 @@ impl Menu {
         for index in 0..self.themes.len() {
             let swatch = self.chip_rect(panel, index);
             let selected = index == self.theme;
-            // The chosen one goes through the colors with everything else.
-            let colors = if selected {
-                palette
-            } else {
-                self.palette_of(index)
-            };
+            let colors = self.palette_of(index);
             let grown = if over == Some(index) { 2.0 } else { 0.0 };
             let popped = if selected {
                 3.0 * bump(self.themed / 0.3)

@@ -1,7 +1,6 @@
 //! The iridescent colors of the menu's light, and the curves that move it.
 
 use super::quad::Hsla;
-use std::f32::consts::TAU;
 
 /// Periwinkle, violet, pink, coral, amber, sky: the loop the light flows
 /// through, as red, green and blue.
@@ -18,14 +17,26 @@ const IRIDESCENT: [[f32; 3]; 6] = [
 /// without an accent of its own.
 pub const BLURPLE: f32 = 0.652;
 
-/// The hue `done` of the way through a change from `from` to `to`: once round
-/// the whole wheel and on to the new one.
-pub fn through(from: f32, to: f32, done: f32) -> f32 {
-    let way = 1.0 + (to - from).rem_euclid(1.0);
-    (from + way * smooth(0.0, 1.0, done)).rem_euclid(1.0)
+/// How far a change of color has come `done` of the way through it: it runs
+/// past the new color by three fifths of the way, then comes back onto it.
+pub fn bounce(done: f32) -> f32 {
+    const PEAK: f32 = 1.6;
+    const BACK: f32 = 0.62;
+    if done < BACK {
+        PEAK * smooth(0.0, BACK, done)
+    } else {
+        PEAK - (PEAK - 1.0) * smooth(BACK, 1.0, done)
+    }
 }
 
-/// A change to a palette from another one, by way of every color.
+/// The hue `t` of the way from `from` to `to`, the short way round; past `1`
+/// it goes on beyond `to`.
+pub fn hue_between(from: f32, to: f32, t: f32) -> f32 {
+    let way = (to - from + 0.5).rem_euclid(1.0) - 0.5;
+    (from + way * t).rem_euclid(1.0)
+}
+
+/// A change to a palette from another one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shift {
     /// Accent hue changed from, if there was one.
@@ -46,31 +57,23 @@ impl Palette {
     /// The color at `position` on the loop, which repeats every `1.0`.
     pub fn at(&self, position: f32, alpha: f32) -> Hsla {
         let color = settled(self.accent, position, alpha);
-        let Some(Shift { from, done }) = self.shift else {
-            return color;
-        };
-        // All the colors there are, from nearly black to nearly white.
-        let hue = through(
-            from.unwrap_or(BLURPLE),
-            self.accent.unwrap_or(BLURPLE),
-            done,
-        );
-        let hue = (hue + 0.1 * (position * TAU).sin()).rem_euclid(1.0);
-        let spun = Hsla::new(hue, 0.95, brightness(done), alpha);
-        let leaving = settled(from, position, alpha);
-        blend(
-            blend(leaving, spun, smooth(0.0, 0.15, done)),
-            color,
-            smooth(0.85, 1.0, done),
-        )
+        match self.shift {
+            Some(Shift { from, done }) => {
+                let leaving = settled(from, position, alpha);
+                blend(leaving, color, bounce(done))
+            }
+            None => color,
+        }
     }
 
     /// `surface` in the hue of these colors, where they have one.
     pub fn tint(&self, surface: Hsla) -> Hsla {
         let hue = match (self.shift, self.accent) {
-            (Some(Shift { from, done }), to) => {
-                through(from.unwrap_or(BLURPLE), to.unwrap_or(BLURPLE), done)
-            }
+            (Some(Shift { from, done }), to) => hue_between(
+                from.unwrap_or(surface.h),
+                to.unwrap_or(surface.h),
+                bounce(done),
+            ),
             (None, Some(hue)) => hue,
             (None, None) => return surface,
         };
@@ -85,7 +88,7 @@ impl Palette {
 fn settled(accent: Option<f32>, position: f32, alpha: f32) -> Hsla {
     let turn = position.rem_euclid(1.0);
     if let Some(hue) = accent {
-        let wave = (turn * TAU).sin();
+        let wave = (turn * std::f32::consts::TAU).sin();
         let hue = (hue + 0.09 * wave).rem_euclid(1.0);
         return Hsla::new(hue, 0.92, 0.66 + 0.08 * wave.abs(), alpha);
     }
@@ -99,30 +102,12 @@ fn settled(accent: Option<f32>, position: f32, alpha: f32) -> Hsla {
     from_rgb(mix(0), mix(1), mix(2), alpha)
 }
 
-/// How light the colors are `done` of the way through a change.
-fn brightness(done: f32) -> f32 {
-    const KEYS: [(f32, f32); 5] = [
-        (0.0, 0.62),
-        (0.18, 0.08),
-        (0.5, 0.6),
-        (0.8, 0.9),
-        (1.0, 0.66),
-    ];
-    let next = KEYS
-        .iter()
-        .position(|(at, _)| done <= *at)
-        .unwrap_or(KEYS.len() - 1)
-        .max(1);
-    let ((from, low), (to, high)) = (KEYS[next - 1], KEYS[next]);
-    low + (high - low) * smooth(from, to, done)
-}
-
-/// Between two colors, going the short way round the hues.
+/// Between two colors, going the short way round the hues; past `1` it goes on
+/// beyond `to`.
 fn blend(from: Hsla, to: Hsla, t: f32) -> Hsla {
-    let around = (to.h - from.h + 0.5).rem_euclid(1.0) - 0.5;
-    let lerp = |a: f32, b: f32| a + (b - a) * t;
+    let lerp = |a: f32, b: f32| (a + (b - a) * t).clamp(0.0, 1.0);
     Hsla::new(
-        (from.h + around * t).rem_euclid(1.0),
+        hue_between(from.h, to.h, t),
         lerp(from.s, to.s),
         lerp(from.l, to.l),
         lerp(from.a, to.a),

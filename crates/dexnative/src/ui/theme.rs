@@ -1,6 +1,6 @@
 //! Color themes applied to the quads Discord draws.
 
-use super::palette::{smooth, through, BLURPLE};
+use super::palette::{bounce, hue_between, BLURPLE};
 use super::quad::Hsla;
 use serde::Deserialize;
 use std::path::Path;
@@ -55,31 +55,29 @@ impl Theme {
     }
 
     /// What Discord is drawn with `done` of the way through a change from this
-    /// theme to `to`: its hues go once round the whole wheel.
+    /// theme to `to`: straight to the new colors, past them and back.
     pub fn toward(&self, to: &Self, done: f32) -> Self {
         if done >= 1.0 {
             return to.clone();
         }
+        let t = bounce(done);
         // Discord's own greys, for a theme that leaves them.
         let own = Tint {
             hue: BLURPLE,
             saturation: 0.08,
         };
         let (old, new) = (self.surface.unwrap_or(own), to.surface.unwrap_or(own));
-        let saturation = old.saturation + (new.saturation - old.saturation) * done;
-        // Stronger on the way, so that the colors can be seen going by.
-        let rich = smooth(0.0, 0.2, done) * (1.0 - smooth(0.8, 1.0, done));
-        let saturation = saturation + (MAX_SURFACE_SATURATION - saturation) * rich;
-        let accent = through(
+        let saturation = old.saturation + (new.saturation - old.saturation) * t;
+        let accent = hue_between(
             self.accent.unwrap_or(BLURPLE),
             to.accent.unwrap_or(BLURPLE),
-            done,
+            t,
         );
         Self {
             name: to.name.clone(),
             surface: Some(Tint {
-                hue: through(old.hue, new.hue, done),
-                saturation,
+                hue: hue_between(old.hue, new.hue, t),
+                saturation: saturation.clamp(0.0, MAX_SURFACE_SATURATION),
             }),
             accent: Some(accent),
             radius: to.radius,

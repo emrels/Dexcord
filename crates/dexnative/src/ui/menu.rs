@@ -2,7 +2,7 @@
 //!
 //! Pure logic in logical pixels; it knows nothing about how quads reach Discord.
 
-use super::palette::{through, BLURPLE};
+use super::palette::{bounce, hue_between, BLURPLE};
 use super::quad::Rect;
 use super::settings_page::{Control, Setting, SettingValue};
 
@@ -40,8 +40,8 @@ pub(super) const CLOSE: f32 = 0.62;
 pub(super) const LANDED: f32 = 0.9;
 /// Seconds a settings page takes to slide in.
 pub(super) const TURN: f32 = 0.22;
-/// Seconds a change of theme takes to go through the colors.
-const SWEEP: f32 = 1.8;
+/// Seconds the colors take to bounce over to a newly chosen theme.
+const CHANGE: f32 = 0.75;
 
 /// A plugin as the menu shows it.
 #[derive(Debug, Clone)]
@@ -156,7 +156,7 @@ impl Menu {
             opened: false,
             closing: CLOSE,
             turned: TURN,
-            themed: SWEEP,
+            themed: CHANGE,
             themed_from: None,
             button_hover: Spring::default(),
             themes: Vec::new(),
@@ -434,17 +434,17 @@ impl Menu {
 
     /// How far the change to a newly chosen theme is, while it goes on.
     pub fn theme_change(&self) -> Option<f32> {
-        (self.themed < SWEEP).then_some(self.themed / SWEEP)
+        (self.themed < CHANGE).then_some(self.themed / CHANGE)
     }
 
     /// The accent hue showing now.
     fn shown_hue(&self) -> Option<f32> {
         let chosen = self.accents.get(self.theme).copied().flatten();
         match self.theme_change() {
-            Some(done) => Some(through(
+            Some(done) => Some(hue_between(
                 self.themed_from.unwrap_or(BLURPLE),
                 chosen.unwrap_or(BLURPLE),
-                done,
+                bounce(done),
             )),
             None => chosen,
         }
@@ -513,7 +513,7 @@ impl Menu {
             moving |= advance(&mut row.switched, dt, BURST);
         }
         moving |= advance(&mut self.turned, dt, TURN);
-        moving |= advance(&mut self.themed, dt, SWEEP);
+        moving |= advance(&mut self.themed, dt, CHANGE);
         // The frame that finishes closing puts the button back into the title
         // bar, so it still counts as moving.
         if !self.opened {

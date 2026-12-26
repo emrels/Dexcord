@@ -1,7 +1,7 @@
 //! Theme color mapping, theme files and the theme buttons of the menu.
 
 use dexnative::ui::menu::{Menu, MenuAction};
-use dexnative::ui::palette::{Palette, Shift};
+use dexnative::ui::palette::{bounce, Palette, Shift};
 use dexnative::ui::quad::{Hsla, Quad, Rect};
 use dexnative::ui::theme::{load_themes, Theme, Tint, QUAD_SIZE};
 use tempfile::tempdir;
@@ -152,48 +152,54 @@ fn clicking_a_theme_button_selects_it() {
     assert_eq!(action, Some(MenuAction::SetTheme(1)));
 }
 
-/// Which twelfths of the color wheel some hues fall in.
-fn twelfths(hues: impl Iterator<Item = f32>) -> usize {
-    hues.map(|hue| (hue * 12.0) as usize % 12)
-        .collect::<std::collections::HashSet<_>>()
-        .len()
+#[test]
+fn a_change_of_color_runs_past_the_new_one_and_comes_back() {
+    let steps: Vec<f32> = (0..=100).map(|step| bounce(step as f32 / 100.0)).collect();
+    let peak = (0..steps.len())
+        .max_by(|a, b| steps[*a].total_cmp(&steps[*b]))
+        .unwrap();
+
+    assert_eq!([steps[0], steps[100]], [0.0, 1.0]);
+    assert!((steps[peak] - 1.6).abs() < 0.01, "{}", steps[peak]);
+    assert!(steps[..=peak].windows(2).all(|w| w[0] <= w[1]));
+    assert!(steps[peak..].windows(2).all(|w| w[0] >= w[1]));
 }
 
 #[test]
-fn a_change_of_colors_goes_through_all_of_them_from_dark_to_light() {
-    let at = |done: f32| {
-        Palette {
-            accent: Some(0.6),
+fn the_light_goes_straight_to_the_new_hue() {
+    let hue = |done: f32| {
+        let palette = Palette {
+            accent: Some(0.5),
             shift: Some(Shift {
-                from: Some(0.0),
+                from: Some(0.3),
                 done,
             }),
-        }
-        .at(0.0, 1.0)
+        };
+        palette.at(0.0, 1.0).h
     };
-    let steps = || (0..=100).map(|step| at(step as f32 / 100.0));
-    let settled = |accent| Palette {
-        accent: Some(accent),
-        shift: None,
-    };
+    let steps: Vec<f32> = (0..=100).map(|step| hue(step as f32 / 100.0)).collect();
 
-    assert_eq!(twelfths(steps().map(|c| c.h)), 12);
-    assert!(steps().any(|c| c.l < 0.15) && steps().any(|c| c.l > 0.85));
-    assert!((at(0.0).h - settled(0.0).at(0.0, 1.0).h).abs() < 0.001);
-    assert!((at(1.0).h - settled(0.6).at(0.0, 1.0).h).abs() < 0.001);
+    assert!((steps[0] - 0.3).abs() < 0.001 && (steps[100] - 0.5).abs() < 0.001);
+    // Past the new hue by three fifths of the way, and nowhere else.
+    assert!(
+        steps.iter().all(|h| (0.299..=0.621).contains(h)),
+        "{steps:?}"
+    );
+    assert!(steps.iter().any(|h| *h > 0.61));
 }
 
 #[test]
-fn discord_goes_through_every_hue_to_the_new_theme() {
+fn discord_bounces_over_to_the_new_theme() {
     let themes = load_themes(std::path::Path::new("no such directory"));
-    let (default, rose) = (&themes[0], &themes[3]);
-    let steps = || (0..100).map(|step| default.toward(rose, step as f32 / 100.0));
+    let (default, forest) = (&themes[0], &themes[2]);
+    let steps = || (0..100).map(|step| default.toward(forest, step as f32 / 100.0));
+    let target = forest.accent.unwrap();
 
-    assert_eq!(twelfths(steps().filter_map(|t| t.accent)), 12);
-    assert_eq!(twelfths(steps().filter_map(|t| Some(t.surface?.hue))), 12);
+    // Down from blurple to green, a little further, and back.
+    assert!(steps().any(|t| t.accent.is_some_and(|hue| hue < target - 0.1)));
     assert!(steps().all(|t| t.surface.is_some_and(|s| s.saturation <= 0.45)));
-    assert_eq!(&default.toward(rose, 1.0), rose);
-    assert!(!rose.toward(default, 1.0).changes_anything());
+    assert_eq!(&default.toward(forest, 1.0), forest);
+    assert!(!forest.toward(default, 1.0).changes_anything());
 }
 
 #[test]
