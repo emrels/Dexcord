@@ -50,13 +50,9 @@ impl Pose {
 }
 
 impl Menu {
-    /// How far the closing is: `0` while open, `1` once over.
+    /// How folded it is: `0` while open, `1` once closed.
     pub(super) fn folding(&self) -> f32 {
-        if self.is_open() {
-            0.0
-        } else {
-            (self.closing / CLOSE).clamp(0.0, 1.0)
-        }
+        (self.folded / CLOSE).clamp(0.0, 1.0)
     }
 
     /// The button's center in the panel's terms.

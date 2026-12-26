@@ -3,29 +3,10 @@
 //! Pure logic in logical pixels; it knows nothing about how quads reach Discord.
 
 use super::palette::{bounce, hue_between, BLURPLE};
-use super::quad::Rect;
 use super::settings_page::{Control, Setting, SettingValue};
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
 pub const TITLE_BAR: f32 = 34.0;
-pub(super) const PANEL_WIDTH: f32 = 480.0;
-pub(super) const HEADER: f32 = 80.0;
-pub(super) const ROW: f32 = 56.0;
-pub(super) const PADDING: f32 = 26.0;
-/// Theme swatches: their size, the step between two and between two lines.
-const SWATCH: f32 = 22.0;
-const SWATCH_STEP: f32 = 36.0;
-const SWATCH_LINE: f32 = 34.0;
-/// The tray they sit in: the gap above it, its height with one line of
-/// swatches, and the room its label takes.
-const TRAY_GAP: f32 = 10.0;
-const TRAY: f32 = 44.0;
-const TRAY_LABEL: f32 = 150.0;
-const BOTTOM: f32 = 14.0;
-const BUTTON: Rect = Rect::new(0.0, 4.0, 88.0, 26.0);
-/// Room left for Discord's inbox, help and caption buttons, and for the same
-/// gap before inbox as there is between it and help.
-const CAPTION_BUTTONS: f32 = 204.0;
 /// Seconds without input after which the light comes to rest, so that a menu
 /// left open does not keep Discord redrawing.
 pub const REST_AFTER: f32 = 12.0;
@@ -36,8 +17,6 @@ const PACE: f32 = 2.0;
 pub(super) const BURST: f32 = 0.5;
 /// Seconds the menu takes to fold back into its button.
 pub(super) const CLOSE: f32 = 0.62;
-/// Opening time, in `age`, after which the panel stands where it rests.
-pub(super) const LANDED: f32 = 0.9;
 /// Seconds a settings page takes to slide in.
 pub(super) const TURN: f32 = 0.22;
 /// Seconds the colors take to bounce over to a newly chosen theme.
@@ -109,8 +88,9 @@ pub(super) struct Row {
 pub struct Menu {
     pub(super) rows: Vec<Row>,
     pub(super) opened: bool,
-    /// Seconds since closing began; [`CLOSE`] or more once it is over.
-    pub(super) closing: f32,
+    /// How folded into the button it is, in seconds of closing: `0` while
+    /// open, [`CLOSE`] once closed.
+    pub(super) folded: f32,
     /// Seconds since the list or a settings page was turned to.
     pub(super) turned: f32,
     /// Seconds since a theme was chosen.
@@ -154,7 +134,7 @@ impl Menu {
         Self {
             rows,
             opened: false,
-            closing: CLOSE,
+            folded: CLOSE,
             turned: TURN,
             themed: CHANGE,
             themed_from: None,
@@ -223,7 +203,7 @@ impl Menu {
     /// Whether nothing but the closed button is painted, which then belongs on
     /// the title bar's layer.
     pub fn is_only_a_button(&self) -> bool {
-        !self.opened && self.closing >= CLOSE
+        !self.opened && self.folded >= CLOSE
     }
 
     /// Whether the menu is open, or opening. A closing one is not: it no
@@ -266,127 +246,25 @@ impl Menu {
     }
 
     pub fn close(&mut self) {
-        if self.opened {
-            self.opened = false;
-            self.closing = 0.0;
-        }
+        self.opened = false;
         self.idle = 0.0;
     }
 
     fn open(&mut self) {
-        // Caught while closing, it turns back from about where it is.
-        self.age = if self.closing < CLOSE {
-            self.age.min(LANDED) * (1.0 - self.closing / CLOSE)
-        } else {
+        // Caught while closing, it unfolds again from where it is.
+        let caught = self.folded < CLOSE;
+        if !caught {
+            self.age = 0.0;
+            self.folded = 0.0;
+        }
+        self.turned = if caught && self.page.is_some() {
             0.0
+        } else {
+            TURN
         };
         self.opened = true;
-        self.closing = CLOSE;
         self.page = None;
-        self.turned = TURN;
         self.chime = self.sound;
-    }
-
-    /// Where the title bar button sits in a window `width` pixels wide.
-    pub fn button_in(width: f32) -> Rect {
-        Rect {
-            x: (width - CAPTION_BUTTONS - BUTTON.w).max(0.0),
-            ..BUTTON
-        }
-    }
-
-    /// Where the title bar button sits.
-    pub fn button_rect(&self) -> Rect {
-        Self::button_in(self.view.0)
-    }
-
-    /// How much the panel is shrunk to fit a window too low for it. The panel
-    /// and everything on it is laid out before shrinking: a point of the window
-    /// is that point divided by this in the panel's terms.
-    pub fn fit(&self) -> f32 {
-        ((self.view.1 - TITLE_BAR - 12.0) / self.panel_height()).clamp(0.1, 1.0)
-    }
-
-    /// The pointer in the panel's terms.
-    pub(super) fn panel_pointer(&self) -> (f32, f32) {
-        let fit = self.fit();
-        (self.pointer.0 / fit, self.pointer.1 / fit)
-    }
-
-    fn panel_height(&self) -> f32 {
-        let mut height = HEADER + ROW * self.rows.len().max(1) as f32 + BOTTOM;
-        if !self.themes.is_empty() {
-            height += TRAY_GAP + self.tray_height(PANEL_WIDTH);
-        }
-        // One size for every page, so nothing moves under the pointer.
-        height.max(HEADER + self.pages_height() + BOTTOM)
-    }
-
-    /// Where the open panel rests, in the middle of the window.
-    pub fn panel_rect(&self) -> Rect {
-        let fit = self.fit();
-        let height = self.panel_height();
-        let (wide, high) = (self.view.0 / fit, self.view.1 / fit);
-        let width = PANEL_WIDTH.min(wide - 32.0);
-        Rect::new(
-            ((wide - width) / 2.0).round(),
-            ((high - height) / 2.0).max((TITLE_BAR + 6.0) / fit).round(),
-            width,
-            height,
-        )
-    }
-
-    pub(super) fn row_rect(panel: Rect, index: usize) -> Rect {
-        Rect::new(
-            panel.x + 14.0,
-            panel.y + HEADER + ROW * index as f32,
-            panel.w - 28.0,
-            ROW - 4.0,
-        )
-    }
-
-    /// Where the sound switch sits, in the top right corner of the panel.
-    pub fn sound_rect(&self, panel: Rect) -> Rect {
-        Rect::new(
-            panel.x + panel.w - PADDING - 30.0,
-            panel.y + 24.0,
-            30.0,
-            30.0,
-        )
-    }
-
-    /// Where the theme swatches' tray sits, below the plugin rows.
-    pub(super) fn tray_rect(&self, panel: Rect) -> Rect {
-        Rect::new(
-            panel.x + 14.0,
-            panel.y + HEADER + ROW * self.rows.len().max(1) as f32 + TRAY_GAP,
-            panel.w - 28.0,
-            self.tray_height(panel.w),
-        )
-    }
-
-    fn tray_height(&self, panel_width: f32) -> f32 {
-        let lines = self.themes.len().div_ceil(swatches_per_line(panel_width));
-        TRAY + SWATCH_LINE * lines.saturating_sub(1) as f32
-    }
-
-    /// Where the swatch of theme `index` is drawn.
-    pub fn theme_rect(&self, index: usize) -> Rect {
-        self.chip_rect(self.panel_rect(), index)
-    }
-
-    /// Swatches line up against the right end of their tray.
-    pub(super) fn chip_rect(&self, panel: Rect, index: usize) -> Rect {
-        let tray = self.tray_rect(panel);
-        let per_line = swatches_per_line(panel.w);
-        let columns = self.themes.len().min(per_line).max(1);
-        let wide = SWATCH_STEP * (columns - 1) as f32 + SWATCH;
-        Rect::new(
-            tray.x + tray.w - 14.0 - wide + SWATCH_STEP * (index % per_line) as f32,
-            tray.y + (TRAY - SWATCH) / 2.0 + SWATCH_LINE * (index / per_line) as f32,
-            SWATCH,
-            SWATCH,
-        )
     }
 
     /// Whether the menu owns this point, so Discord should not receive it.
@@ -479,11 +357,12 @@ impl Menu {
         }
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
         if let Some(index) = chip {
-            if index != self.theme {
-                self.themed_from = self.shown_hue();
-                self.themed = 0.0;
-                self.theme = index;
+            if index == self.theme {
+                return None;
             }
+            self.themed_from = self.shown_hue();
+            self.themed = 0.0;
+            self.theme = index;
             return Some(MenuAction::SetTheme(index));
         }
         let index = (0..self.rows.len()).find(|i| Self::row_rect(panel, *i).contains(x, y))?;
@@ -517,7 +396,10 @@ impl Menu {
         // The frame that finishes closing puts the button back into the title
         // bar, so it still counts as moving.
         if !self.opened {
-            moving |= advance(&mut self.closing, dt, CLOSE);
+            moving |= advance(&mut self.folded, dt, CLOSE);
+        } else if self.folded > 0.0 {
+            self.folded = (self.folded - dt).max(0.0);
+            moving = true;
         }
         // The light flows for as long as somebody is there to see it.
         self.idle += dt;
@@ -535,11 +417,6 @@ fn advance(clock: &mut f32, dt: f32, end: f32) -> bool {
     let running = *clock < end;
     *clock = (*clock + dt).min(end);
     running
-}
-
-fn swatches_per_line(panel_width: f32) -> usize {
-    let room = panel_width - PADDING * 2.0 - TRAY_LABEL + SWATCH_STEP - SWATCH;
-    ((room / SWATCH_STEP) as usize).max(1)
 }
 
 fn knob_of(setting: &Setting) -> Spring {

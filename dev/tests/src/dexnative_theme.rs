@@ -150,6 +150,8 @@ fn clicking_a_theme_button_selects_it() {
     let action = menu.click(chip.x + 1.0, chip.y + 1.0);
 
     assert_eq!(action, Some(MenuAction::SetTheme(1)));
+    // Pressing the chosen one again changes nothing.
+    assert_eq!(menu.click(chip.x + 1.0, chip.y + 1.0), None);
 }
 
 #[test]
@@ -198,6 +200,9 @@ fn discord_bounces_over_to_the_new_theme() {
     // Down from blurple to green, a little further, and back.
     assert!(steps().any(|t| t.accent.is_some_and(|hue| hue < target - 0.1)));
     assert!(steps().all(|t| t.surface.is_some_and(|s| s.saturation <= 0.45)));
+    // It sets off from Discord's own colors, not from grey.
+    let first = default.toward(forest, 0.0).recolor(SURFACE);
+    assert!((first.h - SURFACE.h).abs() < 0.01 && (first.s - SURFACE.s).abs() < 0.03);
     assert_eq!(&default.toward(forest, 1.0), forest);
     assert!(!forest.toward(default, 1.0).changes_anything());
 }

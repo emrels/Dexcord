@@ -1,6 +1,7 @@
 //! The page of one plugin's settings: its controls, layout, input and look.
 
-use super::menu::{Menu, MenuAction, PADDING, ROW};
+use super::layout::{PADDING, ROW};
+use super::menu::{Menu, MenuAction};
 use super::palette::Palette;
 use super::quad::{Hsla, Quad, Rect};
 use super::style::{RAISED, TEXT, TEXT_DIM};

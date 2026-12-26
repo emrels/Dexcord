@@ -141,6 +141,9 @@ fn turn_theme() {
     write_theme(from.toward(to, done));
     if done >= 1.0 {
         *change = None;
+        // Whatever frame this is, one from scratch follows, so that no cached
+        // view keeps a color from the way there.
+        request_frame();
     }
 }
 

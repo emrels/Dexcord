@@ -21,6 +21,9 @@ const MAX_RADIUS: f32 = 32.0;
 /// A radius this close to half the shorter side makes a circle or a pill.
 const ROUND_SLACK: f32 = 0.5;
 
+/// Hue of Discord's own surfaces.
+const SURFACE_HUE: f32 = 0.68;
+
 /// The tone given to Discord's dark, greyish surfaces.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct Tint {
@@ -61,25 +64,31 @@ impl Theme {
             return to.clone();
         }
         let t = bounce(done);
-        // Discord's own greys, for a theme that leaves them.
+        // Discord's own surfaces, near-black blues, and its blurple, for a
+        // theme that leaves them.
         let own = Tint {
-            hue: BLURPLE,
-            saturation: 0.08,
+            hue: SURFACE_HUE,
+            saturation: MAX_SURFACE_SATURATION,
         };
-        let (old, new) = (self.surface.unwrap_or(own), to.surface.unwrap_or(own));
-        let saturation = old.saturation + (new.saturation - old.saturation) * t;
-        let accent = hue_between(
-            self.accent.unwrap_or(BLURPLE),
-            to.accent.unwrap_or(BLURPLE),
-            t,
-        );
-        Self {
-            name: to.name.clone(),
-            surface: Some(Tint {
+        let surface = self.surface.or(to.surface).map(|_| {
+            let (old, new) = (self.surface.unwrap_or(own), to.surface.unwrap_or(own));
+            let saturation = old.saturation + (new.saturation - old.saturation) * t;
+            Tint {
                 hue: hue_between(old.hue, new.hue, t),
                 saturation: saturation.clamp(0.0, MAX_SURFACE_SATURATION),
-            }),
-            accent: Some(accent),
+            }
+        });
+        let accent = self.accent.or(to.accent).map(|_| {
+            hue_between(
+                self.accent.unwrap_or(BLURPLE),
+                to.accent.unwrap_or(BLURPLE),
+                t,
+            )
+        });
+        Self {
+            name: to.name.clone(),
+            surface,
+            accent,
             radius: to.radius,
         }
     }

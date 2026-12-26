@@ -210,9 +210,17 @@ fn pressing_the_button_again_catches_a_closing_menu() {
     menu.close();
     run(&mut menu, 0.25);
 
+    let folded = glass(&paint(&menu, &mut text));
     let button = menu.button_rect();
     menu.click(button.x + 1.0, button.y + 1.0);
     assert!(menu.is_open());
+    // It goes on from the size it had, with no jump.
+    menu.tick(1.0 / 120.0);
+    let turning = glass(&paint(&menu, &mut text));
+    assert!(
+        (turning.w - folded.w).abs() < 30.0,
+        "{folded:?} {turning:?}"
+    );
     run(&mut menu, 1.0);
 
     assert_eq!(glass(&paint(&menu, &mut text)), menu.panel_rect());
