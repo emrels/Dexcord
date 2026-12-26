@@ -46,6 +46,7 @@ jobs:
           - Cargo.toml
           - dev/Cargo.toml
           - plugins/dexcord-logger/Cargo.toml
+          - plugins/dexcord-message-editor/Cargo.toml
           - plugins/dexcord-gateway-test/Cargo.toml
           - plugins/dexcord-no-analytics/Cargo.toml
           - plugins/dexcord-panel/Cargo.toml
@@ -189,3 +190,15 @@ jobs:
         env:
           DEXCORD_PANEL_WASM: ${{ github.workspace }}/plugins/dexcord-panel/target/wasm32-unknown-unknown/release/dexcord_panel.component.wasm
         run: cargo test --manifest-path dev/Cargo.toml panel_plugin -- --ignored
+
+      - name: Build and componentize dexcord-message-editor
+        run: |
+          cargo build --manifest-path plugins/dexcord-message-editor/Cargo.toml --target wasm32-unknown-unknown --release --locked
+          $out = "plugins/dexcord-message-editor/target/wasm32-unknown-unknown/release"
+          wasm-tools component new "$out/dexcord_message_editor.wasm" -o "$out/dexcord_message_editor.component.wasm"
+          wasm-tools validate "$out/dexcord_message_editor.component.wasm"
+
+      - name: Test message editor component through proxy interceptor
+        env:
+          DEXCORD_MESSAGE_EDITOR: ${{ github.workspace }}/plugins/dexcord-message-editor/target/wasm32-unknown-unknown/release/dexcord_message_editor.component.wasm
+        run: cargo test --manifest-path dev/Cargo.toml message_editor -- --ignored

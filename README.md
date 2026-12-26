@@ -98,7 +98,7 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - [ ] **Acceptance**: A plugin draws its own UI in real Phoenix, and a mismatch falls back to proxy-only mode
 
 ### Milestone 4: Plugin Ecosystem & Polish
-- [ ] Example plugins: `dexcord-logger`, `dexcord-no-analytics` and `dexcord-panel` (draws its own window; neither it nor no-analytics tried on real Discord), `dexcord-theme` and `dexcord-ui-hider` (stubs), a message editor (text replacements in messages you send; not started)
+- [ ] Example plugins: `dexcord-logger`, `dexcord-no-analytics` and `dexcord-panel` (draws its own window; neither it nor no-analytics tried on real Discord), `dexcord-theme` and `dexcord-ui-hider` (stubs), `dexcord-message-editor` (text replacements in messages you send; not tried on real Discord)
 - [x] Plugin config UI: the in-client menu enables/disables plugins and edits switches, choices and bounded numbers; free text and lists are edited in the settings file
 - [x] Auto-update check for plugins (GitHub releases; reports only, opt-in at proxy start)
 - [x] Migration tool for plugin settings across versions
