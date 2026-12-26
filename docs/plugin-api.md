@@ -361,7 +361,7 @@ The intended flow is:
 3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies the manifest and component to the plugins data directory. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
 4. Dexcord validates manifest, capabilities, and compatibility
 
-Auto-update check for plugins (GitHub releases) is planned for Milestone 4.
+`dexcli plugin updates` asks GitHub for newer releases of installed plugins; it only reports them.
 
 ## Testing
 

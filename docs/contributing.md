@@ -319,7 +319,7 @@ Create the plugin under `plugins/<name>/` and follow [docs/plugin-api.md](plugin
 
 - Update docs in the **same branch** that makes them outdated
 - If docs and code disagree, tell the maintainers and fix the docs (or code if the code is wrong)
-- `README.md`: Project overview, status, roadmap
+- `README.md`: Project overview and status
 - `docs/architecture.md`: Technical architecture
 - `docs/plugin-api.md`: Plugin development guide
 - `docs/threat-model.md`: Security model, CA handling, and known gaps
