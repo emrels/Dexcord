@@ -120,6 +120,35 @@ Discord Process
 └── Discord code (unmodified)
 ```
 
+## Reaching Discord's Interface
+
+What a plugin could be offered of Discord's own interface, as found on Phoenix `2.0.102170` (2026-12-27). None of this is part of Dexcord yet; it was tried with local probe scripts on a running client.
+
+**Reading it: yes.** Discord publishes an accessibility tree through Windows UI Automation, readable from outside the process without injecting anything. One channel view held about 570 nodes, each with a role and bounds.
+
+- Fixed ids name the header's title and buttons (`gdm-header-title`, `tb-pins`, `tb-members`), the message box (`chat-composer`), the user panel (`user-panel-mute`, `user-panel-settings`), the server rail (`rail-home`, `rail-guild`) and the window buttons. Messages are `chat-messages-<channel>-<message>`, which ties what is on screen to the traffic the proxy sees. Channel and member list entries have no id.
+- Reading the whole tree took about 90 ms and finding one element by id about 8 ms. That is enough to place something beside an element that stays put; following one that scrolls has not been tried.
+- Node names are user content (channel, people and message text), so anything built on the tree must pass plugins ids and bounds, not names.
+
+**Naming elements from inside: yes.** While GPUI lays an element out, the window holds the element's id path, such as `root/…/workspace/app-title/…/title-bar/inbox`. One call view had 577 distinct paths containing 256 distinct names that are literals in the binary.
+
+**Hiding: yes.** One GPUI function computes the style of an element for layout, prepaint and paint. Setting `display: none` in its result, switched only at the start of a frame, hid the server rail and the back and forward buttons and brought them back, with no crash.
+
+- A part of the window drawn as a cached view also has its width reserved by a childless placeholder outside it. Taking that out of layout as well gave the space back: the controls beside the server rail moved left by its 72 pixels.
+- For an element with content, setting `display: none` only in what layout is given panics Discord (`gpui/src/elements/text.rs:919`): text that was never measured is still painted.
+
+**Replacing an icon: yes.** Icons are painted by asset path. Passing the paint function another of Discord's own paths drew a lock in place of the speaker of voice channels, everywhere it appears.
+
+**Replacing text: not yet.** Handing line layout an altered copy of the text panicked Discord (`gpui_platform_windows/src/direct_write.rs`); how text travels to the shaper is not understood well enough yet.
+
+**Making room for something new: yes.** A layout node of our own, added to the children of the row at the right of the title bar, moved the buttons there by its width and the row's gap; they returned when it was left out again. Discord gets no new element, only space taken, so whatever goes there has to be drawn and clicked by Dexcord. Tried in that one row.
+
+**Colouring an element: yes.** The computed style also holds the background. Setting it on one message, chosen by the message id in the element's id path, coloured that message and restored it afterwards. Measured by counting pixels of the colour in the window.
+
+Moving and resizing Discord's elements have not been tried.
+
+Discord's own crash reports record that the client was modified, and by what.
+
 ## Plugin Capability Model
 
 Capability definitions, manifest names, layer/risk mapping, runtime status and load-time gating rules are documented in [docs/plugin-api.md](plugin-api.md#capabilities). Security boundaries and gaps are covered in [docs/threat-model.md](threat-model.md).
