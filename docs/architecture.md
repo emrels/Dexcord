@@ -130,7 +130,11 @@ What a plugin could be offered of Discord's own interface is being researched. S
 - Reading the whole tree took about 90 ms and finding one element by id about 8 ms. That is enough to place something beside an element that stays put, and too slow to follow one that scrolls.
 - Node names are user content (channel, people and message text), so anything built on the tree must pass plugins ids and bounds, not names.
 
-**Changing it: not yet tried.** Hiding or restyling an element, replacing icons and replacing text each need a hook inside Discord. The binary keeps its source file names, which gives candidate entry points (layout in GPUI's `taffy.rs`, Discord's own accessibility listener), none of them verified in a running client.
+**Naming elements from inside: yes.** While GPUI lays an element out, the window holds the element's id path, such as `root/…/workspace/app-title/…/title-bar/inbox`. One call view had 577 distinct paths made of 256 names that are literals in the binary.
+
+**Changing it: partly.** GPUI passes each element's style to layout, and `display` can be set there. Doing only that to the server rail panicked Discord (`gpui/src/elements/text.rs:919`, text that layout never measured is still painted), so hiding an element must also keep GPUI from painting what is inside it. No safe way to do that has been shown yet. Replacing icons and text has not been tried.
+
+Discord's own crash reports record that the client was modified, and by what.
 
 ## Plugin Capability Model
 
