@@ -120,6 +120,18 @@ Discord Process
 └── Discord code (unmodified)
 ```
 
+## Reaching Discord's Interface
+
+What a plugin could be offered of Discord's own interface is being researched. So far, on Phoenix `2.0.102170` (2026-12-27):
+
+**Reading it: yes.** Discord publishes an accessibility tree through Windows UI Automation, readable from outside the process without injecting anything. One channel view held about 570 nodes, each with a role and bounds.
+
+- Fixed ids name the header buttons (`tb-pins`, `tb-members`, `gdm-header-title`), the message box (`chat-composer`), the user panel (`user-panel-mute`, `user-panel-settings`), the server rail (`rail-home`, `rail-guild`) and the window buttons. Messages are `chat-messages-<channel>-<message>`, which ties what is on screen to the traffic the proxy sees. Channel and member list entries have no id.
+- Reading the whole tree took about 90 ms and finding one element by id about 8 ms. That is enough to place something beside an element that stays put, and too slow to follow one that scrolls.
+- Node names are user content (channel, people and message text), so anything built on the tree must pass plugins ids and bounds, not names.
+
+**Changing it: not yet tried.** Hiding or restyling an element, replacing icons and replacing text each need a hook inside Discord. The binary keeps its source file names, which gives candidate entry points (layout in GPUI's `taffy.rs`, Discord's own accessibility listener), none of them verified in a running client.
+
 ## Plugin Capability Model
 
 Capability definitions, manifest names, layer/risk mapping, runtime status and load-time gating rules are documented in [docs/plugin-api.md](plugin-api.md#capabilities). Security boundaries and gaps are covered in [docs/threat-model.md](threat-model.md).
