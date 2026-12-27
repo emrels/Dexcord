@@ -418,10 +418,12 @@ async fn spawn_gateway_upstream(host: &str) -> (SocketAddr, CertificateDer<'stat
     (addr, root)
 }
 
+fn host_override(host: &str, addr: SocketAddr) -> HashMap<String, SocketAddr> {
+    HashMap::from([(format!("{host}:443"), addr)])
+}
+
 fn discord_override(addr: SocketAddr) -> HashMap<String, SocketAddr> {
-    let mut overrides = HashMap::new();
-    overrides.insert("discord.com:443".to_string(), addr);
-    overrides
+    host_override("discord.com", addr)
 }
 
 #[tokio::test]
@@ -556,20 +558,22 @@ async fn rest_mitm_can_synthesize_without_upstream() {
 #[tokio::test]
 async fn gateway_mitm_rewrites_frames_in_both_directions() {
     tokio::time::timeout(TEST_TIMEOUT, async {
-        let (upstream_addr, root) = spawn_gateway_upstream("discord.com").await;
+        let (upstream_addr, root) = spawn_gateway_upstream("gateway.discord.gg").await;
         let interceptor = Arc::new(RewritingGateway::new());
         let proxy = TestProxy::start(
             interceptor.clone(),
             vec![root],
-            discord_override(upstream_addr),
+            host_override("gateway.discord.gg", upstream_addr),
         )
         .await;
 
-        let tls = proxy.connect_tls("discord.com:443", "discord.com").await;
+        let tls = proxy
+            .connect_tls("gateway.discord.gg:443", "gateway.discord.gg")
+            .await;
         let request = http::Request::builder()
             .method("GET")
-            .uri("wss://discord.com/gateway")
-            .header("Host", "discord.com")
+            .uri("wss://gateway.discord.gg/")
+            .header("Host", "gateway.discord.gg")
             .header("Connection", "Upgrade")
             .header("Upgrade", "websocket")
             .header("Sec-WebSocket-Version", "13")
@@ -606,6 +610,48 @@ async fn gateway_mitm_rewrites_frames_in_both_directions() {
         assert!(seen.iter().any(|(dir, text)| {
             *dir == GatewayDirection::ServerToClient && text.contains("READY")
         }));
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn sockets_other_than_the_gateway_are_not_shown_to_interceptors() {
+    tokio::time::timeout(TEST_TIMEOUT, async {
+        const HOST: &str = "remote-auth-gateway.discord.gg";
+        let (upstream_addr, root) = spawn_gateway_upstream(HOST).await;
+        let interceptor = Arc::new(RewritingGateway::new());
+        let proxy = TestProxy::start(
+            interceptor.clone(),
+            vec![root],
+            host_override(HOST, upstream_addr),
+        )
+        .await;
+
+        let tls = proxy.connect_tls(&format!("{HOST}:443"), HOST).await;
+        let request = http::Request::builder()
+            .method("GET")
+            .uri(format!("wss://{HOST}/"))
+            .header("Host", HOST)
+            .header("Connection", "Upgrade")
+            .header("Upgrade", "websocket")
+            .header("Sec-WebSocket-Version", "13")
+            .header(
+                "Sec-WebSocket-Key",
+                tokio_tungstenite::tungstenite::handshake::client::generate_key(),
+            )
+            .body(())
+            .expect("build WS request");
+        let (mut ws, _) = tokio_tungstenite::client_async(request, tls)
+            .await
+            .expect("WS handshake through proxy");
+
+        let first = ws.next().await.expect("READY frame").expect("READY ok");
+        assert_eq!(
+            first,
+            Message::Text(r#"{"op":0,"t":"READY","d":{}}"#.to_string())
+        );
+        assert!(interceptor.seen.lock().expect("lock").is_empty());
     })
     .await
     .expect("test timed out");

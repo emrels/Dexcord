@@ -24,6 +24,20 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - A running proxy looks at the plugin and settings directories every two seconds and, once they have stayed the same that long, applies what changed: enabled or disabled, installed, removed or reconfigured. Only changed plugins restart; what such a plugin held in memory is gone. If the new version cannot start, the running one stays.
 - A plugin that traps is restarted on its next event, keeping its settings and storage, and is left stopped after three failures in a row. The event that trapped it passes through unchanged. Each event gets 500 units of fuel per byte (at most 2,000,000,000) on top of the fixed budget.
 
+## What Plugins Never See
+
+Credentials stay in the proxy. This holds for every plugin, whatever its capabilities:
+
+- **Headers**: `authorization`, `cookie`, `set-cookie`, `proxy-authorization`, `x-fingerprint`, `x-discord-mfa-authorization`, `x-captcha-key`, `location` and `refresh` are not in the envelopes. They travel on unchanged, and a plugin cannot set them.
+- **Destination**: `method`, `uri` and `host` are read-only. What a plugin returns for them is ignored. A response's status may be changed to a `2xx`, `4xx` or `5xx` one only (anything else refuses the whole answer), and its reason phrase is never the plugin's.
+- **Other hosts**: REST exports see only `/api/` on `discord.com`, `ptb.discord.com` and `canary.discord.com`, not the updater, the file CDN or the status page.
+- **Private requests**: no export is called for a request, or its answer, whose path has an `auth`, `mfa`, `oauth2`, `connections`, `webhooks`, `phone-verifications`, `distributions`, `modules`, `module-assets` or `updates` segment, which changes your own account (anything but `GET` under `users/@me`), or whose JSON body has a `password`, `new_password` or `code` field. An answer whose JSON body has a `token` field is not shown either.
+- **Gateway tokens**: the client's Identify (`op` 2) and Resume (`op` 6) frames, and `READY`, `VOICE_SERVER_UPDATE` and `STREAM_SERVER_UPDATE` from the server, pass without being shown.
+- **Compressed frames**: a binary frame arrives as an empty payload.
+- **Other sockets**: only the main Gateway (`gateway*.discord.gg`) reaches plugins, not voice or QR sign-in sockets.
+
+Request and response bodies of everything else are shown as they are, including message content. The `/science` upload carries an analytics `token` in its body, which `dexcord-no-analytics` has to keep.
+
 ## Plugin Structure
 
 ```
@@ -218,23 +232,23 @@ The runtime looks up the manifest `entry` export (default `init`) and calls it o
 `on-gateway-message(direction, payload) -> string` is called for each frame when the plugin has the `on-gateway-message` export and was instantiated by the proxy interceptor (which requires at least one of `gateway` or `rest`; it is not re-checked against the specific export):
 
 - `direction` is `"c2s"` (client to server) or `"s2c"` (server to client).
-- `payload` is text for WebSocket text frames and base64 for binary/ping/pong frames; close/frame messages bypass plugin interception.
-- Return the (possibly modified) payload, or an empty string to suppress a text frame. For binary/ping/pong frames an empty result leaves the frame unchanged (an empty payload is also encoded as an empty string).
-- The proxy handler preserves the original frame type: text results are sent as text frames, and binary/ping/pong results are base64-decoded back to their original frame kind. Invalid base64 for a binary/ping/pong result is logged and the frame is left at the state produced by earlier plugins.
+- `payload` is text for WebSocket text frames, base64 for ping/pong frames and empty for binary frames; close/frame messages bypass plugin interception. Discord compresses what its server sends, so a plugin only learns that a server-to-client frame arrived.
+- Return the (possibly modified) payload, or an empty string to suppress a text frame. What is returned for a binary frame is ignored. For ping/pong frames an empty result leaves the frame unchanged.
+- The proxy handler preserves the original frame type: text results are sent as text frames, and ping/pong results are base64-decoded back to their original frame kind. Invalid base64 for a ping/pong result is logged and the frame is left at the state produced by earlier plugins.
 - A plugin trap or error is logged and the frame continues with the remaining plugins.
 
 ### REST Interception
 
-`on-rest-request(request-json)` and `on-rest-response(response-json)` are called when the plugin exports them and was instantiated by the proxy interceptor (at least one of `gateway` or `rest` declared; per-export capability is not re-checked). Return the modified JSON envelope, or an empty string to leave it unchanged.
+`on-rest-request(request-json)` and `on-rest-response(response-json)` are called when the plugin exports them and was instantiated by the proxy interceptor (at least one of `gateway` or `rest` declared; per-export capability is not re-checked). Return the modified JSON envelope, or an empty string to leave it unchanged. Of a request only `headers` and `body` can be changed; see [What Plugins Never See](#what-plugins-never-see).
 
 Request envelope (JSON):
 
 ```json
 {
-  "method": "GET",
-  "uri": "/api/v10/users/@me",
+  "method": "POST",
+  "uri": "/api/v9/channels/1/messages",
   "host": "discord.com",
-  "headers": { "authorization": "..." },
+  "headers": { "content-type": "application/json" },
   "body": "<base64>"
 }
 ```
