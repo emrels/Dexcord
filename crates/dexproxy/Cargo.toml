@@ -27,3 +27,5 @@ once_cell = { workspace = true }
 parking_lot = { workspace = true }
 tracing = { workspace = true }
 base64 = "0.22"
+flate2 = "1.1"
+zstd = { version = "0.13", default-features = false }

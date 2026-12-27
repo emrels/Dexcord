@@ -91,6 +91,22 @@ pub(crate) fn carries_token(direction: GatewayDirection, text: &str) -> bool {
     }
 }
 
+/// Whether a message from the server is about a chat message. Only these are
+/// shown of the compressed stream: the rest carries sessions, account details
+/// and much else no feature needs yet.
+pub(crate) fn is_message_event(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Frame {
+        t: Option<String>,
+    }
+    serde_json::from_str::<Frame>(text).is_ok_and(|frame| {
+        matches!(
+            frame.t.as_deref(),
+            Some("MESSAGE_CREATE" | "MESSAGE_UPDATE" | "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK")
+        )
+    })
+}
+
 /// The JSON a plugin is given for a request.
 pub(crate) fn request_json(req: &RestRequest) -> String {
     serde_json::json!({

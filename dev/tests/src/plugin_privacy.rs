@@ -381,3 +381,16 @@ async fn a_plugin_is_given_nothing_of_a_binary_frame() {
         .await;
     assert!(matches!(action, InterceptAction::Suppress), "{action:?}");
 }
+
+#[tokio::test]
+async fn the_server_stream_is_opened_only_for_a_gateway_plugin() {
+    let body = "(i32.const 0)";
+    let gateway = component("on-gateway-message", &["direction", "payload"], "", body);
+    let gateway = interceptor(Capability::Gateway, &gateway).await;
+    assert!(gateway.reads_server_messages().await);
+
+    let rest = component("on-rest-request", &["json"], "", body);
+    let rest = interceptor(Capability::Rest, &rest).await;
+    assert!(!rest.reads_server_messages().await);
+    assert!(!PluginProxyInterceptor::new().reads_server_messages().await);
+}

@@ -33,6 +33,8 @@ struct Slot {
     instance: Arc<Mutex<PluginInstance>>,
     name: String,
     scene: SharedScene,
+    /// Whether it may see Gateway messages.
+    reads_gateway: bool,
     /// What it was started from; `None` for one handed in as an instance.
     origin: Option<Arc<Origin>>,
 }
@@ -54,8 +56,9 @@ impl PluginProxyInterceptor {
     }
 
     /// Add a plugin instance to the interceptor.
-    pub fn add_plugin(&mut self, instance: PluginInstance) {
+    pub fn add_plugin(&mut self, mut instance: PluginInstance) {
         let slot = Slot {
+            reads_gateway: instance.has_export(dexplugin::runtime::GATEWAY_MESSAGE_EXPORT),
             name: instance.manifest_name().to_string(),
             scene: instance.scene(),
             instance: Arc::new(Mutex::new(instance)),
@@ -117,6 +120,7 @@ impl PluginProxyInterceptor {
                 continue;
             }
 
+            let reads_gateway = capabilities.contains(&Capability::Gateway);
             let origin = Origin {
                 wasm: plugin.wasm_bytes.clone(),
                 settings: settings.clone(),
@@ -136,6 +140,7 @@ impl PluginProxyInterceptor {
                     next.push(Slot {
                         scene: instance.scene(),
                         instance: Arc::new(Mutex::new(instance)),
+                        reads_gateway,
                         name,
                         origin: Some(Arc::new(origin)),
                     });
@@ -198,6 +203,13 @@ impl Default for PluginProxyInterceptor {
 }
 
 impl ProxyInterceptor for PluginProxyInterceptor {
+    fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            let plugins = self.plugins.read().await;
+            plugins.iter().any(|slot| slot.reads_gateway)
+        })
+    }
+
     fn on_gateway_message(
         &self,
         msg: GatewayMessage,

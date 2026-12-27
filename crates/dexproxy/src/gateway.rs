@@ -1,9 +1,11 @@
 //! Discord Gateway WebSocket MITM proxy and frame interception.
 
+use crate::compressed::ServerStream;
 use crate::intercept::{
     GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor, ProxyInterceptor,
     UpstreamClient,
 };
+use crate::plugin_view;
 use dexcore::{DexError, DexResult};
 use futures_util::{SinkExt, StreamExt};
 use http::{HeaderMap, HeaderName, HeaderValue};
@@ -126,6 +128,14 @@ where
     let sanitized_path = captured_uri.split('?').next().unwrap_or("/");
     info!(host = %host, path = %sanitized_path, "Gateway WebSocket tunnel established");
 
+    // Fixed for the life of the connection: the stream cannot be taken over,
+    // or given back, half way.
+    let mut compressed = if interceptor.reads_server_messages().await {
+        ServerStream::for_uri(&captured_uri)?
+    } else {
+        None
+    };
+
     let (mut client_tx, mut client_rx) = client_ws.split();
     let (mut upstream_tx, mut upstream_rx) = upstream_ws.split();
 
@@ -182,6 +192,24 @@ where
                             break;
                         }
                         log_frame_metadata(GatewayDirection::ServerToClient, &msg);
+                        if let (Some(stream), Message::Binary(frame)) = (compressed.as_mut(), &msg) {
+                            match relay(stream, frame, interceptor.as_ref()).await {
+                                Ok(Some(packed)) => {
+                                    if let Err(e) = client_tx.send(Message::Binary(packed)).await {
+                                        warn!("Failed forwarding frame to downstream client: {e}");
+                                        break;
+                                    }
+                                }
+                                Ok(None) => {}
+                                // The stream is lost; the client connects anew.
+                                Err(e) => {
+                                    warn!("{e}");
+                                    let _ = client_tx.close().await;
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
                         let action = interceptor
                             .on_gateway_message(GatewayMessage {
                                 direction: GatewayDirection::ServerToClient,
@@ -221,6 +249,42 @@ where
     }
 
     Ok(())
+}
+
+/// Take a frame of the compressed stream through `interceptor`. Returns what to
+/// send the client, or `None` when there is nothing to.
+async fn relay(
+    stream: &mut ServerStream,
+    frame: &[u8],
+    interceptor: &dyn ProxyInterceptor,
+) -> DexResult<Option<Vec<u8>>> {
+    let Some(text) = stream.unpack(frame)? else {
+        return Ok(None);
+    };
+    let shown = plugin_view::is_message_event(&text);
+    // Everything else is shown as before: that something arrived.
+    let seen = if shown {
+        Message::Text(text.clone())
+    } else {
+        Message::Binary(frame.to_vec())
+    };
+    if shown {
+        log_frame_metadata(GatewayDirection::ServerToClient, &seen);
+    }
+    let action = interceptor
+        .on_gateway_message(GatewayMessage {
+            direction: GatewayDirection::ServerToClient,
+            frame: seen,
+        })
+        .await;
+    match action {
+        InterceptAction::Suppress if shown => {
+            debug!("Suppressed server-to-client Gateway message");
+            Ok(None)
+        }
+        InterceptAction::Modify(Message::Text(changed)) if shown => stream.pack(&changed).map(Some),
+        _ => stream.pack(&text).map(Some),
+    }
 }
 
 fn is_main_gateway(host: &str) -> bool {

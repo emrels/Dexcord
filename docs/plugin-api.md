@@ -35,7 +35,7 @@ Credentials stay in the proxy. This holds for every plugin, whatever its capabil
 - **Other hosts**: REST exports see only `/api/` on `discord.com`, `ptb.discord.com` and `canary.discord.com`, not the updater, the file CDN or the status page.
 - **Private requests**: no export is called for a request, or its answer, whose path has an `auth`, `mfa`, `oauth2`, `connections`, `webhooks`, `phone-verifications`, `distributions`, `modules`, `module-assets` or `updates` segment, which changes your own account (anything but `GET` under `users/@me`), or whose JSON body has a `password`, `new_password` or `code` field. An answer whose JSON body has a `token` field is not shown either.
 - **Gateway tokens**: the client's Identify (`op` 2) and Resume (`op` 6) frames, and `READY`, `VOICE_SERVER_UPDATE` and `STREAM_SERVER_UPDATE` from the server, pass without being shown.
-- **Compressed frames**: a binary frame arrives as an empty payload.
+- **The server's compressed stream**: of it, only message events (`MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`) are shown, unpacked, to plugins with `gateway`. Every other message arrives as an empty payload, like any binary frame.
 - **Other sockets**: only the main Gateway (`gateway*.discord.gg`) reaches plugins, not voice or QR sign-in sockets.
 
 Request and response bodies of everything else are shown as they are, including message content. The `/science` upload carries an analytics `token` in its body, which `dexcord-no-analytics` has to keep.
@@ -234,7 +234,9 @@ The runtime looks up the manifest `entry` export (default `init`) and calls it o
 `on-gateway-message(direction, payload) -> string` is called for each frame when the plugin has the `on-gateway-message` export and was instantiated by the proxy interceptor (which requires at least one of `gateway` or `rest`; it is not re-checked against the specific export):
 
 - `direction` is `"c2s"` (client to server) or `"s2c"` (server to client).
-- `payload` is text for WebSocket text frames, base64 for ping/pong frames and empty for binary frames; close/frame messages bypass plugin interception. Discord compresses what its server sends, so a plugin only learns that a server-to-client frame arrived.
+- `payload` is text for WebSocket text frames, base64 for ping/pong frames and empty for binary frames; close/frame messages bypass plugin interception.
+- Discord compresses what its server sends. While a plugin with `gateway` is running, the proxy unpacks that stream: **message events** (`MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`) are then shown as text, and returning an empty string keeps one from reaching Discord. Keeping a `MESSAGE_DELETE` leaves the message on screen until Discord loads the channel again. For all other server messages a plugin only learns that one arrived.
+- Whether the stream is unpacked is settled when Discord connects: a plugin enabled later sees server messages after the next reconnect, at the latest when Discord is restarted.
 - Return the (possibly modified) payload, or an empty string to suppress a text frame. What is returned for a binary frame is ignored. For ping/pong frames an empty result leaves the frame unchanged.
 - The proxy handler preserves the original frame type: text results are sent as text frames, and ping/pong results are base64-decoded back to their original frame kind. Invalid base64 for a ping/pong result is logged and the frame is left at the state produced by earlier plugins.
 - A plugin trap or error is logged and the frame continues with the remaining plugins.

@@ -6,8 +6,9 @@
 
 use dexcore::{DexConfig, ProxyConfig};
 use dexproxy::{
-    BoxFuture, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor, ProxyOptions,
-    ProxyServer, RestRequest, RestRequestAction, RestResponse, RestResponseAction,
+    BoxFuture, GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor,
+    ProxyInterceptor, ProxyOptions, ProxyServer, RestRequest, RestRequestAction, RestResponse,
+    RestResponseAction,
 };
 use futures_util::{SinkExt, StreamExt};
 use rcgen::{
@@ -17,6 +18,7 @@ use rcgen::{
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -652,6 +654,250 @@ async fn sockets_other_than_the_gateway_are_not_shown_to_interceptors() {
             Message::Text(r#"{"op":0,"t":"READY","d":{}}"#.to_string())
         );
         assert!(interceptor.seen.lock().expect("lock").is_empty());
+    })
+    .await
+    .expect("test timed out");
+}
+
+// -------------------------------------------------- the compressed stream
+
+/// Packs messages as Discord's Gateway does: one stream for the connection.
+enum Packer {
+    Zstd(zstd::stream::write::Encoder<'static, Vec<u8>>),
+    Zlib(flate2::write::ZlibEncoder<Vec<u8>>),
+}
+
+impl Packer {
+    fn new(compression: &str) -> Self {
+        match compression {
+            "zstd-stream" => Self::Zstd(
+                zstd::stream::write::Encoder::new(Vec::new(), 0).expect("zstd encoder"),
+            ),
+            _ => Self::Zlib(flate2::write::ZlibEncoder::new(
+                Vec::new(),
+                flate2::Compression::default(),
+            )),
+        }
+    }
+
+    fn pack(&mut self, message: &str) -> Vec<u8> {
+        let out = match self {
+            Self::Zstd(writer) => {
+                writer.write_all(message.as_bytes()).expect("pack");
+                writer.flush().expect("flush");
+                writer.get_mut()
+            }
+            Self::Zlib(writer) => {
+                writer.write_all(message.as_bytes()).expect("pack");
+                writer.flush().expect("flush");
+                writer.get_mut()
+            }
+        };
+        std::mem::take(out)
+    }
+}
+
+/// The client's side of the same stream.
+enum Unpacker {
+    Zstd(zstd::stream::write::Decoder<'static, Vec<u8>>),
+    Zlib(flate2::write::ZlibDecoder<Vec<u8>>),
+}
+
+impl Unpacker {
+    fn new(compression: &str) -> Self {
+        match compression {
+            "zstd-stream" => {
+                Self::Zstd(zstd::stream::write::Decoder::new(Vec::new()).expect("zstd decoder"))
+            }
+            _ => Self::Zlib(flate2::write::ZlibDecoder::new(Vec::new())),
+        }
+    }
+
+    fn unpack(&mut self, frame: &[u8]) -> String {
+        let out = match self {
+            Self::Zstd(writer) => {
+                writer.write_all(frame).expect("unpack");
+                writer.flush().expect("flush");
+                writer.get_mut()
+            }
+            Self::Zlib(writer) => {
+                writer.write_all(frame).expect("unpack");
+                writer.flush().expect("flush");
+                writer.get_mut()
+            }
+        };
+        String::from_utf8(std::mem::take(out)).expect("UTF-8")
+    }
+}
+
+/// Sends `messages` packed, and nothing more.
+async fn spawn_packing_upstream(
+    compression: &'static str,
+    messages: Vec<String>,
+) -> (SocketAddr, CertificateDer<'static>) {
+    let (acceptor, root) = upstream_tls("gateway.discord.gg");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind gateway");
+    let addr = listener.local_addr().expect("gateway addr");
+    tokio::spawn(async move {
+        let Ok((tcp, _)) = listener.accept().await else {
+            return;
+        };
+        let Ok(tls) = acceptor.accept(tcp).await else {
+            return;
+        };
+        let Ok(mut ws) = tokio_tungstenite::accept_async(tls).await else {
+            return;
+        };
+        let mut packer = Packer::new(compression);
+        for message in messages {
+            let _ = ws.send(Message::Binary(packer.pack(&message))).await;
+        }
+        while let Some(Ok(_)) = ws.next().await {}
+    });
+    (addr, root)
+}
+
+/// The frames a client gets from the Gateway through a proxy with `interceptor`.
+async fn frames_through(
+    interceptor: Arc<dyn ProxyInterceptor>,
+    compression: &'static str,
+    messages: Vec<String>,
+    expected: usize,
+) -> Vec<Vec<u8>> {
+    let (upstream_addr, root) = spawn_packing_upstream(compression, messages).await;
+    let proxy = TestProxy::start(
+        interceptor,
+        vec![root],
+        host_override("gateway.discord.gg", upstream_addr),
+    )
+    .await;
+    let tls = proxy
+        .connect_tls("gateway.discord.gg:443", "gateway.discord.gg")
+        .await;
+    let request = http::Request::builder()
+        .method("GET")
+        .uri(format!(
+            "wss://gateway.discord.gg/?encoding=json&v=9&compress={compression}"
+        ))
+        .header("Host", "gateway.discord.gg")
+        .header("Connection", "Upgrade")
+        .header("Upgrade", "websocket")
+        .header("Sec-WebSocket-Version", "13")
+        .header(
+            "Sec-WebSocket-Key",
+            tokio_tungstenite::tungstenite::handshake::client::generate_key(),
+        )
+        .body(())
+        .expect("build WS request");
+    let (mut ws, _) = tokio_tungstenite::client_async(request, tls)
+        .await
+        .expect("WS handshake through proxy");
+    let mut frames = Vec::new();
+    while frames.len() < expected {
+        match ws.next().await.expect("frame").expect("frame ok") {
+            Message::Binary(frame) => frames.push(frame),
+            other => panic!("unexpected frame: {other:?}"),
+        }
+    }
+    frames
+}
+
+/// Keeps deleted messages and rewrites edits, and notes what it was shown.
+#[derive(Default)]
+struct MessageWatcher {
+    seen: Mutex<Vec<Option<String>>>,
+}
+
+impl ProxyInterceptor for MessageWatcher {
+    fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { true })
+    }
+
+    fn on_gateway_message(&self, msg: GatewayMessage) -> BoxFuture<'_, InterceptAction<Message>> {
+        Box::pin(async move {
+            let text = match msg.frame {
+                Message::Text(text) => Some(text),
+                _ => None,
+            };
+            self.seen.lock().expect("lock").push(text.clone());
+            match text {
+                Some(text) if text.contains("MESSAGE_DELETE") => InterceptAction::Suppress,
+                Some(text) if text.contains("MESSAGE_UPDATE") => {
+                    InterceptAction::Modify(Message::Text(text.replace("before", "after")))
+                }
+                _ => InterceptAction::Pass,
+            }
+        })
+    }
+}
+
+fn server_messages() -> Vec<String> {
+    // Long and not repeating, to unpack in more than one piece.
+    let long: String = (0..40_000u32)
+        .map(|i| format!("{:x}", i.wrapping_mul(2_654_435_761)))
+        .collect();
+    vec![
+        r#"{"op":0,"t":"READY","s":1,"d":{"session_id":"x"}}"#.to_string(),
+        r#"{"op":0,"t":"MESSAGE_CREATE","s":2,"d":{"content":"hello"}}"#.to_string(),
+        r#"{"op":0,"t":"MESSAGE_DELETE","s":3,"d":{"id":"1"}}"#.to_string(),
+        r#"{"op":0,"t":"MESSAGE_UPDATE","s":4,"d":{"content":"before"}}"#.to_string(),
+        format!(r#"{{"op":0,"t":"MESSAGE_CREATE","s":5,"d":{{"content":"{long}"}}}}"#),
+    ]
+}
+
+#[tokio::test]
+async fn message_events_can_be_read_and_kept_out_of_the_compressed_stream() {
+    tokio::time::timeout(TEST_TIMEOUT, async {
+        for compression in ["zstd-stream", "zlib-stream"] {
+            let watcher = Arc::new(MessageWatcher::default());
+            let messages = server_messages();
+            let frames =
+                frames_through(watcher.clone(), compression, messages.clone(), 4).await;
+
+            let mut unpacker = Unpacker::new(compression);
+            let received: Vec<String> = frames.iter().map(|f| unpacker.unpack(f)).collect();
+            assert_eq!(
+                received,
+                [
+                    messages[0].clone(),
+                    messages[1].clone(),
+                    messages[3].replace("before", "after"),
+                    messages[4].clone(),
+                ],
+                "{compression}"
+            );
+
+            // Only message events were shown as text.
+            let seen = watcher.seen.lock().expect("lock");
+            assert_eq!(
+                *seen,
+                [
+                    None,
+                    Some(messages[1].clone()),
+                    Some(messages[2].clone()),
+                    Some(messages[3].clone()),
+                    Some(messages[4].clone()),
+                ],
+                "{compression}"
+            );
+        }
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn the_stream_is_left_alone_when_nobody_reads_messages() {
+    tokio::time::timeout(TEST_TIMEOUT, async {
+        for compression in ["zstd-stream", "zlib-stream"] {
+            let messages = server_messages();
+            let mut packer = Packer::new(compression);
+            let sent: Vec<Vec<u8>> = messages.iter().map(|m| packer.pack(m)).collect();
+            let got = frames_through(Arc::new(NoopInterceptor), compression, messages, 5).await;
+            assert_eq!(got, sent, "{compression}");
+        }
     })
     .await
     .expect("test timed out");

@@ -103,6 +103,12 @@ pub trait ProxyInterceptor: Send + Sync {
         Box::pin(async { InterceptAction::Pass })
     }
 
+    /// Whether this wants the messages the server sends. Its compressed stream
+    /// is then unpacked, and message events are shown as text frames.
+    fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+
     /// Intercept an outgoing REST HTTPS request before it is sent upstream.
     fn on_rest_request(&self, _req: RestRequest) -> BoxFuture<'_, RestRequestAction> {
         Box::pin(async { RestRequestAction::Pass })

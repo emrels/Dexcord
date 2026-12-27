@@ -1,6 +1,7 @@
 //! Dexcord proxy server for Gateway and REST interception.
 
 pub mod ca;
+mod compressed;
 pub mod gateway;
 pub mod intercept;
 pub mod plugin_interceptor;
