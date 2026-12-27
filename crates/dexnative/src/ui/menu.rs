@@ -11,8 +11,9 @@ pub const TITLE_BAR: f32 = 34.0;
 /// left open does not keep Discord redrawing.
 pub const REST_AFTER: f32 = 12.0;
 /// How much faster than written the opening plays: the wave, the edges and the
-/// panel's arrival. The colors keep flowing at their own pace.
-const PACE: f32 = 2.0;
+/// panel's arrival. Its last light settles 2.1 written seconds in, so it is over
+/// 0.8 s after the press. The colors keep flowing at their own pace.
+const PACE: f32 = 2.1 / 0.8;
 /// How long the flash of a switched plugin lasts.
 pub(super) const BURST: f32 = 0.5;
 /// Seconds the menu takes to fold back into its button.
