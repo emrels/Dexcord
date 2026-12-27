@@ -1,6 +1,6 @@
 # Dexcord Plugin API
 
-> **This document describes the current API, which is going to be replaced.** Version 2 is for plugins written in TypeScript or JavaScript, reacting to events and describing what they show. It is drafted in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts), with [examples](../crates/dexplugin/api/examples), and none of it is implemented yet. `npx -p typescript@5.9.3 tsc -p crates/dexplugin/api` checks the examples against it.
+> **Two kinds of plugin run today.** New plugins should be [script plugins](#script-plugins) in JavaScript; only part of their API is implemented. The WebAssembly components the rest of this document describes are what the API started with and will be replaced.
 
 ## Overview
 
@@ -12,6 +12,49 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - Host imports: `log`, `settings` (always available), plus `storage`, `timers`, `http`, `websocket` (manifest capability `web-socket`), and `ui` when the matching capability is declared
 - Host-called exports: `init`, `on-gateway-message`, `on-rest-request`, `on-rest-response`
 
+## Script Plugins
+
+A script plugin is a folder with a manifest and one readable JavaScript file. It runs in QuickJS inside the Wasm sandbox. The whole API is described, type by type, in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts); this is all of `plugins/dexcord-keep-deleted/`:
+
+```toml
+name = "dexcord-keep-deleted"
+version = "0.2.0"
+description = "Deleted messages stay on screen, marked in red"
+main = "main.js"
+permissions = ["messages", "appearance"]
+```
+
+```js
+/** @type {import("dexcord").Plugin} */
+const plugin = (dx) => {
+  dx.on("messageDelete", (event) => {
+    event.keep();
+    dx.style({ message: event.id }, { background: "#da373c4d" });
+  });
+};
+
+export default plugin;
+```
+
+**What works today**
+
+| Member | Permission | Notes |
+|--------|------------|-------|
+| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion. `message` and `previousContent` are not filled yet |
+| `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
+| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` writes is thrown away |
+
+Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `interface`, `outgoing`, `storage` or `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
+
+**How it behaves**
+
+- A plugin never sees a Gateway frame or changes one. Dexcord reads the frame, calls the handlers with the fields of the event, and drops a deletion itself when one of them kept the message.
+- Handlers are synchronous. One that throws keeps nothing; rules it had already added stay. An `async` handler counts as returned at its first `await`, so what it asked before that stands even if it fails later. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered, and after three failures in a row it stays stopped.
+- With several plugins, they are called in turn: once one has kept a message, those after it are not told of that deletion.
+- Only the file named by `main` is read. It cannot `import` another, and it has no files, network, environment or timers.
+
+**Running one**: build the engine once with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs), then `dexcli plugin install plugins/dexcord-keep-deleted` and `dexcli plugin enable dexcord-keep-deleted`.
+
 ## Current Status
 
 - The runtime (`dexplugin::runtime`) uses Wasmtime's Component Model API with async support and fuel metering.
@@ -20,7 +63,7 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty lists, keeping only the upload's own `token` (without it Discord answers `401`); each of the two is a setting. `/science` is verified on real Discord (2026-12-26, answered `204`); no `/metrics` upload was seen.
 - `plugins/dexcord-panel/` draws its own window: a corner button opens a panel counting Gateway frames (see [Plugin UI](#plugin-ui)). It is off until enabled.
 - `plugins/dexcord-message-editor/` rewrites a message you send or edit by your own `from => to` lines (setting `rules`, edited in the settings file). It never logs content or sends anything itself, and is off until enabled. Verified on real Discord (2026-12-26); Discord's own emoji autocomplete can take over a `:name:` rule such as `:shrug:` before it is sent.
-- `plugins/dexcord-keep-deleted/` keeps a deleted message on screen on a red background: it answers `""` to `MESSAGE_DELETE` and `MESSAGE_DELETE_BULK` and marks the ids with [style rules](#style-rules). It remembers ids only, the newest 256, while the plugin keeps running, and also keeps messages you delete yourself. Without the native layer (`--no-native`, or a Discord version that is not verified) the messages still stay but **look like any other**. It is off until enabled.
+- `plugins/dexcord-keep-deleted/` is a [script plugin](#script-plugins) that keeps a deleted message on screen on a red background. It uses ids only, marks the newest 256, and also keeps messages you delete yourself. Without the native layer (`--no-native`, or a Discord version that is not verified) the messages still stay but **look like any other**. It is off until enabled.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
 - `ui` plugins draw through `set-scene` (see [Plugin UI](#plugin-ui)). The `native` capability has no host interface; plugins that declare it are rejected. Plugin drawing is verified on the real client (2026-12-26, `dexcord-panel`).
 - `dexcli proxy` and `launch` load every enabled plugin that has the `gateway` or `rest` capability; a plugin that fails to instantiate is logged and skipped.

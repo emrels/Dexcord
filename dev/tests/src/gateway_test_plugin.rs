@@ -120,6 +120,8 @@ fn manifest(name: &str, capabilities: &[Capability]) -> PluginManifest {
         author: None,
         repository: None,
         capabilities: capabilities.to_vec(),
+        main: None,
+        permissions: Vec::new(),
         entry: "init".to_string(),
         wasm_file: None,
         min_api_version: "0.1.0".to_string(),
@@ -135,7 +137,7 @@ fn loaded(name: &str, capabilities: &[Capability], wat: &str) -> LoadedPlugin {
     LoadedPlugin {
         manifest: manifest(name, capabilities),
         path: PathBuf::from("."),
-        wasm_bytes: wat.as_bytes().to_vec(),
+        code: wat.as_bytes().to_vec(),
         enabled: true,
         instance_id: Uuid::new_v4(),
     }
@@ -260,7 +262,7 @@ async fn gateway_test_plugin_component_modifies_and_suppresses_c2s_frames() {
     let plugin = LoadedPlugin {
         manifest,
         path: PathBuf::from(&component_path),
-        wasm_bytes,
+        code: wasm_bytes,
         enabled: true,
         instance_id: Uuid::new_v4(),
     };
@@ -350,7 +352,7 @@ async fn logger_plugin_component_loads_and_handles_gateway_frames() {
     let plugin = LoadedPlugin {
         manifest,
         path: PathBuf::from(&component_path),
-        wasm_bytes,
+        code: wasm_bytes,
         enabled: true,
         instance_id: Uuid::new_v4(),
     };

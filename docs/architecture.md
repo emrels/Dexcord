@@ -59,6 +59,7 @@ Plugin system infrastructure:
 - **Manifest**: `dexcord-plugin.toml` with metadata, capabilities and entry point; schema in [docs/plugin-api.md](plugin-api.md#manifest)
 - **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk. The proxy copies the stored values into each instance when it starts it, and restarts the plugins whose files changed; what a plugin writes, and all of `storage`, stays in memory
 - **Runtime**: Wasmtime Component Model for sandboxed execution
+- **Script plugins**: `crates/dexjs` is QuickJS built for `wasm32-wasip1` and made a component, `dexjs.wasm`, that every script plugin is an instance of. It imports only `host` (one JSON request, checked against the plugin's permissions) and `now-millis`; what the C library would ask of WASI is answered inside it, `random_get` by a two-line adapter. Dexcord turns Gateway frames into events (`dexplugin::script`), calls the engine with their fields, and applies `keep()` itself. `dev/build-js.ps1` builds it with the WASI SDK, pinned by digest
 - **WIT contract**: `dexcord:plugin@0.1.0` in `crates/dexplugin/wit/dexcord-plugin.wit`; see [WIT Contract](plugin-api.md#wit-contract)
 
 ### dexnative

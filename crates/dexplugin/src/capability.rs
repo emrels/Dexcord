@@ -87,6 +87,40 @@ impl Capability {
     }
 }
 
+/// What a script plugin asks for in its manifest, as `dexcord.d.ts` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    Appearance,
+    Interface,
+    Messages,
+    Outgoing,
+    Storage,
+    Network,
+}
+
+impl Permission {
+    pub fn name(self) -> &'static str {
+        match self {
+            Permission::Appearance => "appearance",
+            Permission::Interface => "interface",
+            Permission::Messages => "messages",
+            Permission::Outgoing => "outgoing",
+            Permission::Storage => "storage",
+            Permission::Network => "network",
+        }
+    }
+
+    /// The part of the host it needs, or `None` while it is not available.
+    pub fn capability(self) -> Option<Capability> {
+        match self {
+            Permission::Appearance => Some(Capability::Ui),
+            Permission::Messages => Some(Capability::Gateway),
+            _ => None,
+        }
+    }
+}
+
 /// Risk level for capability consent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RiskLevel {

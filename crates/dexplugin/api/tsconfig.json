@@ -2,6 +2,8 @@
   "compilerOptions": {
     "strict": true,
     "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
     "target": "ES2022",
     "lib": ["ES2022"],
     "types": [],
@@ -9,5 +11,5 @@
     "moduleResolution": "bundler",
     "paths": { "dexcord": ["./dexcord.d.ts"] }
   },
-  "include": ["dexcord.d.ts", "examples/*.ts"]
+  "include": ["dexcord.d.ts", "examples/*.ts", "../../../plugins/*/main.js"]
 }

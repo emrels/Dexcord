@@ -1,7 +1,7 @@
 //! Plugin drawing: what a scene may hold, where panels sit, and the pipe
 //! between the proxy and Discord.
 
-use dexcore::scene::{rgba, PluginScene, Scene, Target, UiEvent, UiReply, UiRequest};
+use dexcore::scene::{rgba, PluginScene, Scene, UiEvent, UiReply, UiRequest};
 use dexnative::ui::panels::Panels;
 use dexnative::ui::text::TextPainter;
 use dexplugin::manifest::{LoadedPlugin, PluginManifest};
@@ -126,7 +126,7 @@ async fn panel_plugin_opens_its_window_through_the_pipe() {
     let plugin = LoadedPlugin {
         manifest: PluginManifest::load_from_dir(&dir).unwrap(),
         path: dir,
-        wasm_bytes: std::fs::read(std::env::var("DEXCORD_PANEL_WASM").unwrap()).unwrap(),
+        code: std::fs::read(std::env::var("DEXCORD_PANEL_WASM").unwrap()).unwrap(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };
@@ -185,55 +185,4 @@ fn a_hostile_scene_is_drawn_within_bounds() {
     assert!(quads[0].background.a >= 0.9);
     // One text run past the budget at most.
     assert!(quads.len() < 40_000, "{}", quads.len());
-}
-
-/// Needs the built component:
-/// `DEXCORD_KEEP_DELETED_WASM=<path> cargo test -- --ignored keep_deleted`
-#[tokio::test]
-#[ignore = "needs DEXCORD_KEEP_DELETED_WASM"]
-async fn keep_deleted_drops_the_deletion_and_marks_the_message() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/dexcord-keep-deleted");
-    let plugin = LoadedPlugin {
-        manifest: PluginManifest::load_from_dir(&dir).unwrap(),
-        path: dir,
-        wasm_bytes: std::fs::read(std::env::var("DEXCORD_KEEP_DELETED_WASM").unwrap()).unwrap(),
-        enabled: true,
-        instance_id: uuid::Uuid::new_v4(),
-    };
-    let mut instance = PluginRuntime::new()
-        .unwrap()
-        .instantiate(&plugin)
-        .await
-        .unwrap();
-    let scene = instance.scene();
-
-    let other = r#"{"op":0,"s":1,"t":"MESSAGE_CREATE","d":{"id":"7","content":"MESSAGE_DELETE"}}"#;
-    assert_eq!(
-        instance.on_gateway_message("s2c", other).await.unwrap(),
-        other
-    );
-    assert!(scene.get().styles.is_empty());
-
-    for deletion in [
-        r#"{"op":0,"s":2,"t":"MESSAGE_DELETE","d":{"id":"7","channel_id":"1"}}"#,
-        r#"{"op":0,"s":3,"t":"MESSAGE_DELETE_BULK","d":{"ids":["8","7"],"channel_id":"1"}}"#,
-    ] {
-        assert_eq!(
-            instance.on_gateway_message("s2c", deletion).await.unwrap(),
-            ""
-        );
-    }
-    let marked: Vec<Target> = scene
-        .get()
-        .styles
-        .into_iter()
-        .map(|rule| rule.target)
-        .collect();
-    assert_eq!(
-        marked,
-        [
-            Target::Message("7".to_string()),
-            Target::Message("8".to_string())
-        ]
-    );
 }

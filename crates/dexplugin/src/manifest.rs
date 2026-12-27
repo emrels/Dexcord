@@ -1,6 +1,6 @@
 //! Plugin manifest and metadata.
 
-use crate::capability::Capability;
+use crate::capability::{Capability, Permission};
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -27,6 +27,15 @@ pub struct PluginManifest {
     /// Required capabilities
     #[serde(default)]
     pub capabilities: Vec<Capability>,
+
+    /// The script of a JavaScript plugin, a file in its folder; `None` for a
+    /// WebAssembly component.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<String>,
+
+    /// What a script plugin asks for; its capabilities follow from these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<Permission>,
 
     /// Entry point function (WASM export name)
     #[serde(default = "default_entry")]
@@ -85,7 +94,8 @@ fn default_api_version() -> String {
 pub struct LoadedPlugin {
     pub manifest: PluginManifest,
     pub path: PathBuf,
-    pub wasm_bytes: Vec<u8>,
+    /// The component, or the source of a script plugin.
+    pub code: Vec<u8>,
     pub enabled: bool,
     pub instance_id: Uuid,
 }
@@ -101,8 +111,40 @@ impl PluginManifest {
         }
 
         let content = std::fs::read_to_string(&manifest_path)?;
-        let manifest: PluginManifest = toml::from_str(&content)?;
+        let mut manifest: PluginManifest = toml::from_str(&content)?;
+        manifest.take_permissions()?;
         Ok(manifest)
+    }
+
+    /// Check what a script plugin says of itself and set the capabilities its
+    /// permissions need.
+    fn take_permissions(&mut self) -> DexResult<()> {
+        let refuse = |why: String| Err(DexError::plugin(format!("Plugin '{}': {why}", self.name)));
+        let Some(main) = &self.main else {
+            if !self.permissions.is_empty() {
+                return refuse("permissions are for a plugin with `main`".to_string());
+            }
+            return Ok(());
+        };
+        // It is copied and read by this name: nothing outside the folder.
+        if Path::new(main).file_name() != Some(main.as_ref()) || !main.ends_with(".js") {
+            return refuse("`main` is a .js file in the plugin's folder".to_string());
+        }
+        if !self.capabilities.is_empty() {
+            return refuse("a plugin with `main` lists permissions, not capabilities".to_string());
+        }
+        for permission in &self.permissions {
+            match permission.capability() {
+                Some(capability) => self.capabilities.push(capability),
+                None => {
+                    return refuse(format!(
+                        "the permission \"{}\" is not available yet",
+                        permission.name()
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Validate manifest.
@@ -111,6 +153,14 @@ impl PluginManifest {
             return Err(DexError::Plugin {
                 message: "Plugin name cannot be empty".to_string(),
             });
+        }
+        // It names the plugin's folder and files.
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if !self.name.chars().all(plain) {
+            return Err(DexError::plugin(format!(
+                "Plugin name '{}' may hold letters, digits, - and _",
+                self.name
+            )));
         }
 
         if self.version.is_empty() {
@@ -231,11 +281,11 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
                     );
                     continue;
                 }
-                let wasm_path = match resolve_wasm_path(&path, &manifest) {
+                let code_path = match resolve_code_path(&path, &manifest) {
                     Some(p) => p,
                     None => {
                         tracing::warn!(
-                            "WASM file not found for plugin {} in {}",
+                            "No code found for plugin {} in {}",
                             manifest.name,
                             path.display()
                         );
@@ -243,10 +293,10 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
                     }
                 };
 
-                let wasm_bytes = match std::fs::read(&wasm_path) {
+                let code = match std::fs::read(&code_path) {
                     Ok(bytes) => bytes,
                     Err(e) => {
-                        tracing::warn!("Failed to read WASM for plugin {}: {}", manifest.name, e);
+                        tracing::warn!("Failed to read plugin {}: {}", manifest.name, e);
                         continue;
                     }
                 };
@@ -254,7 +304,7 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
                 let loaded = LoadedPlugin {
                     manifest,
                     path,
-                    wasm_bytes,
+                    code,
                     enabled: true, // Default to enabled for direct loading
                     instance_id: Uuid::new_v4(),
                 };
@@ -274,8 +324,11 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
     Ok(loaded_plugins)
 }
 
-/// Resolve the component file for a plugin directory.
-pub fn resolve_wasm_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
+/// The file a plugin's code is in: its script, or its component.
+pub fn resolve_code_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
+    if let Some(main) = &manifest.main {
+        return Some(dir.join(main)).filter(|path| path.is_file());
+    }
     let mut candidates = Vec::new();
     if let Some(name) = &manifest.wasm_file {
         candidates.push(dir.join(name));

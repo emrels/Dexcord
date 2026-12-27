@@ -30,3 +30,10 @@ rcgen = "0.14"
 futures-util = "0.3"
 http = "1.0"
 uuid = "1.0"
+
+# Cranelift compiles plugins when they start: unoptimized it takes seconds.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+
+[profile.dev.package.regalloc2]
+opt-level = 3

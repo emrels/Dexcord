@@ -1,8 +1,9 @@
 // Dexcord plugin API, version 2.
 //
-// DRAFT: nothing in this file is implemented yet. Plugins written today use the
-// WIT contract described in docs/plugin-api.md.
-//
+// Implemented so far: `on` for messageCreate, messageUpdate and messageDelete
+// (with `keep`; `message` and `previousContent` are not filled), `style`, and
+// `log`. Everything else throws "not available yet". Only `.js` files run.
+// docs/plugin-api.md says how to run a plugin.
 // A plugin is a folder holding `dexcord-plugin.toml` and readable TypeScript or
 // JavaScript source. It runs in a sandbox outside Discord. It reacts to events
 // and describes what it wants shown; Dexcord does the drawing. A plugin never
@@ -15,7 +16,7 @@
 //     version = "1.0.0"              # semantic version
 //     description = "Deleted messages stay on screen"
 //     author = "Someone"             # optional
-//     main = "main.ts"               # the file with the default export
+//     main = "main.js"               # the file with the default export
 //     permissions = ["messages", "appearance"]
 //     hosts = []                     # exact host names, only with `network`
 //
@@ -56,8 +57,9 @@ export interface Dexcord {
   /**
    * Register a handler. Handlers are synchronous and run one at a time: Discord
    * waits for `messageDelete` and `messageSend` before it goes on. A handler
-   * that throws or runs longer than 100 ms is treated as if it had done
-   * nothing: its changes are dropped and the event goes on to the next one.
+   * that throws changes nothing about its event (`keep`, `cancel`, `content`),
+   * and one that runs out of its instruction budget restarts the plugin. An
+   * `async` handler counts as returned at its first `await`.
    * In an `async` handler, `keep()`, `cancel()` and setting `content` do
    * nothing after the first `await`, so `fetch` cannot affect the event.
    */
@@ -155,7 +157,7 @@ export interface MessageDelete {
   /**
    * Keep the message on screen: Discord is not told that it was deleted. It
    * stays until Discord loads the channel again. Call it before the handler
-   * returns.
+   * returns. Plugins called after this one are not told of the deletion.
    */
   keep(): void;
 }
@@ -287,8 +289,8 @@ export interface Storage {
 }
 
 /**
- * Never pass message content or anything personal. Logs of a plugin with
- * `messages` or `outgoing` are kept in memory only, not written to disk.
+ * Never pass message content or anything personal. What a plugin with
+ * `messages` or `outgoing` logs is thrown away for now.
  */
 export interface Log {
   info(text: string): void;
