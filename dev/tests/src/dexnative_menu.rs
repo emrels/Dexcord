@@ -214,7 +214,9 @@ fn a_small_panel_carries_no_pile_of_quads() {
         });
         if glass.is_none() {
             small += 1;
-            assert!(quads.len() < 1500, "frame {frame}: {} quads", quads.len());
+            // The wave's tiles are cut apart, so they pile up on nothing.
+            let piled = quads.iter().filter(|q| q.clip.is_none()).count();
+            assert!(piled < 1500, "frame {frame}: {piled} quads");
         }
     }
     assert!(small > 20, "{small}");
@@ -308,7 +310,8 @@ fn the_wave_has_no_bright_front_of_its_own() {
     let inside = |q: &&Quad| {
         let (x, y) = (q.bounds.x + q.bounds.w / 2.0, q.bounds.y + q.bounds.h / 2.0);
         let central = x > 100.0 && x < WIDTH - 100.0 && y > 100.0 && y < HEIGHT - 100.0;
-        q.bounds.w < 200.0 && central
+        // Tiles of the wash have a gradient of their own.
+        q.gradient.is_none() && q.bounds.w < 200.0 && central
     };
     for (age, folding) in [(0.4, 0.0), (3.0, 0.4)] {
         let mut quads = Vec::new();
@@ -326,60 +329,100 @@ fn the_wave_has_no_bright_front_of_its_own() {
     }
 }
 
-#[test]
-fn the_wave_fades_from_its_front_back_to_the_button() {
+/// The tiles the wave is painted with, `age` and `folding` into the animation.
+fn wave(age: f32, folding: f32) -> Vec<Quad> {
     let mut quads = Vec::new();
     Aura {
         size: (WIDTH, HEIGHT),
-        origin: (WIDTH - 230.0, 17.0),
+        origin: ORIGIN,
         palette: Palette::default(),
-        age: 0.6,
+        age,
         flow: 0.0,
         strength: 1.0,
-        folding: 0.0,
+        folding,
     }
     .paint(&mut quads);
-    // Its rings, front first.
-    let rings: Vec<&Quad> = quads.iter().filter(|q| q.border_width > 0.0).collect();
-    let alphas: Vec<f32> = rings.iter().map(|q| q.border_color.a).collect();
-    let peak = (0..alphas.len())
-        .max_by(|a, b| alphas[*a].total_cmp(&alphas[*b]))
-        .expect("no wave");
+    quads
+        .into_iter()
+        .filter(|q| q.gradient.is_some() && q.clip.is_some())
+        .collect()
+}
 
-    assert!(rings.windows(2).all(|w| w[0].bounds.w > w[1].bounds.w));
-    assert!(alphas[0] < alphas[peak] / 4.0, "a lit line leads the wave");
-    assert!(alphas[peak..].windows(2).all(|w| w[0] >= w[1]));
-    assert!(alphas[alphas.len() - 1] < 0.01);
-    assert_ne!(
-        rings[peak].border_color.h,
-        rings[rings.len() - 5].border_color.h
+const ORIGIN: (f32, f32) = (WIDTH - 230.0, 17.0);
+
+/// The wave's color at a point, shaded as GPUI shades a square: across its
+/// side, whatever the angle.
+fn shade(tiles: &[Quad], x: f32, y: f32) -> (f32, f32) {
+    let Some(tile) = tiles.iter().find(|q| {
+        let clip = q.clip.expect("a tile");
+        x >= clip.x && x < clip.x + clip.w && y >= clip.y && y < clip.y + clip.h
+    }) else {
+        return (0.0, 0.0);
+    };
+    let gradient = tile.gradient.expect("a tile");
+    let (sin, cos) = gradient.angle.to_radians().sin_cos();
+    let dx = x - tile.bounds.x - tile.bounds.w / 2.0;
+    let dy = y - tile.bounds.y - tile.bounds.h / 2.0;
+    let t = ((dx * sin - dy * cos) / tile.bounds.w + 0.5).clamp(0.0, 1.0);
+    let alpha = gradient.from.a + (gradient.to.a - gradient.from.a) * t;
+    let hue = gradient.from.h + (gradient.to.h - gradient.from.h) * t;
+    (alpha, hue)
+}
+
+#[test]
+fn the_wave_fades_from_its_front_back_to_the_button() {
+    let tiles = wave(0.6, 0.0);
+    // Along a ray from the button into the window.
+    let ray: Vec<(f32, f32)> = (0..300)
+        .map(|step| step as f32 * 6.0)
+        .map(|d| shade(&tiles, ORIGIN.0 - 0.8 * d, ORIGIN.1 + 0.6 * d))
+        .collect();
+    let peak = (0..ray.len())
+        .max_by(|a, b| ray[*a].0.total_cmp(&ray[*b].0))
+        .expect("no wave");
+    let front = ray.iter().rposition(|s| s.0 > 0.001).expect("no wave");
+
+    assert!(ray[peak].0 > 0.1, "{}", ray[peak].0);
+    assert!(front > peak + 8, "a lit line leads the wave");
+    assert!(
+        ray[front].0 < ray[peak].0 / 4.0,
+        "a lit line leads the wave"
     );
+    // Falls off towards the button, with no steps where tiles meet.
+    assert!(ray[..peak].windows(2).all(|w| w[1].0 >= w[0].0 - 0.01));
+    assert!(ray.windows(2).all(|w| (w[1].0 - w[0].0).abs() < 0.04));
+    assert!(ray[peak / 3].0 < ray[peak].0 / 2.0);
+    assert_ne!(ray[peak].1, ray[peak / 2].1);
+}
+
+#[test]
+fn the_wave_paints_no_pixel_twice() {
+    for (age, folding) in [(0.2, 0.0), (0.6, 0.0), (1.2, 0.0), (5.0, 0.3)] {
+        let tiles = wave(age, folding);
+        let cut: Vec<Rect> = tiles.iter().filter_map(|q| q.clip).collect();
+        for (index, a) in cut.iter().enumerate() {
+            assert!(cut[index + 1..]
+                .iter()
+                .all(|b| (a.x, a.y) != (b.x, b.y) && a.w == 32.0 && b.h == 32.0));
+        }
+        let area: f32 = cut.iter().map(|c| c.w * c.h).sum();
+        assert!(!cut.is_empty() && area < WIDTH * HEIGHT * 1.1, "{area}");
+    }
 }
 
 #[test]
 fn the_wave_comes_back_as_the_menu_closes() {
-    let widest = |folding: f32| {
-        let mut quads = Vec::new();
-        Aura {
-            size: (WIDTH, HEIGHT),
-            origin: (WIDTH - 230.0, 17.0),
-            palette: Palette::default(),
-            age: 5.0,
-            flow: 0.0,
-            strength: 1.0,
-            folding,
-        }
-        .paint(&mut quads);
-        quads
+    let farthest = |folding: f32| {
+        wave(5.0, folding)
             .iter()
-            .filter(|q| q.border_width > 0.0)
-            .map(|q| q.bounds.w)
+            .filter_map(|q| q.clip)
+            .map(|c| (c.x - ORIGIN.0).hypot(c.y - ORIGIN.1))
             .fold(0.0, f32::max)
     };
 
-    assert_eq!(widest(0.0), 0.0, "the open menu keeps no wave");
-    assert!(widest(0.25) > widest(0.5) && widest(0.5) > 0.0);
-    assert_eq!(widest(1.0), 0.0);
+    assert_eq!(farthest(0.0), 0.0, "the open menu keeps no wave");
+    assert!(farthest(0.25) > farthest(0.5) && farthest(0.5) > 0.0);
+    assert_eq!(farthest(1.0), 0.0);
 }
 
 #[test]

@@ -7,10 +7,13 @@ use std::f32::consts::TAU;
 
 /// Seconds the wave needs to leave the window.
 const WAVE: f32 = 1.35;
-/// The wave is a band this deep, in pixels, made of rings that fade from its
-/// front back towards where it started.
+/// The wave is a band this deep, in pixels, fading from its front back towards
+/// where it started.
 const BAND: f32 = 620.0;
-const RINGS: usize = 64;
+/// It is painted as squares of this size, each shaded across by a gradient of
+/// its own, so that no pixel is painted twice. Rings stacked over one another
+/// painted the window dozens of times a frame, which froze a shared screen.
+const TILE: f32 = 32.0;
 
 /// What one frame of the light looks like.
 pub struct Aura {
@@ -78,37 +81,47 @@ impl Aura {
         self.band(self.shore(), returning, self.folding, out);
     }
 
-    /// A band of rings behind `front`, fading back towards where the wave
-    /// started.
+    /// The band behind `front`, fading back towards where the wave started.
     fn band(&self, front: f32, fade: f32, turn: f32, out: &mut Vec<Quad>) {
         let fade = fade * self.strength;
-        if fade <= 0.001 {
+        if fade <= 0.001 || front <= 1.0 {
             return;
         }
-        let step = front.min(BAND) / RINGS as f32;
-        for ring in 0..RINGS {
-            let radius = front - step * ring as f32;
-            if radius <= 1.0 {
-                break;
-            }
+        let depth = front.min(BAND);
+        // Its color at a distance from the origin.
+        let color = |distance: f32| {
             // From `0` at the front to `1` at the back of the band. The very
             // front comes in softly, so that no line leads the wave.
-            let back = (ring as f32 + 0.5) / RINGS as f32;
-            let weight = smooth(0.0, 0.22, back) * (1.0 - back).powf(1.4);
-            let color = self.palette.at(turn + back * 0.7, 0.5 * weight * fade);
-            let area = Rect::new(
-                self.origin.0 - radius,
-                self.origin.1 - radius,
-                radius * 2.0,
-                radius * 2.0,
-            );
-            // A border as wide as the step, so that each ring ends where the
-            // next begins: overlapping ones would draw a line at every join.
-            out.push(
-                Quad::fill(area, Hsla::new(0.0, 0.0, 0.0, 0.0))
-                    .rounded(radius)
-                    .bordered(step.min(radius), color),
-            );
+            let back = ((front - distance) / depth).clamp(0.0, 1.0);
+            // The longer the front takes to come in, the less the tiles'
+            // straight gradients stray from this curve.
+            let weight = smooth(0.0, 0.45, back) * (1.0 - back).powf(1.3);
+            self.palette.at(turn + back * 0.7, 0.7 * weight * fade)
+        };
+        let (width, height) = self.size;
+        for row in 0..(height / TILE).ceil() as usize {
+            for column in 0..(width / TILE).ceil() as usize {
+                let tile = Rect::new(column as f32 * TILE, row as f32 * TILE, TILE, TILE);
+                let (cx, cy) = (tile.x + TILE / 2.0, tile.y + TILE / 2.0);
+                let (x, y) = (cx - self.origin.0, cy - self.origin.1);
+                let distance = x.hypot(y).max(1.0);
+                // How far the tile reaches along the way out from the origin.
+                let span = TILE * (x.abs() + y.abs()) / distance;
+                let (near, far) = (distance - span / 2.0, distance + span / 2.0);
+                if near >= front || far <= front - depth {
+                    continue;
+                }
+                // GPUI runs a gradient across the side of a square, whatever
+                // its angle: a square as wide as the reach, cut to the tile.
+                let area = Rect::new(cx - span / 2.0, cy - span / 2.0, span, span);
+                let angle = x.atan2(-y).to_degrees();
+                let (from, to) = (color(near), color(far));
+                out.push(
+                    Quad::fill(area, from)
+                        .gradient(angle, from, to)
+                        .clipped(tile),
+                );
+            }
         }
     }
 
