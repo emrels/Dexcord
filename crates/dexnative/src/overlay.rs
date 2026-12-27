@@ -2,6 +2,7 @@
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
 mod input;
+mod retheme;
 mod scenes;
 mod window;
 
@@ -12,22 +13,23 @@ use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::panels::Panels;
 use crate::ui::quad::{Primitive, Quad, Rect};
 use crate::ui::text::TextPainter;
-use crate::ui::theme::{Theme, QUAD_SIZE};
 use crate::ui::titlebar::TitleBar;
 use dexcore::{DexError, DexResult};
 use input::window_proc;
 use once_cell::sync::OnceCell;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::Mutex;
+use retheme::{forward, turn_theme};
 use retour::RawDetour;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use window::{client_size, main_window, scale};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+pub use retheme::set_theme;
 pub use scenes::{set_scenes, take_presses};
 pub use window::has_window;
 
@@ -57,11 +59,6 @@ struct State {
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
-static THEME: RwLock<Option<Theme>> = RwLock::new(None);
-/// The themes being changed from and to.
-static CHANGE: Mutex<Option<(Theme, Theme)>> = Mutex::new(None);
-/// Bits of the `f32` saying how far the menu is through that change.
-static CHANGED: AtomicU32 = AtomicU32::new(0x3f80_0000);
 static DETOURS: OnceCell<[RawDetour; 4]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static PUSH: AtomicUsize = AtomicUsize::new(0);
@@ -96,54 +93,6 @@ thread_local! {
 fn failed(message: impl std::fmt::Display) -> DexError {
     DexError::GpuiFfi {
         message: message.to_string(),
-    }
-}
-
-/// Restyle what Discord draws with `theme`. Once the menu is drawn, Discord
-/// bounces over to it in step with the menu; a theme without any replacement
-/// leaves Discord as it is.
-pub fn set_theme(theme: Theme) {
-    if DETOURS.get().is_none() {
-        write_theme(theme);
-        return;
-    }
-    let from = THEME.read().clone().unwrap_or_default();
-    CHANGED.store(0.0f32.to_bits(), Relaxed);
-    write_theme(from.toward(&theme, 0.0));
-    *CHANGE.lock() = Some((from, theme));
-    // Views GPUI has cached keep the colors they were given, so Discord is
-    // asked to draw from scratch for as long as the colors are moving.
-    std::thread::spawn(|| {
-        for _ in 0..300 {
-            std::thread::sleep(Duration::from_millis(16));
-            request_frame();
-            if CHANGE.lock().is_none() {
-                break;
-            }
-        }
-    });
-}
-
-fn write_theme(theme: Theme) {
-    let changes = theme.changes_anything();
-    *THEME.write() = changes.then_some(theme);
-}
-
-/// Give the frame about to be drawn its step of a change of theme.
-fn turn_theme() {
-    let Some(mut change) = CHANGE.try_lock() else {
-        return;
-    };
-    let Some((from, to)) = change.as_ref() else {
-        return;
-    };
-    let done = f32::from_bits(CHANGED.load(Relaxed));
-    write_theme(from.toward(to, done));
-    if done >= 1.0 {
-        *change = None;
-        // Whatever frame this is, one from scratch follows, so that no cached
-        // view keeps a color from the way there.
-        request_frame();
     }
 }
 
@@ -287,27 +236,6 @@ unsafe extern "system-unwind" fn on_push(scene: usize, primitive: *const u8, ord
     unsafe { original(scene, primitive, order) }
 }
 
-/// Hand a primitive of Discord's to GPUI, recolored if a theme says so.
-unsafe fn forward(scene: usize, primitive: *const u8) -> usize {
-    // SAFETY: published by `install` before the detour was enabled.
-    let original: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
-    let theme = THEME.try_read();
-    let Some(theme) = theme.as_ref().and_then(|theme| theme.as_ref()) else {
-        // SAFETY: forwards GPUI's own arguments.
-        return unsafe { original(scene, primitive) };
-    };
-    let mut copy = std::mem::MaybeUninit::<Primitive>::uninit();
-    // SAFETY: GPUI passes a whole primitive, which the callee takes by moving
-    // its bytes, so a recolored copy can stand in for it. Only the bytes a
-    // quad defines are viewed, and `apply` ignores other primitives.
-    unsafe {
-        std::ptr::copy_nonoverlapping(primitive, copy.as_mut_ptr().cast(), size_of::<Primitive>());
-        let scale = f32::from_bits(SCALE.load(Relaxed));
-        theme.apply(&mut *copy.as_mut_ptr().cast::<[u8; QUAD_SIZE]>(), scale);
-        original(scene, copy.as_ptr().cast())
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 unsafe extern "system-unwind" fn on_draw_roots(
     a: usize,
@@ -388,8 +316,7 @@ fn paint_frame() {
         1.0 / 240.0
     };
     let moving = state.menu.tick(elapsed.min(longest));
-    let changed = state.menu.theme_change().unwrap_or(1.0);
-    CHANGED.store(changed.to_bits(), Relaxed);
+    retheme::reached(state.menu.theme_change().unwrap_or(1.0));
 
     let State {
         menu, panels, text, ..

@@ -72,13 +72,15 @@ impl Aura {
         (self.reach() + 120.0) * (0.55 * t + 0.45 * (1.0 - (1.0 - t).powi(3)))
     }
 
-    /// The wave goes out as the menu opens and comes back as it closes.
+    /// The wave goes out as the menu opens and comes back as it closes: one
+    /// band either way, which turns round where the closing catches it.
     fn wave(&self, out: &mut Vec<Quad>) {
         let leaving = (1.0 - smooth(0.7 * WAVE, 1.1 * WAVE, self.age))
             * (1.0 - smooth(0.0, 0.25, self.folding));
-        self.band(self.front(self.age), leaving, self.age * 0.5, out);
         let returning = smooth(0.0, 0.2, self.folding) * (1.0 - smooth(0.7, 0.85, self.folding));
-        self.band(self.shore(), returning, self.folding, out);
+        let front = self.front(self.age).min(self.shore());
+        let turn = self.age * 0.5 + self.folding;
+        self.band(front, leaving.max(returning), turn, out);
     }
 
     /// The band behind `front`, fading back towards where the wave started.

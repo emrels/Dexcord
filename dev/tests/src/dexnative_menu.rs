@@ -1,16 +1,15 @@
 //! Management menu behavior, its light and the primitive encoding.
 
-use dexnative::ui::aura::Aura;
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow, REST_AFTER, TITLE_BAR};
 use dexnative::ui::palette::Palette;
 use dexnative::ui::quad::{Hsla, Quad, Rect};
 use dexnative::ui::settings_page::{Control, Setting};
 use dexnative::ui::text::TextPainter;
 
-const WIDTH: f32 = 1920.0;
-const HEIGHT: f32 = 1080.0;
+pub(crate) const WIDTH: f32 = 1920.0;
+pub(crate) const HEIGHT: f32 = 1080.0;
 
-fn plugin(name: &str, description: &str, enabled: bool) -> PluginRow {
+pub(crate) fn plugin(name: &str, description: &str, enabled: bool) -> PluginRow {
     PluginRow {
         name: name.into(),
         description: description.into(),
@@ -19,17 +18,17 @@ fn plugin(name: &str, description: &str, enabled: bool) -> PluginRow {
     }
 }
 
-fn menu_of(rows: Vec<PluginRow>) -> Menu {
+pub(crate) fn menu_of(rows: Vec<PluginRow>) -> Menu {
     let mut menu = Menu::new(rows);
     menu.set_viewport(WIDTH, HEIGHT);
     menu
 }
 
-fn menu() -> Menu {
+pub(crate) fn menu() -> Menu {
     menu_of(vec![plugin("logger", "Logs metadata", true)])
 }
 
-fn run(menu: &mut Menu, seconds: f32) -> bool {
+pub(crate) fn run(menu: &mut Menu, seconds: f32) -> bool {
     let mut moving = false;
     for _ in 0..(seconds * 60.0) as usize {
         moving = menu.tick(1.0 / 60.0);
@@ -37,18 +36,18 @@ fn run(menu: &mut Menu, seconds: f32) -> bool {
     moving
 }
 
-fn painter() -> TextPainter {
+pub(crate) fn painter() -> TextPainter {
     let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf").unwrap();
     TextPainter::new(&font).unwrap()
 }
 
-fn paint(menu: &Menu, text: &mut TextPainter) -> Vec<Quad> {
+pub(crate) fn paint(menu: &Menu, text: &mut TextPainter) -> Vec<Quad> {
     let mut quads = Vec::new();
     menu.paint(text, &mut quads);
     quads
 }
 
-fn open(menu: &mut Menu) {
+pub(crate) fn open(menu: &mut Menu) {
     let button = menu.button_rect();
     menu.click(button.x + 1.0, button.y + 1.0);
     run(menu, 2.0);
@@ -133,136 +132,6 @@ fn closing_ends_the_animation_and_leaves_only_the_button() {
 }
 
 #[test]
-fn every_frame_from_opening_to_closed_stays_affordable() {
-    let mut menu = menu().with_themes(vec!["Default".into(), "Forest".into()], 0);
-    let mut text = painter();
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
-    let mut most = 0;
-    for frame in 0..180 {
-        if frame == 80 {
-            let chip = menu.theme_rect(1);
-            menu.click(chip.x + 1.0, chip.y + 1.0);
-        }
-        if frame == 120 {
-            menu.close();
-        }
-        menu.tick(1.0 / 60.0);
-        most = most.max(paint(&menu, &mut text).len());
-    }
-
-    assert!(most < 9000, "{most} quads");
-    assert!(menu.is_only_a_button());
-}
-
-/// The glass of the panel among what was painted.
-fn glass(quads: &[Quad]) -> Rect {
-    quads
-        .iter()
-        .find(|q| {
-            let plain = q.blur.is_none() && q.gradient.is_none() && q.radius > 0.0;
-            let below_bar = q.bounds.y > TITLE_BAR;
-            plain && below_bar && q.bounds.w > 20.0 && q.bounds.h > 20.0 && q.bounds.w < WIDTH
-        })
-        .expect("no panel")
-        .bounds
-}
-
-#[test]
-fn the_panel_comes_out_of_the_button_and_lands_in_place() {
-    let mut menu = menu();
-    let mut text = painter();
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
-
-    run(&mut menu, 0.08);
-    let leaving = glass(&paint(&menu, &mut text));
-    run(&mut menu, 1.0);
-    let landed = glass(&paint(&menu, &mut text));
-
-    let rest = menu.panel_rect();
-    assert!(leaving.w < rest.w / 2.0, "{leaving:?}");
-    assert!(leaving.y + leaving.h / 2.0 < rest.y, "{leaving:?}");
-    assert_eq!(landed, rest);
-}
-
-#[test]
-fn a_small_panel_carries_no_pile_of_quads() {
-    let mut menu = menu();
-    let mut text = painter();
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
-    let mut small = 0;
-    for frame in 0..150 {
-        if frame == 90 {
-            menu.close();
-        }
-        menu.tick(1.0 / 120.0);
-        if menu.is_only_a_button() {
-            break;
-        }
-        let quads = paint(&menu, &mut text);
-        assert!(quads.iter().all(Quad::shows));
-        // GPUI sorts overlapping quads slowly: a shrunken panel must not
-        // bring its text along.
-        let panel = menu.panel_rect();
-        // The window's dim is as plain as the glass, but has square corners.
-        let glass = quads.iter().find(|q| {
-            let plain = q.gradient.is_none() && q.blur.is_none() && q.radius > 0.0;
-            // The wave's rings are empty inside.
-            plain && q.background.a > 0.0 && q.bounds.w > panel.w * 0.9 && q.bounds.w < WIDTH
-        });
-        if glass.is_none() {
-            small += 1;
-            // The wave's tiles are cut apart, so they pile up on nothing.
-            let piled = quads.iter().filter(|q| q.clip.is_none()).count();
-            assert!(piled < 1500, "frame {frame}: {piled} quads");
-        }
-    }
-    assert!(small > 20, "{small}");
-}
-
-#[test]
-fn a_closing_menu_takes_no_input_while_it_folds_away() {
-    let mut menu = menu();
-    let mut text = painter();
-    open(&mut menu);
-    let whole = glass(&paint(&menu, &mut text));
-
-    menu.close();
-    run(&mut menu, 0.2);
-
-    assert!(!menu.is_open() && !menu.is_only_a_button());
-    assert!(!menu.takes_key(0x100, 0x41));
-    assert!(!menu.captures(10.0, 900.0));
-    assert!(glass(&paint(&menu, &mut text)).w < whole.w);
-}
-
-#[test]
-fn pressing_the_button_again_catches_a_closing_menu() {
-    let mut menu = menu();
-    let mut text = painter();
-    open(&mut menu);
-    menu.close();
-    run(&mut menu, 0.25);
-
-    let folded = glass(&paint(&menu, &mut text));
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
-    assert!(menu.is_open());
-    // It goes on from the size it had, with no jump.
-    menu.tick(1.0 / 120.0);
-    let turning = glass(&paint(&menu, &mut text));
-    assert!(
-        (turning.w - folded.w).abs() < 30.0,
-        "{folded:?} {turning:?}"
-    );
-    run(&mut menu, 1.0);
-
-    assert_eq!(glass(&paint(&menu, &mut text)), menu.panel_rect());
-}
-
-#[test]
 fn themes_share_a_line() {
     let names = ["Default", "Midnight", "Forest", "Rose", "Amber"];
     let mut menu = menu().with_themes(names.map(String::from).to_vec(), 0);
@@ -271,158 +140,6 @@ fn themes_share_a_line() {
 
     assert_eq!(menu.theme_rect(0).y, menu.theme_rect(4).y);
     assert!(panel.contains(menu.theme_rect(4).x, menu.theme_rect(4).y));
-}
-
-#[test]
-fn edges_light_up_only_once_the_wave_reaches_them() {
-    // Lights of the window border on its right and on its left edge.
-    let lit = |age: f32| {
-        let mut quads = Vec::new();
-        Aura {
-            size: (WIDTH, HEIGHT),
-            origin: (WIDTH - 230.0, 17.0),
-            palette: Palette::default(),
-            age,
-            flow: 0.0,
-            strength: 1.0,
-            folding: 0.0,
-        }
-        .paint(&mut quads);
-        let at = |x: f32| {
-            quads
-                .iter()
-                .filter(|q| q.blur == Some(8.0))
-                .filter(|q| (q.bounds.x + q.bounds.w / 2.0 - x).abs() < 1.0)
-                .count()
-        };
-        (at(WIDTH), at(0.0))
-    };
-
-    let (right, left) = lit(0.25);
-    assert!(right > 0 && left == 0, "{right} {left}");
-    let (right, left) = lit(2.0);
-    assert!(right > 0 && left > 0);
-}
-
-#[test]
-fn the_wave_has_no_bright_front_of_its_own() {
-    // Lights away from the window's edges, opening or closing.
-    let inside = |q: &&Quad| {
-        let (x, y) = (q.bounds.x + q.bounds.w / 2.0, q.bounds.y + q.bounds.h / 2.0);
-        let central = x > 100.0 && x < WIDTH - 100.0 && y > 100.0 && y < HEIGHT - 100.0;
-        // Tiles of the wash have a gradient of their own.
-        q.gradient.is_none() && q.bounds.w < 200.0 && central
-    };
-    for (age, folding) in [(0.4, 0.0), (3.0, 0.4)] {
-        let mut quads = Vec::new();
-        Aura {
-            size: (WIDTH, HEIGHT),
-            origin: (WIDTH - 230.0, 17.0),
-            palette: Palette::default(),
-            age,
-            flow: 0.0,
-            strength: 1.0,
-            folding,
-        }
-        .paint(&mut quads);
-        assert_eq!(quads.iter().filter(inside).count(), 0, "{age} {folding}");
-    }
-}
-
-/// The tiles the wave is painted with, `age` and `folding` into the animation.
-fn wave(age: f32, folding: f32) -> Vec<Quad> {
-    let mut quads = Vec::new();
-    Aura {
-        size: (WIDTH, HEIGHT),
-        origin: ORIGIN,
-        palette: Palette::default(),
-        age,
-        flow: 0.0,
-        strength: 1.0,
-        folding,
-    }
-    .paint(&mut quads);
-    quads
-        .into_iter()
-        .filter(|q| q.gradient.is_some() && q.clip.is_some())
-        .collect()
-}
-
-const ORIGIN: (f32, f32) = (WIDTH - 230.0, 17.0);
-
-/// The wave's color at a point, shaded as GPUI shades a square: across its
-/// side, whatever the angle.
-fn shade(tiles: &[Quad], x: f32, y: f32) -> (f32, f32) {
-    let Some(tile) = tiles.iter().find(|q| {
-        let clip = q.clip.expect("a tile");
-        x >= clip.x && x < clip.x + clip.w && y >= clip.y && y < clip.y + clip.h
-    }) else {
-        return (0.0, 0.0);
-    };
-    let gradient = tile.gradient.expect("a tile");
-    let (sin, cos) = gradient.angle.to_radians().sin_cos();
-    let dx = x - tile.bounds.x - tile.bounds.w / 2.0;
-    let dy = y - tile.bounds.y - tile.bounds.h / 2.0;
-    let t = ((dx * sin - dy * cos) / tile.bounds.w + 0.5).clamp(0.0, 1.0);
-    let alpha = gradient.from.a + (gradient.to.a - gradient.from.a) * t;
-    let hue = gradient.from.h + (gradient.to.h - gradient.from.h) * t;
-    (alpha, hue)
-}
-
-#[test]
-fn the_wave_fades_from_its_front_back_to_the_button() {
-    let tiles = wave(0.6, 0.0);
-    // Along a ray from the button into the window.
-    let ray: Vec<(f32, f32)> = (0..300)
-        .map(|step| step as f32 * 6.0)
-        .map(|d| shade(&tiles, ORIGIN.0 - 0.8 * d, ORIGIN.1 + 0.6 * d))
-        .collect();
-    let peak = (0..ray.len())
-        .max_by(|a, b| ray[*a].0.total_cmp(&ray[*b].0))
-        .expect("no wave");
-    let front = ray.iter().rposition(|s| s.0 > 0.001).expect("no wave");
-
-    assert!(ray[peak].0 > 0.1, "{}", ray[peak].0);
-    assert!(front > peak + 8, "a lit line leads the wave");
-    assert!(
-        ray[front].0 < ray[peak].0 / 4.0,
-        "a lit line leads the wave"
-    );
-    // Falls off towards the button, with no steps where tiles meet.
-    assert!(ray[..peak].windows(2).all(|w| w[1].0 >= w[0].0 - 0.01));
-    assert!(ray.windows(2).all(|w| (w[1].0 - w[0].0).abs() < 0.04));
-    assert!(ray[peak / 3].0 < ray[peak].0 / 2.0);
-    assert_ne!(ray[peak].1, ray[peak / 2].1);
-}
-
-#[test]
-fn the_wave_paints_no_pixel_twice() {
-    for (age, folding) in [(0.2, 0.0), (0.6, 0.0), (1.2, 0.0), (5.0, 0.3)] {
-        let tiles = wave(age, folding);
-        let cut: Vec<Rect> = tiles.iter().filter_map(|q| q.clip).collect();
-        for (index, a) in cut.iter().enumerate() {
-            assert!(cut[index + 1..]
-                .iter()
-                .all(|b| (a.x, a.y) != (b.x, b.y) && a.w == 32.0 && b.h == 32.0));
-        }
-        let area: f32 = cut.iter().map(|c| c.w * c.h).sum();
-        assert!(!cut.is_empty() && area < WIDTH * HEIGHT * 1.1, "{area}");
-    }
-}
-
-#[test]
-fn the_wave_comes_back_as_the_menu_closes() {
-    let farthest = |folding: f32| {
-        wave(5.0, folding)
-            .iter()
-            .filter_map(|q| q.clip)
-            .map(|c| (c.x - ORIGIN.0).hypot(c.y - ORIGIN.1))
-            .fold(0.0, f32::max)
-    };
-
-    assert_eq!(farthest(0.0), 0.0, "the open menu keeps no wave");
-    assert!(farthest(0.25) > farthest(0.5) && farthest(0.5) > 0.0);
-    assert_eq!(farthest(1.0), 0.0);
 }
 
 #[test]
