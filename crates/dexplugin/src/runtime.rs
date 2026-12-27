@@ -537,6 +537,15 @@ impl PluginInstance {
             .map_err(|e| DexError::plugin(format!("Function '{func_name}' not found: {e:#}")))
     }
 
+    /// Whether the plugin's manifest asks for `capability`.
+    pub fn has_capability(&self, capability: Capability) -> bool {
+        self.store
+            .data()
+            .manifest
+            .capabilities
+            .contains(&capability)
+    }
+
     /// Whether the plugin takes calls to a function with the given name.
     pub fn has_export(&mut self, func_name: &str) -> bool {
         // A stopped plugin takes no more events.

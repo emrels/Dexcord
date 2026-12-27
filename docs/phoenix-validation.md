@@ -76,7 +76,7 @@ Expected: `config.toml` contains `bind_addr`, `port`, and the two absolute paths
 
 ## Step 3: Build and install the gateway test fixture plugin
 
-The `plugins/dexcord-gateway-test` fixture plugin proves harmless Gateway frame modification and suppression. Phoenix receives its server-to-client Gateway stream as compressed binary frames, which the proxy passes through without altering their frame type, so the fixture operates on client-to-server text frames:
+The `plugins/dexcord-gateway-test` fixture plugin proves harmless Gateway frame modification and suppression. Phoenix receives its server-to-client Gateway stream compressed; the proxy unpacks and repacks it while a `gateway` plugin runs, but the fixture operates on client-to-server text frames:
 
 - Client-to-server Heartbeat frames (`op: 1`, and Phoenix's `op: 40` QoS Heartbeat) get a `dexcord_test: true` marker field added. The connection remains valid; the modification is visible in the byte-length log line.
 - The client-to-server session time-spent update (`op: 41`, sent by Phoenix on connect) is suppressed, as are `TYPING_START` dispatch frames if a client sends them. The client still logs in normally; the suppression is visible in the plugin's metadata log line.
@@ -270,7 +270,7 @@ Repeat once with `--no-plugins` to confirm minimal safe mode starts the proxy wi
 | Preflight succeeds, but Phoenix fails TLS right after CONNECT | Phoenix-specific trust or certificate pinning. Record the exact error type/code from Phoenix and the matching proxy connection error (redacted), and mark pinning as blocking/inconclusive. Do not disable verification or patch Phoenix. |
 | `Gateway connection` appears but no `Gateway frame` lines | Confirm `RUST_LOG=debug` was set in Terminal 1 before starting the proxy; wait for login to complete; check for read errors or disconnects in the proxy log. |
 | Plugin load error mentioning component/instantiation | The plugin needs a Component Model component. Re-run the `wasm-tools component new` and `wasm-tools validate` steps, confirm the installed `plugin.wasm` is the component (header starts `00 61 73 6d 0d 00 01 00`), and confirm the manifest is in `<Data>\plugins\dexcord-gateway-test\`. |
-| No plugin modification/suppression lines | Confirm the proxy was started without `--no-plugins`, `dexcli plugin info dexcord-gateway-test` reports the plugin, and `RUST_LOG` is at least `info`. `c2s op=41` suppression appears on connect/login; wait for a heartbeat (about 41 seconds) for `c2s op=40` (or `op=1`) modification. Server-to-client frames are compressed binary and are passed through unchanged. |
+| No plugin modification/suppression lines | Confirm the proxy was started without `--no-plugins`, `dexcli plugin info dexcord-gateway-test` reports the plugin, and `RUST_LOG` is at least `info`. `c2s op=41` suppression appears on connect/login; wait for a heartbeat (about 41 seconds) for `c2s op=40` (or `op=1`) modification. Of server-to-client messages only message events are shown to plugins, and the fixture leaves them alone. |
 | Gateway tunnel fails upstream | Check network/VPN/proxy environment, system time (certificate validity is 2025–2035 for the CA and 2025–2028 for leaves), and the exact upstream error line. |
 | REST requests fail or hang | Record method, host, status/error type, and only a redacted path if needed; check whether the client still works without the proxy. |
 | Phoenix does not accept `--proxy-server` | Use the temporary Windows system proxy option (or record that proxy routing could not be established). |

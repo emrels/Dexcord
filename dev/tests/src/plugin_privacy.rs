@@ -381,3 +381,43 @@ async fn a_plugin_is_given_nothing_of_a_binary_frame() {
         .await;
     assert!(matches!(action, InterceptAction::Suppress), "{action:?}");
 }
+
+#[tokio::test]
+async fn the_server_stream_is_opened_only_for_a_gateway_plugin() {
+    let body = "(i32.const 0)";
+    let gateway = component("on-gateway-message", &["direction", "payload"], "", body);
+    let gateway = interceptor(Capability::Gateway, &gateway).await;
+    assert!(gateway.reads_server_messages().await);
+
+    let rest = component("on-rest-request", &["json"], "", body);
+    let rest = interceptor(Capability::Rest, &rest).await;
+    assert!(!rest.reads_server_messages().await);
+    assert!(!PluginProxyInterceptor::new().reads_server_messages().await);
+}
+
+#[tokio::test]
+async fn an_export_alone_does_not_give_a_plugin_the_traffic() {
+    // Answers nothing, which would suppress a message it was given.
+    let wat = component(
+        "on-gateway-message",
+        &["direction", "payload"],
+        "",
+        "(i32.const 0)",
+    );
+    for capability in [Capability::Rest, Capability::Ui] {
+        let plugin = interceptor(capability, &wat).await;
+        let message = Message::Text(r#"{"op":0,"t":"MESSAGE_CREATE","d":{}}"#.into());
+        let action = plugin
+            .on_gateway_message(frame(GatewayDirection::ServerToClient, message))
+            .await;
+        assert!(
+            !matches!(action, InterceptAction::Suppress),
+            "{capability:?}"
+        );
+    }
+
+    let wat = component("on-rest-request", &["json"], SEEN, &answer(SEEN.len()));
+    let plugin = interceptor(Capability::Gateway, &wat).await;
+    let after = sent(&plugin, request("GET", "/api/v9/channels/1", &[])).await;
+    assert!(after.headers.get("x-saw").is_none());
+}

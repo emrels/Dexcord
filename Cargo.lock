@@ -835,6 +835,7 @@ dependencies = [
  "base64 0.22.1",
  "dexcore",
  "dexplugin",
+ "flate2",
  "futures-util",
  "http",
  "once_cell",
@@ -852,6 +853,7 @@ dependencies = [
  "url",
  "webpki-roots",
  "windows",
+ "zstd",
 ]
 
 [[package]]

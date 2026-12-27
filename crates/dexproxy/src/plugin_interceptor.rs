@@ -33,6 +33,10 @@ struct Slot {
     instance: Arc<Mutex<PluginInstance>>,
     name: String,
     scene: SharedScene,
+    /// Whether it may see Gateway messages.
+    reads_gateway: bool,
+    /// Whether it may see REST requests and answers.
+    reads_rest: bool,
     /// What it was started from; `None` for one handed in as an instance.
     origin: Option<Arc<Origin>>,
 }
@@ -56,6 +60,8 @@ impl PluginProxyInterceptor {
     /// Add a plugin instance to the interceptor.
     pub fn add_plugin(&mut self, instance: PluginInstance) {
         let slot = Slot {
+            reads_gateway: instance.has_capability(Capability::Gateway),
+            reads_rest: instance.has_capability(Capability::Rest),
             name: instance.manifest_name().to_string(),
             scene: instance.scene(),
             instance: Arc::new(Mutex::new(instance)),
@@ -117,6 +123,8 @@ impl PluginProxyInterceptor {
                 continue;
             }
 
+            let reads_gateway = capabilities.contains(&Capability::Gateway);
+            let reads_rest = capabilities.contains(&Capability::Rest);
             let origin = Origin {
                 wasm: plugin.wasm_bytes.clone(),
                 settings: settings.clone(),
@@ -136,6 +144,8 @@ impl PluginProxyInterceptor {
                     next.push(Slot {
                         scene: instance.scene(),
                         instance: Arc::new(Mutex::new(instance)),
+                        reads_gateway,
+                        reads_rest,
                         name,
                         origin: Some(Arc::new(origin)),
                     });
@@ -185,9 +195,11 @@ impl PluginProxyInterceptor {
         }
     }
 
-    async fn instances(&self) -> Vec<Arc<Mutex<PluginInstance>>> {
+    /// The running plugins that `may` see a kind of traffic.
+    async fn instances(&self, may: fn(&Slot) -> bool) -> Vec<Arc<Mutex<PluginInstance>>> {
         let plugins = self.plugins.read().await;
-        plugins.iter().map(|slot| slot.instance.clone()).collect()
+        let allowed = plugins.iter().filter(|slot| may(slot));
+        allowed.map(|slot| slot.instance.clone()).collect()
     }
 }
 
@@ -198,13 +210,20 @@ impl Default for PluginProxyInterceptor {
 }
 
 impl ProxyInterceptor for PluginProxyInterceptor {
+    fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            let plugins = self.plugins.read().await;
+            plugins.iter().any(|slot| slot.reads_gateway)
+        })
+    }
+
     fn on_gateway_message(
         &self,
         msg: GatewayMessage,
     ) -> BoxFuture<'_, InterceptAction<tokio_tungstenite::tungstenite::Message>> {
         Box::pin(async move {
             let mut current_frame = msg.frame;
-            let plugins = self.instances().await;
+            let plugins = self.instances(|slot| slot.reads_gateway).await;
 
             // Close/frame messages bypass plugin interception.
             if matches!(
@@ -336,7 +355,7 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 return RestRequestAction::Pass;
             }
             let mut current_req = req;
-            let plugins = self.instances().await;
+            let plugins = self.instances(|slot| slot.reads_rest).await;
 
             for plugin_lock in plugins {
                 let mut plugin = plugin_lock.lock().await;
@@ -380,7 +399,7 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 return RestResponseAction::Pass;
             }
             let mut current_resp = resp;
-            let plugins = self.instances().await;
+            let plugins = self.instances(|slot| slot.reads_rest).await;
 
             for plugin_lock in plugins {
                 let mut plugin = plugin_lock.lock().await;

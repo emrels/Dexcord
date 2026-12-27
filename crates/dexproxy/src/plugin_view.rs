@@ -91,6 +91,32 @@ pub(crate) fn carries_token(direction: GatewayDirection, text: &str) -> bool {
     }
 }
 
+/// Whether a message from the server is about a chat message. Only these are
+/// shown of the compressed stream: the rest carries sessions, account details
+/// and much else no feature needs yet.
+pub(crate) fn is_message_event(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Frame {
+        t: Option<String>,
+    }
+    serde_json::from_str::<Frame>(text).is_ok_and(|frame| {
+        matches!(
+            frame.t.as_deref(),
+            Some("MESSAGE_CREATE" | "MESSAGE_UPDATE" | "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK")
+        )
+    })
+}
+
+/// Whether a changed message is still the same one to the client: it counts
+/// dispatches by `s` and reads them by `op` and `t`.
+pub(crate) fn same_dispatch(original: &str, changed: &str) -> bool {
+    let head = |text: &str| {
+        let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
+        Some(["op", "t", "s"].map(|key| value.get(key).cloned()))
+    };
+    head(changed).is_some_and(|changed| Some(changed) == head(original))
+}
+
 /// The JSON a plugin is given for a request.
 pub(crate) fn request_json(req: &RestRequest) -> String {
     serde_json::json!({
