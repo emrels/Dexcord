@@ -17,6 +17,7 @@ pub fn set_scenes(scenes: Vec<PluginScene>) {
         if latest.0 == scenes {
             return;
         }
+        super::styles::set(&scenes);
         *latest = (scenes, true);
     }
     super::request_frame();

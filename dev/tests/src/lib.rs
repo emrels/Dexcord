@@ -27,6 +27,9 @@ mod dexnative_menu;
 #[cfg(test)]
 mod dexnative_motion;
 #[cfg(test)]
+mod dexnative_rules;
+
+#[cfg(test)]
 mod dexnative_scale;
 #[cfg(test)]
 mod dexnative_settings;

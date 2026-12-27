@@ -62,7 +62,8 @@ fn exchange() -> std::io::Result<()> {
         let mut scenes = reply.scenes;
         scenes.retain(|scene| {
             let panels = scene.panels.clone();
-            Scene { panels }.check().is_ok()
+            let styles = scene.styles.clone();
+            Scene { panels, styles }.check().is_ok()
         });
         overlay::set_scenes(scenes);
         std::thread::sleep(INTERVAL);

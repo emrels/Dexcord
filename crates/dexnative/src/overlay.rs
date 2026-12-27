@@ -4,6 +4,7 @@
 mod input;
 mod retheme;
 mod scenes;
+mod styles;
 mod window;
 
 use crate::audio;
@@ -59,7 +60,7 @@ struct State {
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
-static DETOURS: OnceCell<[RawDetour; 4]> = OnceCell::new();
+static DETOURS: OnceCell<[RawDetour; 5]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static PUSH: AtomicUsize = AtomicUsize::new(0);
 static DRAW_ROOTS: AtomicUsize = AtomicUsize::new(0);
@@ -113,6 +114,7 @@ pub fn install(
     let push = base + build.push_primitive;
     let window_draw = base + build.window_draw;
     let set_dirty = base + build.set_dirty;
+    let compute_style = base + build.compute_style;
 
     for (address, expected) in [
         (draw_roots, build.draw_roots_prologue),
@@ -120,6 +122,7 @@ pub fn install(
         (push, build.push_prologue),
         (window_draw, build.window_draw_prologue),
         (set_dirty, build.set_dirty_prologue),
+        (compute_style, build.compute_style_prologue),
     ] {
         // SAFETY: the address lies in the code of the hash-verified executable.
         let actual = unsafe { std::slice::from_raw_parts(address as *const u8, expected.len()) };
@@ -143,6 +146,9 @@ pub fn install(
     FORCE_FRAME.store(build.force_frame, Relaxed);
     SET_DIRTY.store(set_dirty, Relaxed);
     INVALIDATOR.store(build.invalidator, Relaxed);
+    styles::ELEMENT_ID.store(build.element_id, Relaxed);
+    styles::IMAGE[0].store(base, Relaxed);
+    styles::IMAGE[1].store(base + image_size(base), Relaxed);
 
     // SAFETY: every target is verified function entries and each replacement
     // has the target's calling convention and arguments.
@@ -161,11 +167,23 @@ pub fn install(
             on_window_draw as DrawFn as *const (),
         )
         .map_err(failed)?;
+        let style_detour = RawDetour::new(
+            compute_style as *const (),
+            styles::on_compute_style as DrawFn as *const (),
+        )
+        .map_err(failed)?;
+        styles::COMPUTE_STYLE.store(style_detour.trampoline() as *const () as usize, Relaxed);
         WINDOW_DRAW.store(window_detour.trampoline() as *const () as usize, Relaxed);
         INSERT.store(insert_detour.trampoline() as *const () as usize, Relaxed);
         PUSH.store(push_detour.trampoline() as *const () as usize, Relaxed);
         DRAW_ROOTS.store(roots_detour.trampoline() as *const () as usize, Relaxed);
-        [insert_detour, push_detour, roots_detour, window_detour]
+        [
+            insert_detour,
+            push_detour,
+            roots_detour,
+            window_detour,
+            style_detour,
+        ]
     };
     DETOURS.get_or_init(|| detours);
     // SAFETY: the string is a valid, terminated UTF-16 literal.
@@ -191,6 +209,14 @@ pub fn install(
     }
     request_frame();
     Ok(())
+}
+
+/// `SizeOfImage` of the module loaded at `base`.
+fn image_size(base: usize) -> usize {
+    // SAFETY: `base` is the loaded executable, which starts with its headers.
+    let headers = unsafe { ((base + 0x3c) as *const u32).read_unaligned() } as usize;
+    // SAFETY: as above; the field lies in the optional header of a PE64 image.
+    unsafe { ((base + headers + 0x50) as *const u32).read_unaligned() as usize }
 }
 
 #[allow(non_camel_case_types)]
@@ -282,6 +308,8 @@ unsafe extern "system-unwind" fn on_window_draw(
     PAINTED.store(false, Relaxed);
     // SAFETY: published by `install` before the detour was enabled.
     let original: DrawFn = unsafe { std::mem::transmute(WINDOW_DRAW.load(Relaxed)) };
+    // A panic of ours must not unwind into Discord.
+    let _ = std::panic::catch_unwind(styles::begin_frame);
     // SAFETY: forwards GPUI's own register and stack arguments.
     let result = unsafe { original(window, b, c, d, e, f, g, h) };
     // Only now, after GPUI has cleared the flag for the finished frame. The

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Longest scene a plugin may hand over, in bytes.
 pub const MAX_SCENE_BYTES: usize = 64 * 1024;
 const MAX_PANELS: usize = 8;
+const MAX_STYLES: usize = 256;
 const MAX_ITEMS: usize = 256;
 const MAX_TEXT: usize = 200;
 /// Largest length or offset, in logical pixels.
@@ -18,6 +19,31 @@ const MAX_LENGTH: f32 = 8192.0;
 pub struct Scene {
     #[serde(default)]
     pub panels: Vec<Panel>,
+    #[serde(default)]
+    pub styles: Vec<StyleRule>,
+}
+
+/// What a style rule applies to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Target {
+    /// Every element of Discord's with this name.
+    Element(String),
+    /// One message on screen, by its id.
+    Message(String),
+}
+
+/// A change to the look of something of Discord's own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StyleRule {
+    pub target: Target,
+    /// Take it out of the window.
+    #[serde(default)]
+    pub hidden: bool,
+    /// `#rrggbb` or `#rrggbbaa`.
+    #[serde(default)]
+    pub background: Option<String>,
 }
 
 /// The corner (or middle) of the window a panel is placed from.
@@ -112,6 +138,19 @@ impl Scene {
         if scene.panels.len() > MAX_PANELS {
             return refuse("more than 8 panels");
         }
+        if scene.styles.len() > MAX_STYLES {
+            return refuse("more than 256 style rules");
+        }
+        for rule in &scene.styles {
+            match &rule.target {
+                Target::Element(name) => check_text(name)?,
+                Target::Message(id) if id.parse::<u64>().is_err() => {
+                    return refuse("a message id is a number");
+                }
+                Target::Message(_) => {}
+            }
+            check_color(rule.background.as_deref())?;
+        }
         if scene.panels.iter().map(|p| p.items.len()).sum::<usize>() > MAX_ITEMS {
             return refuse("more than 256 items");
         }
@@ -205,11 +244,13 @@ pub fn rgba(color: &str) -> Option<[f32; 4]> {
     Some(out)
 }
 
-/// One plugin's panels, as the native layer receives them.
+/// One plugin's panels and style rules, as the native layer receives them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginScene {
     pub plugin: String,
     pub panels: Vec<Panel>,
+    #[serde(default)]
+    pub styles: Vec<StyleRule>,
 }
 
 /// A button the user pressed.
