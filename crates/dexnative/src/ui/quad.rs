@@ -151,6 +151,29 @@ impl Quad {
         self
     }
 
+    /// Move the quad as if its surroundings were shrunk by `factor` around
+    /// `from` and that point then put at `to`.
+    pub fn transformed(self, from: (f32, f32), to: (f32, f32), factor: f32) -> Self {
+        let mut quad = self.scaled(factor);
+        let (dx, dy) = (to.0 - from.0 * factor, to.1 - from.1 * factor);
+        quad.bounds.x += dx;
+        quad.bounds.y += dy;
+        if let Some(clip) = &mut quad.clip {
+            clip.x += dx;
+            clip.y += dy;
+        }
+        quad
+    }
+
+    /// Whether any of it can be seen.
+    pub fn shows(&self) -> bool {
+        let fill = match self.gradient {
+            Some(Gradient { from, to, .. }) => from.a > 0.0 || to.a > 0.0,
+            None => self.background.a > 0.0,
+        };
+        fill || (self.border_width > 0.0 && self.border_color.a > 0.0)
+    }
+
     /// Encode as the primitive GPUI expects, clipped to `mask`.
     pub fn to_primitive(&self, mask: Rect) -> Primitive {
         let mut bytes = [0u8; PRIMITIVE_SIZE];

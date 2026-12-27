@@ -1,6 +1,7 @@
 //! The page of one plugin's settings: its controls, layout, input and look.
 
-use super::menu::{Menu, MenuAction, PADDING, ROW};
+use super::layout::{PADDING, ROW};
+use super::menu::{Menu, MenuAction};
 use super::palette::Palette;
 use super::quad::{Hsla, Quad, Rect};
 use super::style::{RAISED, TEXT, TEXT_DIM};
@@ -51,7 +52,7 @@ impl Menu {
     }
 
     pub(super) fn options_in(row: Rect) -> Rect {
-        Rect::new(row.x + row.w - 138.0, row.y + 18.0, 64.0, 23.0)
+        Rect::new(row.x + row.w - 100.0, row.y + 13.0, 30.0, 26.0)
     }
 
     /// Where setting `index` of the shown page sits.
@@ -71,19 +72,14 @@ impl Menu {
         Rect::new(area.x + area.w - 30.0, area.y, 30.0, area.h)
     }
 
-    /// Where the way back to the plugin list sits, in the panel's footer.
+    /// Where the way back to the plugin list sits, where the list has its mark.
     pub fn back_rect(&self) -> Rect {
         let panel = self.panel_rect();
-        Rect::new(
-            panel.x + PADDING - 8.0,
-            panel.y + panel.h - 34.0,
-            72.0,
-            24.0,
-        )
+        Rect::new(panel.x + PADDING - 4.0, panel.y + 24.0, 30.0, 30.0)
     }
 
     fn control_in(row: Rect) -> Rect {
-        Rect::new(row.x + row.w - 146.0, row.y + 16.0, 132.0, 26.0)
+        Rect::new(row.x + row.w - 146.0, row.y + 13.0, 132.0, 26.0)
     }
 
     pub(super) fn clickable_on_page(&self, plugin: usize, x: f32, y: f32) -> bool {
@@ -109,7 +105,7 @@ impl Menu {
     /// Handle a click inside the panel while a settings page shows.
     pub(super) fn click_page(&mut self, plugin: usize, x: f32, y: f32) -> Option<MenuAction> {
         if self.back_rect().contains(x, y) {
-            self.page = None;
+            self.turn_to(None);
             return None;
         }
         let count = self.rows.get(plugin)?.plugin.settings.len();
@@ -164,19 +160,20 @@ impl Menu {
         } else {
             "Applies within seconds"
         };
-        self.paint_header(&row.plugin.name, note, panel, palette, alpha, text, out);
+        self.paint_back(alpha, out);
+        self.paint_header(&row.plugin.name, note, panel, alpha, text, out);
         for (index, setting) in row.plugin.settings.iter().enumerate() {
             let area = Self::row_rect(panel, index);
             let (x, y) = self.panel_pointer();
             let lift = if area.contains(x, y) { 0.8 } else { 0.35 };
-            out.push(Quad::fill(area, RAISED.fade(alpha * lift)).rounded(14.0));
-            let at = (area.x + 14.0, area.y + 34.0);
+            out.push(Quad::fill(area, RAISED.fade(alpha * lift)).rounded(12.0));
+            let at = (area.x + 14.0, area.y + 31.0);
             let wide = area.w - 176.0;
             text.draw(&setting.label, at, 15.0, wide, TEXT.fade(alpha), out);
 
             match &setting.control {
                 Control::Toggle(_) => {
-                    let track = Rect::new(area.x + area.w - 62.0, area.y + 17.0, 46.0, 25.0);
+                    let track = Rect::new(area.x + area.w - 56.0, area.y + 15.0, 42.0, 22.0);
                     self.paint_switch(track, row.knobs[index].value, palette, alpha, out);
                 }
                 Control::Choice { options, selected } => {

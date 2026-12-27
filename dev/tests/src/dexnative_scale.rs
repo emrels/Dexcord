@@ -42,11 +42,13 @@ fn text_is_rasterized_for_device_pixels() {
     let mut sharp = Vec::new();
     painter(scale).draw("Dexcord", (10.0, 30.0), 14.0, 500.0, WHITE, &mut sharp);
 
-    // Every run lands on whole device pixels, one row high.
+    // Every block lands on whole device pixels.
     for quad in sharp.iter().map(|quad| quad.scaled(scale)) {
         let b = quad.bounds;
-        assert!(whole(b.x) && whole(b.y) && whole(b.w), "{b:?}");
-        assert!((b.h - 1.0).abs() < 0.001, "{b:?}");
+        assert!(
+            whole(b.x) && whole(b.y) && whole(b.w) && whole(b.h),
+            "{b:?}"
+        );
     }
     // More rows of pixels than at 100%, over about the same logical area.
     let rows = |quads: &[Quad]| {

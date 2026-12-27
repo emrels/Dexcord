@@ -1,6 +1,6 @@
 //! The menu's synthesized chime and when it asks for it.
 
-use dexnative::ui::menu::{Menu, MenuAction};
+use dexnative::ui::menu::Menu;
 use dexnative::ui::sound::{wav, RATE};
 
 /// Left and right samples, as fractions of full scale.
@@ -74,25 +74,6 @@ fn the_menu_chimes_only_when_it_opens() {
 
     menu.close();
     assert!(!menu.take_chime());
-}
-
-#[test]
-fn a_muted_menu_stays_silent_until_switched_on() {
-    let mut menu = Menu::new(Vec::new()).with_sound(false);
-    menu.set_viewport(1920.0, 1080.0);
-    let button = menu.button_rect();
-
-    menu.click(button.x + 1.0, button.y + 1.0);
-    assert!(!menu.take_chime());
-
-    let switch = menu.sound_rect(menu.panel_rect());
-    let action = menu.click(switch.x + 1.0, switch.y + 1.0);
-
-    assert_eq!(action, Some(MenuAction::SetSound(true)));
-    assert!(!menu.take_chime());
-    menu.click(button.x + 1.0, button.y + 1.0);
-    menu.click(button.x + 1.0, button.y + 1.0);
-    assert!(menu.take_chime());
 }
 
 /// Writes the chime to `DEXCORD_SOUND_DIR` for listening.

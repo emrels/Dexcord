@@ -1,5 +1,6 @@
 //! Color themes applied to the quads Discord draws.
 
+use super::palette::{bounce, hue_between, BLURPLE};
 use super::quad::Hsla;
 use serde::Deserialize;
 use std::path::Path;
@@ -20,6 +21,9 @@ const MAX_RADIUS: f32 = 32.0;
 /// A radius this close to half the shorter side makes a circle or a pill.
 const ROUND_SLACK: f32 = 0.5;
 
+/// Hue of Discord's own surfaces.
+const SURFACE_HUE: f32 = 0.68;
+
 /// The tone given to Discord's dark, greyish surfaces.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct Tint {
@@ -29,7 +33,7 @@ pub struct Tint {
 
 /// Replacement tones; lightness and alpha are always Discord's own, so
 /// contrast is kept. Hues and saturations are in `0.0..=1.0`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Theme {
     pub name: String,
     #[serde(default)]
@@ -50,6 +54,42 @@ impl Theme {
             surface: surface.map(|(hue, saturation)| Tint { hue, saturation }),
             accent,
             radius: None,
+        }
+    }
+
+    /// What Discord is drawn with `done` of the way through a change from this
+    /// theme to `to`: straight to the new colors, past them and back.
+    pub fn toward(&self, to: &Self, done: f32) -> Self {
+        if done >= 1.0 {
+            return to.clone();
+        }
+        let t = bounce(done);
+        // Discord's own surfaces, near-black blues, and its blurple, for a
+        // theme that leaves them.
+        let own = Tint {
+            hue: SURFACE_HUE,
+            saturation: MAX_SURFACE_SATURATION,
+        };
+        let surface = self.surface.or(to.surface).map(|_| {
+            let (old, new) = (self.surface.unwrap_or(own), to.surface.unwrap_or(own));
+            let saturation = old.saturation + (new.saturation - old.saturation) * t;
+            Tint {
+                hue: hue_between(old.hue, new.hue, t),
+                saturation: saturation.clamp(0.0, MAX_SURFACE_SATURATION),
+            }
+        });
+        let accent = self.accent.or(to.accent).map(|_| {
+            hue_between(
+                self.accent.unwrap_or(BLURPLE),
+                to.accent.unwrap_or(BLURPLE),
+                t,
+            )
+        });
+        Self {
+            name: to.name.clone(),
+            surface,
+            accent,
+            radius: to.radius,
         }
     }
 

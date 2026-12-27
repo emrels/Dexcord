@@ -7,6 +7,13 @@ use std::f32::consts::TAU;
 
 /// Seconds the wave needs to leave the window.
 const WAVE: f32 = 1.35;
+/// The wave is a band this deep, in pixels, fading from its front back towards
+/// where it started.
+const BAND: f32 = 620.0;
+/// It is painted as squares of this size, each shaded across by a gradient of
+/// its own, so that no pixel is painted twice. Rings stacked over one another
+/// painted the window dozens of times a frame, which froze a shared screen.
+const TILE: f32 = 32.0;
 
 /// What one frame of the light looks like.
 pub struct Aura {
@@ -19,8 +26,11 @@ pub struct Aura {
     pub age: f32,
     /// Running clock of the flowing colors.
     pub flow: f32,
-    /// Overall strength, fading to `0` as the menu closes.
+    /// Overall strength.
     pub strength: f32,
+    /// How far the menu's closing is: the light runs back to where it came
+    /// from. `0` while open, `1` once over.
+    pub folding: f32,
 }
 
 impl Aura {
@@ -29,10 +39,25 @@ impl Aura {
             return;
         }
         let (width, height) = self.size;
-        let dim = Hsla::new(0.68, 0.4, 0.03, 0.55 * self.strength);
+        let lifting = 1.0 - smooth(0.2, 0.9, self.folding);
+        let dim = Hsla::new(0.68, 0.4, 0.03, 0.55 * self.strength * lifting);
         out.push(Quad::fill(Rect::new(0.0, 0.0, width, height), dim));
         self.wave(out);
         self.edges(out);
+    }
+
+    /// How far from the origin the light still is while it runs back.
+    fn shore(&self) -> f32 {
+        (self.reach() + 120.0) * (1.0 - smooth(0.02, 0.8, self.folding))
+    }
+
+    /// How much of the light at a point the closing has not yet taken.
+    fn kept(&self, x: f32, y: f32) -> f32 {
+        if self.folding <= 0.0 {
+            return 1.0;
+        }
+        let distance = (x - self.origin.0).hypot(y - self.origin.1);
+        smooth(-70.0, 70.0, self.shore() - distance) * (1.0 - smooth(0.75, 0.95, self.folding))
     }
 
     /// Distance to the farthest corner from the origin.
@@ -47,53 +72,58 @@ impl Aura {
         (self.reach() + 120.0) * (0.55 * t + 0.45 * (1.0 - (1.0 - t).powi(3)))
     }
 
+    /// The wave goes out as the menu opens and comes back as it closes: one
+    /// band either way, which turns round where the closing catches it.
     fn wave(&self, out: &mut Vec<Quad>) {
-        let fade = (1.0 - smooth(0.7 * WAVE, 1.1 * WAVE, self.age)) * self.strength;
-        if fade <= 0.001 {
-            return;
-        }
-        let front = self.front(self.age);
-        // The wash of color left behind the front.
-        let wash = Rect::new(
-            self.origin.0 - front,
-            self.origin.1 - front,
-            front * 2.0,
-            front * 2.0,
-        );
-        let tint = self.palette.at(self.age * 0.5, 0.13 * fade);
-        out.push(Quad::glow(wash, tint, 70.0).rounded(front));
-
-        // One soft crest, with no hard line anywhere in the wave.
-        self.arc(front, 32.0, out, |turn| {
-            let color = self.palette.at(turn + self.age * 0.7, 0.58 * fade);
-            (62.0, color, 28.0)
-        });
+        let leaving = (1.0 - smooth(0.7 * WAVE, 1.1 * WAVE, self.age))
+            * (1.0 - smooth(0.0, 0.25, self.folding));
+        let returning = smooth(0.0, 0.2, self.folding) * (1.0 - smooth(0.7, 0.85, self.folding));
+        let front = self.front(self.age).min(self.shore());
+        let turn = self.age * 0.5 + self.folding;
+        self.band(front, leaving.max(returning), turn, out);
     }
 
-    /// Place a light every `spacing` pixels on the visible part of a slightly
-    /// wavering circle around the origin.
-    fn arc(
-        &self,
-        radius: f32,
-        spacing: f32,
-        out: &mut Vec<Quad>,
-        light: impl Fn(f32) -> (f32, Hsla, f32),
-    ) {
-        if radius < 8.0 {
+    /// The band behind `front`, fading back towards where the wave started.
+    fn band(&self, front: f32, fade: f32, turn: f32, out: &mut Vec<Quad>) {
+        let fade = fade * self.strength;
+        if fade <= 0.001 || front <= 1.0 {
             return;
         }
-        let mut angle = 0.0;
-        while angle < TAU {
-            let waver = (angle * 9.0 + self.age * 9.0).sin() * (radius * 0.02).min(9.0);
-            let x = self.origin.0 + (radius + waver) * angle.cos();
-            let y = self.origin.1 + (radius + waver) * angle.sin();
-            angle += spacing / radius;
-            if x < -40.0 || y < -40.0 || x > self.size.0 + 40.0 || y > self.size.1 + 40.0 {
-                continue;
+        let depth = front.min(BAND);
+        // Its color at a distance from the origin.
+        let color = |distance: f32| {
+            // From `0` at the front to `1` at the back of the band. The very
+            // front comes in softly, so that no line leads the wave.
+            let back = ((front - distance) / depth).clamp(0.0, 1.0);
+            // The longer the front takes to come in, the less the tiles'
+            // straight gradients stray from this curve.
+            let weight = smooth(0.0, 0.45, back) * (1.0 - back).powf(1.3);
+            self.palette.at(turn + back * 0.7, 0.7 * weight * fade)
+        };
+        let (width, height) = self.size;
+        for row in 0..(height / TILE).ceil() as usize {
+            for column in 0..(width / TILE).ceil() as usize {
+                let tile = Rect::new(column as f32 * TILE, row as f32 * TILE, TILE, TILE);
+                let (cx, cy) = (tile.x + TILE / 2.0, tile.y + TILE / 2.0);
+                let (x, y) = (cx - self.origin.0, cy - self.origin.1);
+                let distance = x.hypot(y).max(1.0);
+                // How far the tile reaches along the way out from the origin.
+                let span = TILE * (x.abs() + y.abs()) / distance;
+                let (near, far) = (distance - span / 2.0, distance + span / 2.0);
+                if near >= front || far <= front - depth {
+                    continue;
+                }
+                // GPUI runs a gradient across the side of a square, whatever
+                // its angle: a square as wide as the reach, cut to the tile.
+                let area = Rect::new(cx - span / 2.0, cy - span / 2.0, span, span);
+                let angle = x.atan2(-y).to_degrees();
+                let (from, to) = (color(near), color(far));
+                out.push(
+                    Quad::fill(area, from)
+                        .gradient(angle, from, to)
+                        .clipped(tile),
+                );
             }
-            let (size, color, blur) = light(angle / TAU * 3.0);
-            let dot = Rect::new(x - size / 2.0, y - size / 2.0, size, size);
-            out.push(Quad::glow(dot, color, blur).rounded(size / 2.0));
         }
     }
 
@@ -145,7 +175,7 @@ impl Aura {
             let turn = index as f32 / count as f32;
             let (x, y, flat) = self.around(turn);
             let (lit, flash) = self.struck(x, y);
-            let lit = lit * self.strength;
+            let lit = lit * self.strength * self.kept(x, y);
             if lit <= 0.001 {
                 continue;
             }
@@ -188,8 +218,9 @@ impl Aura {
                     (false, false) => Rect::new(0.0, start, THICK, length),
                     (false, true) => Rect::new(width - THICK, start, THICK, length),
                 };
-                let (lit, _) = self.struck(area.x + area.w / 2.0, area.y + area.h / 2.0);
-                let alpha = 0.95 * lit * self.strength;
+                let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+                let (lit, _) = self.struck(x, y);
+                let alpha = 0.95 * lit * self.strength * self.kept(x, y);
                 if alpha <= 0.001 {
                     continue;
                 }

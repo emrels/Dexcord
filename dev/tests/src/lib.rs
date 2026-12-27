@@ -17,11 +17,15 @@ mod dexcli_updates;
 #[cfg(test)]
 mod dexcore;
 #[cfg(test)]
+mod dexnative_aura;
+#[cfg(test)]
 mod dexnative_frame;
 #[cfg(test)]
 mod dexnative_gate;
 #[cfg(test)]
 mod dexnative_menu;
+#[cfg(test)]
+mod dexnative_motion;
 #[cfg(test)]
 mod dexnative_scale;
 #[cfg(test)]

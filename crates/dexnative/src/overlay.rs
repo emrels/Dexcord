@@ -2,6 +2,7 @@
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
 mod input;
+mod retheme;
 mod scenes;
 mod window;
 
@@ -12,12 +13,12 @@ use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::panels::Panels;
 use crate::ui::quad::{Primitive, Quad, Rect};
 use crate::ui::text::TextPainter;
-use crate::ui::theme::{Theme, QUAD_SIZE};
 use crate::ui::titlebar::TitleBar;
 use dexcore::{DexError, DexResult};
 use input::window_proc;
 use once_cell::sync::OnceCell;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::Mutex;
+use retheme::{forward, turn_theme};
 use retour::RawDetour;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
@@ -28,6 +29,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+pub use retheme::set_theme;
 pub use scenes::{set_scenes, take_presses};
 pub use window::has_window;
 
@@ -57,7 +59,6 @@ struct State {
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
-static THEME: RwLock<Option<Theme>> = RwLock::new(None);
 static DETOURS: OnceCell<[RawDetour; 4]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static PUSH: AtomicUsize = AtomicUsize::new(0);
@@ -93,13 +94,6 @@ fn failed(message: impl std::fmt::Display) -> DexError {
     DexError::GpuiFfi {
         message: message.to_string(),
     }
-}
-
-/// Restyle what Discord draws with `theme` from the next full redraw on. A
-/// theme without any replacement leaves Discord as it is.
-pub fn set_theme(theme: Theme) {
-    let changes = theme.changes_anything();
-    *THEME.write() = changes.then_some(theme);
 }
 
 /// Start drawing `menu` in this process, which must be the verified `build`.
@@ -242,27 +236,6 @@ unsafe extern "system-unwind" fn on_push(scene: usize, primitive: *const u8, ord
     unsafe { original(scene, primitive, order) }
 }
 
-/// Hand a primitive of Discord's to GPUI, recolored if a theme says so.
-unsafe fn forward(scene: usize, primitive: *const u8) -> usize {
-    // SAFETY: published by `install` before the detour was enabled.
-    let original: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
-    let theme = THEME.try_read();
-    let Some(theme) = theme.as_ref().and_then(|theme| theme.as_ref()) else {
-        // SAFETY: forwards GPUI's own arguments.
-        return unsafe { original(scene, primitive) };
-    };
-    let mut copy = std::mem::MaybeUninit::<Primitive>::uninit();
-    // SAFETY: GPUI passes a whole primitive, which the callee takes by moving
-    // its bytes, so a recolored copy can stand in for it. Only the bytes a
-    // quad defines are viewed, and `apply` ignores other primitives.
-    unsafe {
-        std::ptr::copy_nonoverlapping(primitive, copy.as_mut_ptr().cast(), size_of::<Primitive>());
-        let scale = f32::from_bits(SCALE.load(Relaxed));
-        theme.apply(&mut *copy.as_mut_ptr().cast::<[u8; QUAD_SIZE]>(), scale);
-        original(scene, copy.as_ptr().cast())
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 unsafe extern "system-unwind" fn on_draw_roots(
     a: usize,
@@ -282,6 +255,8 @@ unsafe extern "system-unwind" fn on_draw_roots(
         let button = Menu::button_in(width / scale).scaled(scale);
         TITLE_BAR.set(TitleBar::new(width, button).with_scale(scale));
     }
+    // A panic of ours must not unwind into Discord.
+    let _ = std::panic::catch_unwind(turn_theme);
     PAINTING.store(true, Relaxed);
     // SAFETY: published by `install` before the detour was enabled.
     let original: DrawFn = unsafe { std::mem::transmute(DRAW_ROOTS.load(Relaxed)) };
@@ -333,7 +308,15 @@ fn paint_frame() {
     let now = Instant::now();
     let elapsed = now.duration_since(state.last_frame).as_secs_f32();
     state.last_frame = now;
-    let moving = state.menu.tick(elapsed.min(1.0 / 30.0));
+    // An animation that has just begun has not been running for however long
+    // ago the last frame was.
+    let longest = if MOVING.load(Relaxed) {
+        1.0 / 30.0
+    } else {
+        1.0 / 240.0
+    };
+    let moving = state.menu.tick(elapsed.min(longest));
+    retheme::reached(state.menu.theme_change().unwrap_or(1.0));
 
     let State {
         menu, panels, text, ..

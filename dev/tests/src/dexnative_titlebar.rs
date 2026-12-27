@@ -7,7 +7,7 @@ use dexnative::ui::titlebar::TitleBar;
 use std::collections::HashMap;
 
 const BUTTON: Rect = Rect {
-    x: 986.0,
+    x: 972.0,
     y: 5.0,
     w: 88.0,
     h: 24.0,
@@ -105,7 +105,7 @@ fn a_layer_over_part_of_the_button_takes_its_presses() {
     let mut bar = TitleBar::new(1264.0, BUTTON);
     bar_button(&mut bar);
     // A popover reaching a few pixels into the button, short of its middle.
-    quad(&mut bar, [1060.0, 0.0, 200.0, 300.0], 1.0);
+    quad(&mut bar, [1046.0, 0.0, 200.0, 300.0], 1.0);
 
     assert!(!bar.reachable());
 }
@@ -249,4 +249,15 @@ fn a_covered_button_is_painted_but_takes_no_press_until_the_menu_is_open() {
         menu.tick(1.0 / 60.0);
     }
     assert!(menu.is_only_a_button());
+}
+
+#[test]
+fn the_button_keeps_as_far_from_inbox_as_inbox_is_from_help() {
+    // Where Discord puts its inbox and help icons in a window this wide.
+    let width = 1920.0;
+    let (inbox, help) = (1734.0, 1770.0);
+
+    let button = Menu::button_in(width);
+
+    assert_eq!(inbox - (button.x + button.w), help - (inbox + 18.0));
 }

@@ -2,31 +2,26 @@
 //!
 //! Pure logic in logical pixels; it knows nothing about how quads reach Discord.
 
-use super::quad::Rect;
+use super::palette::{bounce, hue_between, BLURPLE};
 use super::settings_page::{Control, Setting, SettingValue};
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
 pub const TITLE_BAR: f32 = 34.0;
-pub(super) const PANEL_WIDTH: f32 = 520.0;
-pub(super) const HEADER: f32 = 104.0;
-pub(super) const ROW: f32 = 64.0;
-pub(super) const PADDING: f32 = 28.0;
-/// Theme buttons: how many share a line, and the height of each line.
-const PER_LINE: usize = 3;
-const CHIP_LINE: f32 = 38.0;
-const THEME_LABEL: f32 = 32.0;
-const FOOTER: f32 = 44.0;
-const BUTTON: Rect = Rect::new(0.0, 4.0, 88.0, 26.0);
-/// Room left for Discord's help button and the window's caption buttons.
-const CAPTION_BUTTONS: f32 = 190.0;
 /// Seconds without input after which the light comes to rest, so that a menu
 /// left open does not keep Discord redrawing.
 pub const REST_AFTER: f32 = 12.0;
 /// How much faster than written the opening plays: the wave, the edges and the
-/// panel's arrival. The colors keep flowing at their own pace.
-const PACE: f32 = 2.0;
+/// panel's arrival. Its last light settles 2.1 written seconds in, so it is over
+/// 0.8 s after the press. The colors keep flowing at their own pace.
+const PACE: f32 = 2.1 / 0.8;
 /// How long the flash of a switched plugin lasts.
 pub(super) const BURST: f32 = 0.5;
+/// Seconds the menu takes to fold back into its button.
+pub(super) const CLOSE: f32 = 0.62;
+/// Seconds a settings page takes to slide in.
+pub(super) const TURN: f32 = 0.22;
+/// Seconds the colors take to bounce over to a newly chosen theme.
+const CHANGE: f32 = 0.75;
 
 /// A plugin as the menu shows it.
 #[derive(Debug, Clone)]
@@ -52,7 +47,6 @@ pub enum MenuAction {
     },
     /// Index into the names given to [`Menu::with_themes`].
     SetTheme(usize),
-    SetSound(bool),
 }
 
 /// A value easing towards its target.
@@ -93,7 +87,16 @@ pub(super) struct Row {
 /// Title bar button plus the panel it opens in the middle of the window.
 pub struct Menu {
     pub(super) rows: Vec<Row>,
-    pub(super) open: Spring,
+    pub(super) opened: bool,
+    /// How folded into the button it is, in seconds of closing: `0` while
+    /// open, [`CLOSE`] once closed.
+    pub(super) folded: f32,
+    /// Seconds since the list or a settings page was turned to.
+    pub(super) turned: f32,
+    /// Seconds since a theme was chosen.
+    pub(super) themed: f32,
+    /// The accent hue its colors are changing from.
+    pub(super) themed_from: Option<f32>,
     pub(super) button_hover: Spring,
     pub(super) themes: Vec<String>,
     pub(super) theme: usize,
@@ -103,11 +106,10 @@ pub struct Menu {
     /// The plugin whose settings show instead of the list.
     pub(super) page: Option<usize>,
     pub(super) pointer: (f32, f32),
-    /// Seconds since the menu was opened.
+    /// Opening time, which runs [`PACE`] times as fast as the clock.
     pub(super) age: f32,
     pub(super) flow: f32,
     idle: f32,
-    pub(super) sound: bool,
     /// Whether Discord's title bar showed in the last frame.
     pub(super) title_bar: bool,
     /// Whether nothing of Discord's lay over the button in that frame.
@@ -130,7 +132,11 @@ impl Menu {
             .collect();
         Self {
             rows,
-            open: Spring::default(),
+            opened: false,
+            folded: CLOSE,
+            turned: TURN,
+            themed: CHANGE,
+            themed_from: None,
             button_hover: Spring::default(),
             themes: Vec::new(),
             theme: 0,
@@ -141,17 +147,10 @@ impl Menu {
             age: 0.0,
             flow: 0.0,
             idle: 0.0,
-            sound: true,
             chime: false,
             title_bar: true,
             reachable: true,
         }
-    }
-
-    /// Start with the opening chime on or off.
-    pub fn with_sound(mut self, sound: bool) -> Self {
-        self.sound = sound;
-        self
     }
 
     /// Whether the last input asks for the chime; answers once.
@@ -196,11 +195,13 @@ impl Menu {
     /// Whether nothing but the closed button is painted, which then belongs on
     /// the title bar's layer.
     pub fn is_only_a_button(&self) -> bool {
-        self.open.value <= 0.0
+        !self.opened && self.folded >= CLOSE
     }
 
+    /// Whether the menu is open, or opening. A closing one is not: it no
+    /// longer takes input.
     pub fn is_open(&self) -> bool {
-        self.open.target > 0.5
+        self.opened
     }
 
     /// Whether a key message (its number and virtual key) stays with the menu.
@@ -224,103 +225,38 @@ impl Menu {
     /// What `Esc` does: leave a settings page, or else close the menu.
     pub fn escape(&mut self) {
         self.idle = 0.0;
-        if self.page.take().is_none() {
+        if self.page.is_some() {
+            self.turn_to(None);
+        } else {
             self.close();
         }
     }
 
+    pub(super) fn turn_to(&mut self, page: Option<usize>) {
+        self.page = page;
+        self.turned = 0.0;
+    }
+
     pub fn close(&mut self) {
-        self.open.target = 0.0;
+        self.opened = false;
         self.idle = 0.0;
     }
 
-    /// Where the title bar button sits in a window `width` pixels wide.
-    pub fn button_in(width: f32) -> Rect {
-        Rect {
-            x: (width - CAPTION_BUTTONS - BUTTON.w).max(0.0),
-            ..BUTTON
+    fn open(&mut self) {
+        // Caught while closing, it unfolds again from where it is.
+        let caught = self.folded < CLOSE;
+        if !caught {
+            self.age = 0.0;
+            self.folded = 0.0;
         }
-    }
-
-    /// Where the title bar button sits.
-    pub fn button_rect(&self) -> Rect {
-        Self::button_in(self.view.0)
-    }
-
-    /// How much the panel is shrunk to fit a window too low for it. The panel
-    /// and everything on it is laid out before shrinking: a point of the window
-    /// is that point divided by this in the panel's terms.
-    pub fn fit(&self) -> f32 {
-        ((self.view.1 - TITLE_BAR - 12.0) / self.panel_height()).clamp(0.1, 1.0)
-    }
-
-    /// The pointer in the panel's terms.
-    pub(super) fn panel_pointer(&self) -> (f32, f32) {
-        let fit = self.fit();
-        (self.pointer.0 / fit, self.pointer.1 / fit)
-    }
-
-    fn panel_height(&self) -> f32 {
-        let mut height = HEADER + ROW * self.rows.len().max(1) as f32 + FOOTER;
-        if !self.themes.is_empty() {
-            let lines = self.themes.len().div_ceil(PER_LINE);
-            height += THEME_LABEL + CHIP_LINE * lines as f32;
-        }
-        // One size for every page, so nothing moves under the pointer.
-        height.max(HEADER + self.pages_height() + FOOTER)
-    }
-
-    /// Where the open panel rests, in the middle of the window.
-    pub fn panel_rect(&self) -> Rect {
-        let fit = self.fit();
-        let height = self.panel_height();
-        let (wide, high) = (self.view.0 / fit, self.view.1 / fit);
-        let width = PANEL_WIDTH.min(wide - 32.0);
-        Rect::new(
-            ((wide - width) / 2.0).round(),
-            ((high - height) / 2.0).max((TITLE_BAR + 6.0) / fit).round(),
-            width,
-            height,
-        )
-    }
-
-    pub(super) fn row_rect(panel: Rect, index: usize) -> Rect {
-        Rect::new(
-            panel.x + 14.0,
-            panel.y + HEADER + ROW * index as f32,
-            panel.w - 28.0,
-            ROW - 6.0,
-        )
-    }
-
-    /// Where the sound switch sits, in the bottom right corner of the panel.
-    pub fn sound_rect(&self, panel: Rect) -> Rect {
-        Rect::new(
-            panel.x + panel.w - PADDING - 92.0,
-            panel.y + panel.h - 34.0,
-            92.0,
-            24.0,
-        )
-    }
-
-    /// Where the theme section starts, below the plugin rows.
-    pub(super) fn themes_top(&self, panel: Rect) -> f32 {
-        panel.y + HEADER + ROW * self.rows.len().max(1) as f32
-    }
-
-    /// Where the button of theme `index` is drawn.
-    pub fn theme_rect(&self, index: usize) -> Rect {
-        self.chip_rect(self.panel_rect(), index)
-    }
-
-    pub(super) fn chip_rect(&self, panel: Rect, index: usize) -> Rect {
-        let w = (panel.w - PADDING * 2.0) / PER_LINE as f32;
-        Rect::new(
-            panel.x + PADDING + w * (index % PER_LINE) as f32,
-            self.themes_top(panel) + THEME_LABEL + CHIP_LINE * (index / PER_LINE) as f32,
-            w - 8.0,
-            CHIP_LINE - 8.0,
-        )
+        self.turned = if caught && self.page.is_some() {
+            0.0
+        } else {
+            TURN
+        };
+        self.opened = true;
+        self.page = None;
+        self.chime = true;
     }
 
     /// Whether the menu owns this point, so Discord should not receive it.
@@ -356,14 +292,29 @@ impl Menu {
         if !panel.contains(x, y) {
             return false;
         }
-        if self.sound_rect(panel).contains(x, y) {
-            return true;
-        }
         if let Some(plugin) = self.page {
             return self.clickable_on_page(plugin, x, y);
         }
         (0..self.themes.len()).any(|i| self.chip_rect(panel, i).contains(x, y))
             || (0..self.rows.len()).any(|i| Self::row_rect(panel, i).contains(x, y))
+    }
+
+    /// How far the change to a newly chosen theme is, while it goes on.
+    pub fn theme_change(&self) -> Option<f32> {
+        (self.themed < CHANGE).then_some(self.themed / CHANGE)
+    }
+
+    /// The accent hue showing now.
+    fn shown_hue(&self) -> Option<f32> {
+        let chosen = self.accents.get(self.theme).copied().flatten();
+        match self.theme_change() {
+            Some(done) => Some(hue_between(
+                self.themed_from.unwrap_or(BLURPLE),
+                chosen.unwrap_or(BLURPLE),
+                bounce(done),
+            )),
+            None => chosen,
+        }
     }
 
     /// Handle a primary click. Clicking outside the open panel closes it.
@@ -373,10 +324,7 @@ impl Menu {
             if self.is_open() {
                 self.close();
             } else {
-                self.open.target = 1.0;
-                self.page = None;
-                self.age = 0.0;
-                self.chime = self.sound;
+                self.open();
             }
             return None;
         }
@@ -389,21 +337,22 @@ impl Menu {
             self.close();
             return None;
         }
-        if self.sound_rect(panel).contains(x, y) {
-            self.sound = !self.sound;
-            return Some(MenuAction::SetSound(self.sound));
-        }
         if let Some(plugin) = self.page {
             return self.click_page(plugin, x, y);
         }
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
         if let Some(index) = chip {
+            if index == self.theme {
+                return None;
+            }
+            self.themed_from = self.shown_hue();
+            self.themed = 0.0;
             self.theme = index;
             return Some(MenuAction::SetTheme(index));
         }
         let index = (0..self.rows.len()).find(|i| Self::row_rect(panel, *i).contains(x, y))?;
         if !self.rows[index].plugin.settings.is_empty() && self.options_rect(index).contains(x, y) {
-            self.page = Some(index);
+            self.turn_to(Some(index));
             return None;
         }
         let row = &mut self.rows[index];
@@ -418,29 +367,41 @@ impl Menu {
 
     /// Advance animations; returns whether another frame is needed.
     pub fn tick(&mut self, dt: f32) -> bool {
-        // The frame that finishes closing still has its bar button on top, so
-        // one more is needed to put it back into the title bar.
-        let closing = self.open.value > 0.0 && !self.is_open();
-        let mut moving = self.open.step(dt, 24.0) || closing;
-        moving |= self.button_hover.step(dt, 20.0);
+        let mut moving = self.button_hover.step(dt, 20.0);
         for row in &mut self.rows {
             moving |= row.knob.step(dt, 16.0);
             moving |= row.hover.step(dt, 18.0);
             for knob in &mut row.knobs {
                 moving |= knob.step(dt, 16.0);
             }
-            row.switched = (row.switched + dt).min(BURST);
-            moving |= row.switched < BURST;
+            moving |= advance(&mut row.switched, dt, BURST);
+        }
+        moving |= advance(&mut self.turned, dt, TURN);
+        moving |= advance(&mut self.themed, dt, CHANGE);
+        // The frame that finishes closing puts the button back into the title
+        // bar, so it still counts as moving.
+        if !self.opened {
+            moving |= advance(&mut self.folded, dt, CLOSE);
+        } else if self.folded > 0.0 {
+            self.folded = (self.folded - dt).max(0.0);
+            moving = true;
         }
         // The light flows for as long as somebody is there to see it.
         self.idle += dt;
-        if self.is_open() && self.idle < REST_AFTER {
+        if self.opened && self.idle < REST_AFTER {
             self.age += dt * PACE;
             self.flow += dt;
             moving = true;
         }
         moving
     }
+}
+
+/// Run `clock` on towards `end`; returns whether it was still short of it.
+fn advance(clock: &mut f32, dt: f32, end: f32) -> bool {
+    let running = *clock < end;
+    *clock = (*clock + dt).min(end);
+    running
 }
 
 fn knob_of(setting: &Setting) -> Spring {
