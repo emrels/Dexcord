@@ -137,7 +137,9 @@ What a plugin could be offered of Discord's own interface is being researched. S
 - A part of the window drawn as a cached view also has its width reserved by a childless placeholder outside it. Taking that out of layout as well gave the space back: the controls beside the server rail moved left by its 72 pixels.
 - Setting `display: none` only in what layout is given panics Discord (`gpui/src/elements/text.rs:919`): text that was never measured is still painted.
 
-Changing icons or text, moving or resizing elements and adding new ones have not been tried.
+**Replacing an icon: yes.** Icons are painted by asset path. Passing the paint function another of Discord's own paths drew a lock in place of the speaker of voice channels, everywhere it appears.
+
+Changing text, moving or resizing elements and adding new ones have not been tried.
 
 Discord's own crash reports record that the client was modified, and by what.
 
