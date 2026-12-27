@@ -85,6 +85,7 @@ jobs:
             "plugins/dexcord-logger/Cargo.toml",
             "plugins/dexcord-gateway-test/Cargo.toml",
             "plugins/dexcord-no-analytics/Cargo.toml",
+            "plugins/dexcord-keep-deleted/Cargo.toml",
             "plugins/dexcord-theme/Cargo.toml",
             "plugins/dexcord-ui-hider/Cargo.toml"
           )

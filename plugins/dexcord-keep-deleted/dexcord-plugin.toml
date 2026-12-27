@@ -1,0 +1,9 @@
+name = "dexcord-keep-deleted"
+version = "0.1.0"
+description = "Deleted messages stay on screen, marked in red"
+author = "Dexcord Team"
+repository = "https://github.com/emrels/Dexcord"
+capabilities = ["ui", "gateway"]
+entry = "dexcord_keep_deleted::init"
+min_api_version = "0.1.0"
+enabled_by_default = false

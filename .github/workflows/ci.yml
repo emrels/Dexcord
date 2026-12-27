@@ -60,6 +60,7 @@ jobs:
           - plugins/dexcord-gateway-test/Cargo.toml
           - plugins/dexcord-no-analytics/Cargo.toml
           - plugins/dexcord-panel/Cargo.toml
+          - plugins/dexcord-keep-deleted/Cargo.toml
           - plugins/dexcord-theme/Cargo.toml
           - plugins/dexcord-ui-hider/Cargo.toml
 
@@ -207,6 +208,18 @@ jobs:
         env:
           DEXCORD_PANEL_WASM: ${{ github.workspace }}/plugins/dexcord-panel/target/wasm32-unknown-unknown/release/dexcord_panel.component.wasm
         run: cargo test --manifest-path dev/Cargo.toml panel_plugin -- --ignored
+
+      - name: Build and componentize dexcord-keep-deleted
+        run: |
+          cargo build --manifest-path plugins/dexcord-keep-deleted/Cargo.toml --target wasm32-unknown-unknown --release --locked
+          $out = "plugins/dexcord-keep-deleted/target/wasm32-unknown-unknown/release"
+          wasm-tools component new "$out/dexcord_keep_deleted.wasm" -o "$out/dexcord_keep_deleted.component.wasm"
+          wasm-tools validate "$out/dexcord_keep_deleted.component.wasm"
+
+      - name: Test keep-deleted component
+        env:
+          DEXCORD_KEEP_DELETED_WASM: ${{ github.workspace }}/plugins/dexcord-keep-deleted/target/wasm32-unknown-unknown/release/dexcord_keep_deleted.component.wasm
+        run: cargo test --manifest-path dev/Cargo.toml keep_deleted -- --ignored
 
       - name: Build and componentize dexcord-message-editor
         run: |

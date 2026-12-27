@@ -20,6 +20,7 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty lists, keeping only the upload's own `token` (without it Discord answers `401`); each of the two is a setting. `/science` is verified on real Discord (2026-12-26, answered `204`); no `/metrics` upload was seen.
 - `plugins/dexcord-panel/` draws its own window: a corner button opens a panel counting Gateway frames (see [Plugin UI](#plugin-ui)). It is off until enabled.
 - `plugins/dexcord-message-editor/` rewrites a message you send or edit by your own `from => to` lines (setting `rules`, edited in the settings file). It never logs content or sends anything itself, and is off until enabled. Verified on real Discord (2026-12-26); Discord's own emoji autocomplete can take over a `:name:` rule such as `:shrug:` before it is sent.
+- `plugins/dexcord-keep-deleted/` keeps a deleted message on screen on a red background: it answers `""` to `MESSAGE_DELETE` and `MESSAGE_DELETE_BULK` and marks the ids with [style rules](#style-rules). It remembers ids only, until Discord is closed, and also keeps messages you delete yourself. It is off until enabled.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
 - `ui` plugins draw through `set-scene` (see [Plugin UI](#plugin-ui)). The `native` capability has no host interface; plugins that declare it are rejected. Plugin drawing is verified on the real client (2026-12-26, `dexcord-panel`).
 - `dexcli proxy` and `launch` load every enabled plugin that has the `gateway` or `rest` capability; a plugin that fails to instantiate is logged and skipped.
@@ -149,7 +150,7 @@ A repository that holds several plugins has one latest release, so their version
 | `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map |
 | `timers` | Clock access (`now-millis`) | Both | Low | WIT import registered |
 | `web-socket` | External WebSocket connections | Proxy | Medium | WIT import registered; returns `{"error"}` because transport is not wired |
-| `ui` | Draw its own panels and buttons over Discord | Any (drawn only with the native layer) | High | Implemented; see [Plugin UI](#plugin-ui) |
+| `ui` | Draw its own panels and buttons over Discord, hide or colour parts of it | Any (drawn only with the native layer) | High | Implemented; see [Plugin UI](#plugin-ui) |
 | `native` | Direct access to Discord's memory | Native | Critical | Not provided: no host interface |
 
 `log` and `settings` are always available and do not require a capability. The runtime registers only the host-import interfaces matching declared capabilities, so a plugin that imports an undeclared interface fails instantiation.
@@ -223,7 +224,7 @@ world plugin {
 - **`timers`**: `now-millis` returns milliseconds since the Unix epoch.
 - **`http`**: per the WIT comment, the request envelope is JSON `{"method","url","headers","body"}` and the response envelope is `{"status","headers","body"}` or `{"error"}`. In the current build the transport is not wired, so calls return an error envelope (`{"error": ...}`).
 - **`websocket`**: `connect`/`send` return JSON envelopes; in the current build the transport is not wired and calls return `{"error": ...}`. `close` is a no-op.
-- **`ui`**: `set-scene` replaces what the plugin shows; presses come back through the `on-ui-event` export. See [Plugin UI](#plugin-ui).
+- **`ui`**: `set-scene` replaces what the plugin shows, its panels and its [style rules](#style-rules); presses come back through the `on-ui-event` export. See [Plugin UI](#plugin-ui).
 
 ## Entry Point and Exports
 
@@ -417,4 +418,20 @@ Call `ui.set-scene` with JSON, in `init` and whenever something changes. Each ca
 - **What Dexcord enforces**: panels stay below the title bar and under Dexcord's own menu; a panel spans at most three quarters of the window each way; one larger in area than 200×100 is headed with the plugin's name and is at least 90% opaque; drawing past about 20,000 quads per plugin (long or large text) is dropped; a plugin that is stopped or disabled loses its panels.
 - **When it shows**: only with `dexcli launch` (native layer and proxy together) on a verified build. A press reaches the plugin and its new scene appears within about a tenth of a second. A scene changed by traffic shows at the same pace.
 
-Plugins cannot yet place a panel next to one of Discord's own elements, or hide or restyle one; this is why `dexcord-ui-hider` is still a stub. What has been tried is in [Reaching Discord's Interface](architecture.md#reaching-discords-interface).
+### Style rules
+
+The same scene can change how parts of Discord's own interface look:
+
+```json
+{"styles": [
+  {"target": {"message": "1234567890123456789"}, "background": "#da373c4d"},
+  {"target": {"element": "nav-back"}, "hidden": true}
+]}
+```
+
+- **Targets**: `message` is one message by its id (as a string); `element` is every element of Discord's that has that name of its own. Names are Discord's, such as `msg`, `chat-item` or `nav-back`; there is no published list and an update may rename them.
+- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins set the same thing, the one whose name sorts later wins.
+- **Limits**: 256 rules per scene.
+- **When it shows**: as for panels, only with the native layer. Rules apply from the next frame after the scene arrives, and go when the plugin is stopped or disabled.
+
+Plugins cannot yet place a panel next to one of Discord's own elements, resize or move one, or change its text; this is why `dexcord-ui-hider` is still a stub. What has been tried is in [Reaching Discord's Interface](architecture.md#reaching-discords-interface).

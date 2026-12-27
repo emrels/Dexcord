@@ -71,8 +71,8 @@ GitHub Actions workflows under `.github/workflows/`. The Windows build jobs of C
 
 **CI (`ci.yml`)** runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, type-checks the plugin API draft and its examples with TypeScript (`tsc -p crates/dexplugin/api`), and has two additional jobs:
 
-- **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml`, `plugins/dexcord-logger/Cargo.toml`, `plugins/dexcord-message-editor/Cargo.toml`, `plugins/dexcord-gateway-test/Cargo.toml`, `plugins/dexcord-no-analytics/Cargo.toml`, `plugins/dexcord-panel/Cargo.toml`, `plugins/dexcord-theme/Cargo.toml`, and `plugins/dexcord-ui-hider/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
-- **Plugin Wasm checks**: builds `plugins/dexcord-logger`, `plugins/dexcord-gateway-test`, `plugins/dexcord-no-analytics`, `plugins/dexcord-panel` and `plugins/dexcord-message-editor` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts each core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts each output has the Component Model header (`00 61 73 6d 0d 00 01 00`). The built components are then loaded by dev tests to verify c2s modification/suppression, pass-through behavior, logger functionality, and a button press through the UI pipe.
+- **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml`, `plugins/dexcord-logger/Cargo.toml`, `plugins/dexcord-message-editor/Cargo.toml`, `plugins/dexcord-gateway-test/Cargo.toml`, `plugins/dexcord-no-analytics/Cargo.toml`, `plugins/dexcord-panel/Cargo.toml`, `plugins/dexcord-keep-deleted/Cargo.toml`, `plugins/dexcord-theme/Cargo.toml`, and `plugins/dexcord-ui-hider/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
+- **Plugin Wasm checks**: builds `plugins/dexcord-logger`, `plugins/dexcord-gateway-test`, `plugins/dexcord-no-analytics`, `plugins/dexcord-panel`, `plugins/dexcord-keep-deleted` and `plugins/dexcord-message-editor` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts each core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts each output has the Component Model header (`00 61 73 6d 0d 00 01 00`). The built components are then loaded by dev tests to verify c2s modification/suppression, pass-through behavior, logger functionality, a button press through the UI pipe, and that a deletion is kept and marked.
 
 **Coverage (`coverage.yml`)** runs `cargo-llvm-cov` on the `dev/` test workspace, generates LCOV and HTML reports, uploads to Codecov (if `CODECOV_TOKEN` secret is configured), and posts a coverage summary comment on PRs.
 
@@ -93,6 +93,7 @@ cargo deny --manifest-path plugins/dexcord-logger/Cargo.toml --config .github/de
 cargo deny --manifest-path plugins/dexcord-gateway-test/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-no-analytics/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-panel/Cargo.toml --config .github/deny.toml check
+cargo deny --manifest-path plugins/dexcord-keep-deleted/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-message-editor/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-theme/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-ui-hider/Cargo.toml --config .github/deny.toml check
