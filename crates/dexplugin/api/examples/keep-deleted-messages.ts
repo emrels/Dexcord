@@ -1,5 +1,6 @@
 // Deleted messages stay on screen, marked red.
 // Permissions: messages, appearance.
+// Without the native layer the message is kept but not marked.
 import type { Plugin } from "dexcord";
 
 const plugin: Plugin = (dx) => {

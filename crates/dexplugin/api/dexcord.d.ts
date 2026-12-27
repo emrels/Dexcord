@@ -3,11 +3,26 @@
 // DRAFT: nothing in this file is implemented yet. Plugins written today use the
 // WIT contract described in docs/plugin-api.md.
 //
-// A plugin is a folder with `dexcord-plugin.toml` and readable TypeScript or
+// A plugin is a folder holding `dexcord-plugin.toml` and readable TypeScript or
 // JavaScript source. It runs in a sandbox outside Discord. It reacts to events
 // and describes what it wants shown; Dexcord does the drawing. A plugin never
-// sees credentials, and nothing here lets it act as the user: it cannot send,
-// react, join or click for them.
+// sees credentials, and it cannot send, react, join or click on its own. With
+// `outgoing` it can change what goes out when the user sends something.
+//
+// Manifest, with every field:
+//
+//     name = "keep-deleted"          # kebab-case, unique
+//     version = "1.0.0"              # semantic version
+//     description = "Deleted messages stay on screen"
+//     author = "Someone"             # optional
+//     main = "main.ts"               # the file with the default export
+//     permissions = ["messages", "appearance"]
+//     hosts = []                     # exact host names, only with `network`
+//
+//     [settings.from]                # one table per setting, any number
+//     type = "string"                # "string", "number" or "boolean"
+//     title = "Text to replace"
+//     default = ""
 //
 // Every member says which permission it needs. The manifest lists them, the
 // user is shown them, and calling something without its permission throws.
@@ -17,24 +32,41 @@
 // | (none)       | log, settings                                               |
 // | `appearance` | Change how Discord looks                                    |
 // | `interface`  | Add its own buttons and menus                               |
-// | `messages`   | Read your messages, and keep deleted ones on screen         |
-// | `outgoing`   | Change or stop messages before you send them                |
+// | `messages`   | Read all your messages, direct ones too, and keep deleted   |
+// |              | ones on screen                                              |
+// | `outgoing`   | Read, change or stop messages before you send them          |
 // | `storage`    | Keep data on this computer                                  |
-// | `network`    | Talk to the servers listed in the manifest                  |
+// | `network`    | Send data to: the hosts in the manifest                     |
+//
+// `network` cannot be combined with `messages` or `outgoing`: the manifest is
+// refused, so that no plugin can send messages anywhere. With `messages` or
+// `outgoing` and `storage`, the user is also warned that the plugin could keep
+// copies of messages.
+//
+// Without Dexcord's native layer (proxy only), `style`, `icons` and `ui` do
+// nothing; events still arrive and `keep()` still keeps a message, unmarked.
+//
+// When plugins are called and things overlap, plugins go in the order of their
+// names, and one plugin's calls in the order it made them.
 
 /** The entry point: the default export of the plugin's main file. */
 export type Plugin = (dx: Dexcord) => void;
 
 export interface Dexcord {
   /**
-   * Register a handler. Handlers run one at a time and must be quick: Discord
-   * waits for `messageDelete` and `messageSend` before it goes on.
+   * Register a handler. Handlers are synchronous and run one at a time: Discord
+   * waits for `messageDelete` and `messageSend` before it goes on. A handler
+   * that throws or runs longer than 100 ms is treated as if it had done
+   * nothing: its changes are dropped and the event goes on to the next one.
+   * In an `async` handler, `keep()`, `cancel()` and setting `content` do
+   * nothing after the first `await`, so `fetch` cannot affect the event.
    */
   on<Name extends keyof Events>(event: Name, handler: (event: Events[Name]) => void): Subscription;
 
   /**
    * Change the look of something of Discord's. Rules stay until removed or the
-   * plugin stops, and apply to elements that appear later too.
+   * plugin stops, and apply to elements that appear later too. Where rules set
+   * the same property of the same element, the later one wins.
    * Permission: `appearance`.
    */
   style(target: Target, style: Style): Subscription;
@@ -46,8 +78,11 @@ export interface Dexcord {
   readonly log: Log;
 
   /**
-   * An HTTPS request to a host listed in the manifest's `hosts`.
-   * Permission: `network`.
+   * An HTTPS request to a host listed in the manifest's `hosts`. It carries no
+   * Discord credentials or cookies. Discord's own hosts, webhooks included, are
+   * refused, and a redirect may not leave `hosts`. The promise rejects when the
+   * host cannot be reached or takes over 10 seconds, or the answer is over
+   * 1 MiB; a status such as 404 does not reject. Permission: `network`.
    */
   fetch(url: string, init?: RequestInit): Promise<Response>;
 }
@@ -60,13 +95,27 @@ export interface Subscription {
 // ---------------------------------------------------------------- events
 
 export interface Events {
-  /** A message arrived. Permission: `messages`. */
+  /**
+   * A message arrived while Discord was connected, the user's own included.
+   * Older messages loaded when a channel is opened are not events.
+   * Permission: `messages`.
+   */
   messageCreate: Message;
-  /** A message was edited. Permission: `messages`. */
+  /**
+   * Someone changed a message's text. Added previews and pins are not edits.
+   * Permission: `messages`.
+   */
   messageUpdate: MessageUpdate;
-  /** A message is about to disappear. Permission: `messages`. */
+  /**
+   * A message is about to disappear. Deleting many at once gives one event for
+   * each. Permission: `messages`.
+   */
   messageDelete: MessageDelete;
-  /** The user is sending or editing a message. Permission: `outgoing`. */
+  /**
+   * The user is sending or editing a message, also one with only attachments or
+   * a sticker (`content` is then empty). Slash commands are not messages here.
+   * Permission: `outgoing`.
+   */
   messageSend: MessageDraft;
   /** One of this plugin's settings changed. */
   settingsChange: { key: string };
@@ -74,7 +123,11 @@ export interface Events {
 
 /**
  * Message content is private. Hold it in memory only as long as the feature
- * needs it; never log it, store it or send it anywhere the user did not ask.
+ * needs it; never log it or store it.
+ *
+ * To fill `message` and `previousContent`, Dexcord remembers the latest
+ * messages that arrived: in memory only, a bounded number, and only while a
+ * plugin with `messages` is running.
  */
 export interface Message {
   readonly id: string;
@@ -113,7 +166,11 @@ export interface MessageDraft {
   readonly editing: boolean;
   /** Set it to change what is sent. */
   content: string;
-  /** Stop the message from being sent. Call it before the handler returns. */
+  /**
+   * Stop the message from being sent: Discord shows it as failed, and a
+   * cancelled edit is not saved. Later plugins are not called. Call it before
+   * the handler returns.
+   */
   cancel(): void;
 }
 
@@ -125,13 +182,16 @@ export interface MessageDraft {
  * name no longer exists does nothing.
  */
 export type Target =
-  /** Every element with this name, such as `"nav-back"`. */
+  /** Every element with this name, the last part of its id path, such as `"nav-back"`. */
   | { element: string }
   /** One message on screen. */
   | { message: string };
 
 export interface Style {
-  /** Take it out of the window and give its space to the rest. */
+  /**
+   * Take it out of the window. The rest moves into its space where Dexcord can
+   * arrange that; a few parts of Discord's keep their space reserved.
+   */
   hidden?: boolean;
   background?: Color;
 }
@@ -151,19 +211,27 @@ export interface Icons {
 
 export interface Interface {
   /**
-   * Show something of the plugin's own in a fixed place inside Discord.
-   * `render` is called when the slot is first shown and after `update()`, never
-   * once per frame. Permission: `interface`.
+   * Show something of the plugin's own in a fixed place inside Discord. Each
+   * call adds its own. `render` is called when the slot is first shown and after
+   * `update()`, never once per frame; `null` shows nothing.
+   * Permission: `interface`.
    */
   slot(slot: Slot, render: () => Node | null): SlotHandle;
 
-  /** Open a menu next to the button that was pressed. Permission: `interface`. */
+  /**
+   * Open a menu next to the button that was pressed. One menu is open at a
+   * time, across all plugins: opening one closes the other, as does pressing
+   * outside it or Escape. Permission: `interface`.
+   */
   menu(anchor: PressEvent, render: () => Node): MenuHandle;
 }
 
-/** Where Dexcord can make room. */
+/**
+ * Where Dexcord can make room. Only `titleBar` has been tried on Discord; the
+ * other two are planned and may change.
+ */
 export type Slot =
-  /** At the right of the title bar. */
+  /** At the right of the title bar. Content taller than 24 is cut off. */
   | "titleBar"
   /** Beside the message box. */
   | "composer"
@@ -176,6 +244,7 @@ export interface SlotHandle extends Subscription {
 }
 
 export interface MenuHandle {
+  /** Call `render` again. Does nothing once the menu is closed. */
   update(): void;
   close(): void;
 }
@@ -185,18 +254,27 @@ export interface PressEvent {
   readonly source: string;
 }
 
-/** What a slot or menu shows. Plain objects; there are no other kinds. */
+/**
+ * What a slot or menu shows. Plain objects; there are no other kinds. Lengths
+ * are logical pixels: `gap` is 4, `padding` 0 and text `size` 14 unless set.
+ * `icon` is one of Discord's icon names, as in `Icons.replace`.
+ */
 export type Node =
   | { type: "row" | "column"; gap?: number; padding?: number; background?: Color; children: Node[] }
   | { type: "text"; text: string; size?: number; color?: Color }
   | { type: "button"; label?: string; icon?: string; tooltip?: string; onPress: (event: PressEvent) => void }
   | { type: "toggle"; label: string; on: boolean; onChange: (on: boolean) => void }
+  /** A line of text the user types in. `onSubmit` is Enter. */
+  | { type: "input"; value: string; placeholder?: string; onChange: (value: string) => void; onSubmit?: (value: string) => void }
   | { type: "divider" };
 
 // ------------------------------------------------------------------ data
 
 export interface Settings {
-  /** The value of a setting declared in the manifest. */
+  /**
+   * The value of a setting declared in the manifest, of its declared type.
+   * Asking for one that is not declared throws.
+   */
   get<T extends string | number | boolean>(key: string): T;
 }
 
@@ -208,8 +286,11 @@ export interface Storage {
   delete(key: string): void;
 }
 
+/**
+ * Never pass message content or anything personal. Logs of a plugin with
+ * `messages` or `outgoing` are kept in memory only, not written to disk.
+ */
 export interface Log {
-  /** Never pass message content or anything personal. */
   info(text: string): void;
   warn(text: string): void;
   error(text: string): void;

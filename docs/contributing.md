@@ -10,6 +10,7 @@
    - Visual Studio Build Tools 2022 or newer with the MSVC C++ toolchain (for `wasmtime` and native code; verified locally with Visual Studio 2026)
    - PowerShell 5.1 or newer (for `dev/check.ps1`)
    - For plugin/WASM work: the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`) and `wasm-tools` (`1.264.0` is used in CI) for componentizing core modules
+   - For the plugin API draft: Node.js, to run TypeScript through `npx`
 3. **Clone and build**:
    ```bash
    git clone https://github.com/emrels/Dexcord
@@ -83,7 +84,7 @@ GitHub Actions workflows under `.github/workflows/`. The Windows build jobs of C
 5. Looks up the previous tag and generates a changelog from that tag onwards
 6. Creates GitHub Release with artifacts and changelog
 
-`dev/check.ps1` omits dependency audit, Wasm checks, and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`) not in the default toolchain. Run equivalent checks locally when changing dependencies or plugins:
+`dev/check.ps1` omits dependency audit, Wasm checks, the plugin API type check, and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`, Node.js) not in the default toolchain. Run equivalent checks locally when changing dependencies or plugins: The type check is `npx -p typescript@5.9.3 tsc -p crates/dexplugin/api`.
 
 ```powershell
 cargo deny --manifest-path Cargo.toml --config .github/deny.toml check
