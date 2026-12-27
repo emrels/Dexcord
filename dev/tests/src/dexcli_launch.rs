@@ -1,6 +1,10 @@
 //! Tests for `dexcli` safe-mode launch helpers.
 
-use dexcli::{proxy_authority, proxy_command_args, proxy_server_arg, resolve_phoenix_executable};
+use dexcli::{
+    crash_report_env, proxy_authority, proxy_command_args, proxy_server_arg,
+    resolve_phoenix_executable,
+};
+use dexcore::DexConfig;
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
@@ -19,6 +23,24 @@ fn proxy_authority_maps_wildcard_binds_to_loopback() {
     assert_eq!(proxy_authority("::", 8080), "[::1]:8080");
     assert_eq!(proxy_authority("[::]", 8080), "[::1]:8080");
     assert_eq!(proxy_authority("::1", 8080), "[::1]:8080");
+}
+
+#[test]
+fn crash_reports_are_blocked_unless_the_config_says_otherwise() {
+    assert!(DexConfig::default().privacy.block_crash_reports);
+    assert_eq!(
+        crash_report_env(true),
+        [
+            ("DISCORD_DESKTOP_CRASH_REPORTS", "0"),
+            ("DISCORD_CLIPS_CRASH_REPORTS", "0"),
+        ]
+    );
+
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "[privacy]\nblock_crash_reports = false\n").expect("write config");
+    let config = DexConfig::load_or_default(&path).expect("load config");
+    assert!(crash_report_env(config.privacy.block_crash_reports).is_empty());
 }
 
 #[test]
