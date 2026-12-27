@@ -45,6 +45,7 @@ Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS
 
 - **WASM Component Model sandbox**: Plugins execute in Wasmtime; WASI is intentionally not linked.
 - **Capability-gated imports**: The runtime constructs a per-plugin `Linker` with only the host interfaces implied by the manifest; the manifest/capability mapping is documented in [Capabilities](plugin-api.md#capabilities).
+- **Credentials stay in the proxy**: plugins are not given credential headers, sign-in frames, the requests that carry passwords or tokens, compressed frames, or the voice and QR sign-in sockets, and cannot change where a request goes. See [What Plugins Never See](plugin-api.md#what-plugins-never-see).
 - **Capability gating for native**: Manifests declaring `native` are rejected in proxy-only mode, and no host interface grants memory access.
 - **Plugin drawing**: The `ui` interface takes a size-limited list of rectangles, text and buttons. A panel spans at most three quarters of the window each way and stays below the title bar; one larger than 200×100 in area carries the plugin's name and is opaque; a plugin's drawing is cut off at about 20,000 quads; there is no text input. The proxy and Discord exchange scenes over a named pipe that only its owner may open and remote clients cannot reach; Discord checks every scene again and only talks to a server in its own session.
 - **Fuel metering**: Each call gets a budget of 50,000,000 units plus 500 per byte of the event (at most 2,000,000,000 more), so an infinite loop consumes fuel and traps instead of hanging the host.
@@ -77,6 +78,7 @@ The following controls are planned or assumed in documentation but are **not cur
 - **No client authentication on the local proxy port**: Any local process that can reach the bind address can use the proxy as a CONNECT tunnel or trigger MITM interception. The default bind address is `127.0.0.1`. A restrictive bind/default should be verified before distribution.
 - **Direct TLS fallback assumes `discord.com:443`**: Connections that begin with a TLS ClientHello are handled as `discord.com:443`, which may be unexpected for non-Discord local clients.
 - **No explicit header redaction layer**: While proxy code currently logs metadata only, there is no type-level guard preventing future log statements from including headers, tokens, or bodies. Plugin-provided gateway/REST payloads necessarily pass through plugin memory as designed by the gateway/rest capabilities.
+- **What is private is decided by lists**: an API path, body field, header or Gateway event that carries a secret and is not on the lists in `dexproxy` reaches plugins. A `rest` plugin still reads and rewrites message content, and could send what it reads by putting it into a message you send.
 - **REST header forwarding limits**: Only valid UTF-8 header values are serialized for plugins; non-UTF-8 values are dropped from the plugin view rather than blocking the request.
 
 ### Plugin Runtime

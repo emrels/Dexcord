@@ -4,6 +4,7 @@ pub mod ca;
 pub mod gateway;
 pub mod intercept;
 pub mod plugin_interceptor;
+mod plugin_view;
 pub mod proxy;
 pub mod rest;
 mod stream;

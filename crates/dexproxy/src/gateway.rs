@@ -1,7 +1,8 @@
 //! Discord Gateway WebSocket MITM proxy and frame interception.
 
 use crate::intercept::{
-    GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor, UpstreamClient,
+    GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor, ProxyInterceptor,
+    UpstreamClient,
 };
 use dexcore::{DexError, DexResult};
 use futures_util::{SinkExt, StreamExt};
@@ -74,6 +75,12 @@ where
         }
     });
     let (host, port) = split_host_port(&authority, default_port);
+    // Voice and sign-in sockets on Discord's other hosts carry keys and tokens.
+    let interceptor = if is_main_gateway(&host) {
+        interceptor
+    } else {
+        Arc::new(NoopInterceptor)
+    };
 
     let target_socket = upstream.target_socket(&host, port);
     let tcp_stream = TcpStream::connect(&target_socket)
@@ -214,6 +221,11 @@ where
     }
 
     Ok(())
+}
+
+fn is_main_gateway(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    host.starts_with("gateway") && host.ends_with(".discord.gg")
 }
 
 fn split_host_port(authority: &str, default_port: u16) -> (String, u16) {

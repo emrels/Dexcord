@@ -177,18 +177,18 @@ async fn interceptor_suppresses_gateway_frame_from_plugin() {
 }
 
 #[tokio::test]
-async fn interceptor_preserves_binary_gateway_frame_from_plugin() {
+async fn a_plugin_cannot_replace_a_binary_gateway_frame() {
     let interceptor = interceptor_for(PRESERVE_BINARY_COMPONENT).await;
     let action = interceptor
         .on_gateway_message(GatewayMessage {
             direction: GatewayDirection::ServerToClient,
-            frame: tokio_tungstenite::tungstenite::Message::Binary(b"hello".to_vec().into()),
+            frame: tokio_tungstenite::tungstenite::Message::Binary(b"compressed".to_vec().into()),
         })
         .await;
 
     match action {
         InterceptAction::Modify(tokio_tungstenite::tungstenite::Message::Binary(bytes)) => {
-            assert_eq!(bytes.as_slice(), b"hello");
+            assert_eq!(bytes.as_slice(), b"compressed");
         }
         other => panic!("expected preserved Binary frame, got {other:?}"),
     }
@@ -231,20 +231,20 @@ async fn interceptor_keeps_empty_ping_frame_when_plugin_returns_empty() {
 }
 
 #[tokio::test]
-async fn interceptor_ignores_invalid_base64_and_keeps_binary_frame() {
+async fn interceptor_ignores_invalid_base64_and_keeps_ping_frame() {
     let interceptor = interceptor_for(INVALID_BASE64_COMPONENT).await;
     let action = interceptor
         .on_gateway_message(GatewayMessage {
             direction: GatewayDirection::ServerToClient,
-            frame: tokio_tungstenite::tungstenite::Message::Binary(b"hello".to_vec().into()),
+            frame: tokio_tungstenite::tungstenite::Message::Ping(b"hello".to_vec().into()),
         })
         .await;
 
     match action {
-        InterceptAction::Modify(tokio_tungstenite::tungstenite::Message::Binary(bytes)) => {
+        InterceptAction::Modify(tokio_tungstenite::tungstenite::Message::Ping(bytes)) => {
             assert_eq!(bytes.as_slice(), b"hello");
         }
-        other => panic!("expected unchanged Binary frame, got {other:?}"),
+        other => panic!("expected unchanged Ping frame, got {other:?}"),
     }
 }
 

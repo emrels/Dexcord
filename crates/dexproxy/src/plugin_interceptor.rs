@@ -4,6 +4,7 @@ use crate::intercept::{
     BoxFuture, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor, RestRequest,
     RestRequestAction, RestResponse, RestResponseAction,
 };
+use crate::plugin_view;
 use base64::Engine as _;
 use dexcore::scene::{PluginScene, UiEvent};
 use dexcore::DexResult;
@@ -12,7 +13,6 @@ use dexplugin::manifest::LoadedPlugin;
 use dexplugin::runtime::{
     PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
 };
-use http::HeaderMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
@@ -214,6 +214,11 @@ impl ProxyInterceptor for PluginProxyInterceptor {
             ) {
                 return InterceptAction::Modify(current_frame);
             }
+            if let tokio_tungstenite::tungstenite::Message::Text(text) = &current_frame {
+                if plugin_view::carries_token(msg.direction, text) {
+                    return InterceptAction::Modify(current_frame);
+                }
+            }
 
             for plugin_lock in plugins {
                 let mut plugin = plugin_lock.lock().await;
@@ -231,10 +236,9 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 // Serialize frame to string for the plugin
                 let payload = match &current_frame {
                     tokio_tungstenite::tungstenite::Message::Text(text) => text.clone(),
-                    tokio_tungstenite::tungstenite::Message::Binary(bin) => {
-                        // Encode binary as base64 for JSON transport
-                        base64::engine::general_purpose::STANDARD.encode(bin)
-                    }
+                    // Compressed: a plugin cannot read it as it is, and unpacked
+                    // it can carry tokens.
+                    tokio_tungstenite::tungstenite::Message::Binary(_) => String::new(),
                     tokio_tungstenite::tungstenite::Message::Ping(p) => {
                         base64::engine::general_purpose::STANDARD.encode(p)
                     }
@@ -249,6 +253,14 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
                 match plugin.on_gateway_message(direction, &payload).await {
                     Ok(result) => {
+                        // A plugin is not shown a binary frame, so it cannot
+                        // replace one.
+                        if matches!(
+                            current_frame,
+                            tokio_tungstenite::tungstenite::Message::Binary(_)
+                        ) {
+                            continue;
+                        }
                         if result.is_empty() {
                             if matches!(
                                 current_frame,
@@ -270,20 +282,6 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                             tokio_tungstenite::tungstenite::Message::Text(_) => {
                                 current_frame =
                                     tokio_tungstenite::tungstenite::Message::Text(result);
-                            }
-                            tokio_tungstenite::tungstenite::Message::Binary(_) => {
-                                match base64::engine::general_purpose::STANDARD.decode(result) {
-                                    Ok(bytes) => {
-                                        current_frame =
-                                            tokio_tungstenite::tungstenite::Message::Binary(bytes);
-                                    }
-                                    Err(e) => {
-                                        error!(
-                                            plugin = %plugin.manifest_name(),
-                                            "Plugin returned invalid base64 for binary Gateway frame: {e}"
-                                        );
-                                    }
-                                }
                             }
                             tokio_tungstenite::tungstenite::Message::Ping(_) => {
                                 match base64::engine::general_purpose::STANDARD.decode(result) {
@@ -313,7 +311,8 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                                     }
                                 }
                             }
-                            tokio_tungstenite::tungstenite::Message::Close(_)
+                            tokio_tungstenite::tungstenite::Message::Binary(_)
+                            | tokio_tungstenite::tungstenite::Message::Close(_)
                             | tokio_tungstenite::tungstenite::Message::Frame(_) => {}
                         }
                     }
@@ -333,6 +332,9 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
     fn on_rest_request(&self, req: RestRequest) -> BoxFuture<'_, RestRequestAction> {
         Box::pin(async move {
+            if plugin_view::is_private(&req) {
+                return RestRequestAction::Pass;
+            }
             let mut current_req = req;
             let plugins = self.instances().await;
 
@@ -343,36 +345,16 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                     continue;
                 }
 
-                // Serialize request to JSON
-                let request_json = match serialize_rest_request(&current_req) {
-                    Ok(json) => json,
-                    Err(e) => {
-                        error!(
-                            plugin = %plugin.manifest_name(),
-                            "Failed to serialize REST request: {}", e
-                        );
-                        continue;
-                    }
-                };
-
+                let request_json = plugin_view::request_json(&current_req);
                 match plugin.on_rest_request(&request_json).await {
+                    // Empty means no change
+                    Ok(result) if result.is_empty() => {}
                     Ok(result) => {
-                        if result.is_empty() {
-                            // Empty means no change
-                            continue;
-                        }
-
-                        // Try to parse modified request
-                        match deserialize_rest_request(&result) {
-                            Ok(modified) => {
-                                current_req = modified;
-                            }
-                            Err(e) => {
-                                error!(
-                                    plugin = %plugin.manifest_name(),
-                                    "Failed to parse modified REST request: {}", e
-                                );
-                            }
+                        if let Err(e) = plugin_view::apply_request(&mut current_req, &result) {
+                            error!(
+                                plugin = %plugin.manifest_name(),
+                                "Failed to parse modified REST request: {}", e
+                            );
                         }
                     }
                     Err(e) => {
@@ -390,10 +372,13 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
     fn on_rest_response<'a>(
         &'a self,
-        _req: &'a RestRequest,
+        req: &'a RestRequest,
         resp: RestResponse,
     ) -> BoxFuture<'a, RestResponseAction> {
         Box::pin(async move {
+            if plugin_view::is_private_answer(req, &resp) {
+                return RestResponseAction::Pass;
+            }
             let mut current_resp = resp;
             let plugins = self.instances().await;
 
@@ -404,36 +389,16 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                     continue;
                 }
 
-                // Serialize response to JSON
-                let response_json = match serialize_rest_response(&current_resp) {
-                    Ok(json) => json,
-                    Err(e) => {
-                        error!(
-                            plugin = %plugin.manifest_name(),
-                            "Failed to serialize REST response: {}", e
-                        );
-                        continue;
-                    }
-                };
-
+                let response_json = plugin_view::response_json(&current_resp);
                 match plugin.on_rest_response(&response_json).await {
+                    // Empty means no change
+                    Ok(result) if result.is_empty() => {}
                     Ok(result) => {
-                        if result.is_empty() {
-                            // Empty means no change
-                            continue;
-                        }
-
-                        // Try to parse modified response
-                        match deserialize_rest_response(&result) {
-                            Ok(modified) => {
-                                current_resp = modified;
-                            }
-                            Err(e) => {
-                                error!(
-                                    plugin = %plugin.manifest_name(),
-                                    "Failed to parse modified REST response: {}", e
-                                );
-                            }
+                        if let Err(e) = plugin_view::apply_response(&mut current_resp, &result) {
+                            error!(
+                                plugin = %plugin.manifest_name(),
+                                "Failed to parse modified REST response: {}", e
+                            );
                         }
                     }
                     Err(e) => {
@@ -448,115 +413,4 @@ impl ProxyInterceptor for PluginProxyInterceptor {
             RestResponseAction::Modify(current_resp)
         })
     }
-}
-
-/// Serialize a RestRequest to JSON string.
-fn serialize_rest_request(req: &RestRequest) -> DexResult<String> {
-    let headers: std::collections::HashMap<String, String> = req
-        .headers
-        .iter()
-        .filter_map(|(k, v)| v.to_str().ok().map(|s| (k.to_string(), s.to_string())))
-        .collect();
-
-    let body_b64 = base64::engine::general_purpose::STANDARD.encode(&req.body);
-
-    let json = serde_json::json!({
-        "method": req.method,
-        "uri": req.uri,
-        "host": req.host,
-        "headers": headers,
-        "body": body_b64,
-    });
-
-    Ok(json.to_string())
-}
-
-/// Deserialize a RestRequest from JSON string.
-fn deserialize_rest_request(json: &str) -> DexResult<RestRequest> {
-    #[derive(serde::Deserialize)]
-    struct RestRequestData {
-        method: String,
-        uri: String,
-        host: String,
-        headers: std::collections::HashMap<String, String>,
-        body: String,
-    }
-
-    let data: RestRequestData = serde_json::from_str(json)?;
-
-    let mut headers = HeaderMap::new();
-    for (k, v) in data.headers {
-        if let (Ok(name), Ok(value)) = (
-            http::HeaderName::from_bytes(k.as_bytes()),
-            http::HeaderValue::from_str(&v),
-        ) {
-            headers.append(name, value);
-        }
-    }
-
-    let body = base64::engine::general_purpose::STANDARD
-        .decode(&data.body)
-        .map_err(|e| dexcore::DexError::plugin(format!("Base64 decode error: {}", e)))?;
-
-    Ok(RestRequest {
-        method: data.method,
-        uri: data.uri,
-        host: data.host,
-        headers,
-        body,
-    })
-}
-
-/// Serialize a RestResponse to JSON string.
-fn serialize_rest_response(resp: &RestResponse) -> DexResult<String> {
-    let headers: std::collections::HashMap<String, String> = resp
-        .headers
-        .iter()
-        .filter_map(|(k, v)| v.to_str().ok().map(|s| (k.to_string(), s.to_string())))
-        .collect();
-
-    let body_b64 = base64::engine::general_purpose::STANDARD.encode(&resp.body);
-
-    let json = serde_json::json!({
-        "status": resp.status,
-        "reason": resp.reason,
-        "headers": headers,
-        "body": body_b64,
-    });
-
-    Ok(json.to_string())
-}
-
-/// Deserialize a RestResponse from JSON string.
-fn deserialize_rest_response(json: &str) -> DexResult<RestResponse> {
-    #[derive(serde::Deserialize)]
-    struct RestResponseData {
-        status: u16,
-        reason: String,
-        headers: std::collections::HashMap<String, String>,
-        body: String,
-    }
-
-    let data: RestResponseData = serde_json::from_str(json)?;
-
-    let mut headers = HeaderMap::new();
-    for (k, v) in data.headers {
-        if let (Ok(name), Ok(value)) = (
-            http::HeaderName::from_bytes(k.as_bytes()),
-            http::HeaderValue::from_str(&v),
-        ) {
-            headers.append(name, value);
-        }
-    }
-
-    let body = base64::engine::general_purpose::STANDARD
-        .decode(&data.body)
-        .map_err(|e| dexcore::DexError::plugin(format!("Base64 decode error: {}", e)))?;
-
-    Ok(RestResponse {
-        status: data.status,
-        reason: data.reason,
-        headers,
-        body,
-    })
 }
