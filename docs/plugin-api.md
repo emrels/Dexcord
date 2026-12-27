@@ -143,8 +143,8 @@ A repository that holds several plugins has one latest release, so their version
 
 | Capability | Description | Layer | Risk | Runtime status |
 |------------|-------------|-------|------|----------------|
-| `gateway` | Read, modify, or suppress Gateway WebSocket frames | Proxy | Low | Host-backed; plugin proxies invoke `on-gateway-message` if present (see export gating note below) |
-| `rest` | Read or modify REST requests/responses | Proxy | Low | Host-backed; plugin proxies invoke REST exports if present (see export gating note below) |
+| `gateway` | Read, modify, or suppress Gateway WebSocket frames | Proxy | Low | Host-backed; plugin proxies invoke `on-gateway-message` if present |
+| `rest` | Read or modify REST requests/responses | Proxy | Low | Host-backed; plugin proxies invoke REST exports if present |
 | `http` | External HTTP requests | Proxy | Low | WIT import registered; returns `{"error"}` because transport is not wired |
 | `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map |
 | `timers` | Clock access (`now-millis`) | Both | Low | WIT import registered |
@@ -156,7 +156,7 @@ A repository that holds several plugins has one latest release, so their version
 
 Plugins that declare `native` are rejected when `RuntimeOptions::native_enabled` is `false` (safe/proxy mode). `PluginProxyInterceptor` runs plugins with `gateway`, `rest` or `ui`, and skips those that require native access.
 
-**Export gating limitation**: host *imports* are gated by declared capabilities at linker construction, but host-called exports are selected only by whether the plugin has the export and has at least one of `gateway`/`rest` in its manifest. There is currently no per-export capability check: a plugin declaring only `rest` that also exports `on-gateway-message` will still receive Gateway frames. Do not rely on per-export capability isolation yet.
+A plugin is called with Gateway frames only if it has `gateway`, and with requests and answers only if it has `rest`, whatever it exports.
 
 ## WIT Contract
 
@@ -231,7 +231,7 @@ The runtime looks up the manifest `entry` export (default `init`) and calls it o
 
 ### Gateway Interception
 
-`on-gateway-message(direction, payload) -> string` is called for each frame when the plugin has the `on-gateway-message` export and was instantiated by the proxy interceptor (which requires at least one of `gateway` or `rest`; it is not re-checked against the specific export):
+`on-gateway-message(direction, payload) -> string` is called for each frame when the plugin has the `gateway` capability and the `on-gateway-message` export:
 
 - `direction` is `"c2s"` (client to server) or `"s2c"` (server to client).
 - `payload` is text for WebSocket text frames, base64 for ping/pong frames and empty for binary frames; close/frame messages bypass plugin interception.
@@ -243,7 +243,7 @@ The runtime looks up the manifest `entry` export (default `init`) and calls it o
 
 ### REST Interception
 
-`on-rest-request(request-json)` and `on-rest-response(response-json)` are called when the plugin exports them and was instantiated by the proxy interceptor (at least one of `gateway` or `rest` declared; per-export capability is not re-checked). Return the modified JSON envelope, or an empty string to leave it unchanged. Of a request only `headers` and `body` can be changed; see [What Plugins Never See](#what-plugins-never-see).
+`on-rest-request(request-json)` and `on-rest-response(response-json)` are called when the plugin has the `rest` capability and exports them. Return the modified JSON envelope, or an empty string to leave it unchanged. Of a request only `headers` and `body` can be changed; see [What Plugins Never See](#what-plugins-never-see).
 
 Request envelope (JSON):
 

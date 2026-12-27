@@ -28,9 +28,13 @@ pub(crate) enum ServerStream {
 }
 
 impl ServerStream {
-    /// The stream the client asks for in `uri`; `None` when it asks for none.
+    /// The stream of JSON the client asks for in `uri`; `None` for anything else,
+    /// which then passes through as it is.
     pub(crate) fn for_uri(uri: &str) -> DexResult<Option<Self>> {
         let query = uri.split_once('?').map_or("", |(_, query)| query);
+        if !query.split('&').any(|pair| pair == "encoding=json") {
+            return Ok(None);
+        }
         for pair in query.split('&') {
             match pair {
                 "compress=zstd-stream" => {

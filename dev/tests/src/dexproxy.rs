@@ -670,9 +670,9 @@ enum Packer {
 impl Packer {
     fn new(compression: &str) -> Self {
         match compression {
-            "zstd-stream" => Self::Zstd(
-                zstd::stream::write::Encoder::new(Vec::new(), 0).expect("zstd encoder"),
-            ),
+            "zstd-stream" => {
+                Self::Zstd(zstd::stream::write::Encoder::new(Vec::new(), 0).expect("zstd encoder"))
+            }
             _ => Self::Zlib(flate2::write::ZlibEncoder::new(
                 Vec::new(),
                 flate2::Compression::default(),
@@ -734,6 +734,7 @@ impl Unpacker {
 async fn spawn_packing_upstream(
     compression: &'static str,
     messages: Vec<String>,
+    split: bool,
 ) -> (SocketAddr, CertificateDer<'static>) {
     let (acceptor, root) = upstream_tls("gateway.discord.gg");
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -752,7 +753,13 @@ async fn spawn_packing_upstream(
         };
         let mut packer = Packer::new(compression);
         for message in messages {
-            let _ = ws.send(Message::Binary(packer.pack(&message))).await;
+            let mut frame = packer.pack(&message);
+            if split {
+                let rest = frame.split_off(frame.len() / 2);
+                let _ = ws.send(Message::Binary(frame)).await;
+                frame = rest;
+            }
+            let _ = ws.send(Message::Binary(frame)).await;
         }
         while let Some(Ok(_)) = ws.next().await {}
     });
@@ -766,7 +773,9 @@ async fn frames_through(
     messages: Vec<String>,
     expected: usize,
 ) -> Vec<Vec<u8>> {
-    let (upstream_addr, root) = spawn_packing_upstream(compression, messages).await;
+    // A zlib message may arrive in more than one frame; a zstd one does not.
+    let split = compression == "zlib-stream" && expected < messages.len();
+    let (upstream_addr, root) = spawn_packing_upstream(compression, messages, split).await;
     let proxy = TestProxy::start(
         interceptor,
         vec![root],
@@ -844,6 +853,11 @@ fn server_messages() -> Vec<String> {
         r#"{"op":0,"t":"MESSAGE_DELETE","s":3,"d":{"id":"1"}}"#.to_string(),
         r#"{"op":0,"t":"MESSAGE_UPDATE","s":4,"d":{"content":"before"}}"#.to_string(),
         format!(r#"{{"op":0,"t":"MESSAGE_CREATE","s":5,"d":{{"content":"{long}"}}}}"#),
+        // Unpacks to far more than it takes in.
+        format!(
+            r#"{{"op":0,"t":"MESSAGE_CREATE","s":6,"d":{{"content":"{}"}}}}"#,
+            "a".repeat(3_000_000)
+        ),
     ]
 }
 
@@ -853,8 +867,7 @@ async fn message_events_can_be_read_and_kept_out_of_the_compressed_stream() {
         for compression in ["zstd-stream", "zlib-stream"] {
             let watcher = Arc::new(MessageWatcher::default());
             let messages = server_messages();
-            let frames =
-                frames_through(watcher.clone(), compression, messages.clone(), 4).await;
+            let frames = frames_through(watcher.clone(), compression, messages.clone(), 5).await;
 
             let mut unpacker = Unpacker::new(compression);
             let received: Vec<String> = frames.iter().map(|f| unpacker.unpack(f)).collect();
@@ -865,6 +878,7 @@ async fn message_events_can_be_read_and_kept_out_of_the_compressed_stream() {
                     messages[1].clone(),
                     messages[3].replace("before", "after"),
                     messages[4].clone(),
+                    messages[5].clone(),
                 ],
                 "{compression}"
             );
@@ -879,6 +893,7 @@ async fn message_events_can_be_read_and_kept_out_of_the_compressed_stream() {
                     Some(messages[2].clone()),
                     Some(messages[3].clone()),
                     Some(messages[4].clone()),
+                    Some(messages[5].clone()),
                 ],
                 "{compression}"
             );
@@ -895,8 +910,90 @@ async fn the_stream_is_left_alone_when_nobody_reads_messages() {
             let messages = server_messages();
             let mut packer = Packer::new(compression);
             let sent: Vec<Vec<u8>> = messages.iter().map(|m| packer.pack(m)).collect();
-            let got = frames_through(Arc::new(NoopInterceptor), compression, messages, 5).await;
+            let got = frames_through(Arc::new(NoopInterceptor), compression, messages, 6).await;
             assert_eq!(got, sent, "{compression}");
+        }
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn an_edit_that_changes_which_dispatch_it_is_is_not_sent() {
+    struct Renumber;
+    impl ProxyInterceptor for Renumber {
+        fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
+            Box::pin(async { true })
+        }
+
+        fn on_gateway_message(
+            &self,
+            msg: GatewayMessage,
+        ) -> BoxFuture<'_, InterceptAction<Message>> {
+            Box::pin(async move {
+                match msg.frame {
+                    Message::Text(text) => {
+                        InterceptAction::Modify(Message::Text(text.replace("\"s\":2", "\"s\":7")))
+                    }
+                    _ => InterceptAction::Pass,
+                }
+            })
+        }
+    }
+
+    tokio::time::timeout(TEST_TIMEOUT, async {
+        let messages = server_messages()[..2].to_vec();
+        let frames = frames_through(Arc::new(Renumber), "zstd-stream", messages.clone(), 2).await;
+        let mut unpacker = Unpacker::new("zstd-stream");
+        let received: Vec<String> = frames.iter().map(|f| unpacker.unpack(f)).collect();
+        assert_eq!(received, messages);
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_stream_that_cannot_be_unpacked_closes_the_connection() {
+    tokio::time::timeout(TEST_TIMEOUT, async {
+        let (acceptor, root) = upstream_tls("gateway.discord.gg");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.expect("accept");
+            let tls = acceptor.accept(tcp).await.expect("TLS");
+            let mut ws = tokio_tungstenite::accept_async(tls).await.expect("WS");
+            let _ = ws.send(Message::Binary(b"not compressed".to_vec())).await;
+            while let Some(Ok(_)) = ws.next().await {}
+        });
+
+        let proxy = TestProxy::start(
+            Arc::new(MessageWatcher::default()),
+            vec![root],
+            host_override("gateway.discord.gg", addr),
+        )
+        .await;
+        let tls = proxy
+            .connect_tls("gateway.discord.gg:443", "gateway.discord.gg")
+            .await;
+        let request = http::Request::builder()
+            .method("GET")
+            .uri("wss://gateway.discord.gg/?encoding=json&compress=zstd-stream")
+            .header("Host", "gateway.discord.gg")
+            .header("Connection", "Upgrade")
+            .header("Upgrade", "websocket")
+            .header("Sec-WebSocket-Version", "13")
+            .header(
+                "Sec-WebSocket-Key",
+                tokio_tungstenite::tungstenite::handshake::client::generate_key(),
+            )
+            .body(())
+            .expect("build WS request");
+        let (mut ws, _) = tokio_tungstenite::client_async(request, tls)
+            .await
+            .expect("WS handshake through proxy");
+        match ws.next().await {
+            None | Some(Err(_)) | Some(Ok(Message::Close(_))) => {}
+            Some(Ok(other)) => panic!("unexpected frame: {other:?}"),
         }
     })
     .await

@@ -282,7 +282,11 @@ async fn relay(
             debug!("Suppressed server-to-client Gateway message");
             Ok(None)
         }
-        InterceptAction::Modify(Message::Text(changed)) if shown => stream.pack(&changed).map(Some),
+        InterceptAction::Modify(Message::Text(changed))
+            if shown && plugin_view::same_dispatch(&text, &changed) =>
+        {
+            stream.pack(&changed).map(Some)
+        }
         _ => stream.pack(&text).map(Some),
     }
 }

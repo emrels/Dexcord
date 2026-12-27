@@ -107,6 +107,16 @@ pub(crate) fn is_message_event(text: &str) -> bool {
     })
 }
 
+/// Whether a changed message is still the same one to the client: it counts
+/// dispatches by `s` and reads them by `op` and `t`.
+pub(crate) fn same_dispatch(original: &str, changed: &str) -> bool {
+    let head = |text: &str| {
+        let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
+        Some(["op", "t", "s"].map(|key| value.get(key).cloned()))
+    };
+    head(changed).is_some_and(|changed| Some(changed) == head(original))
+}
+
 /// The JSON a plugin is given for a request.
 pub(crate) fn request_json(req: &RestRequest) -> String {
     serde_json::json!({
