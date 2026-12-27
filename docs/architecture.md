@@ -139,7 +139,9 @@ What a plugin could be offered of Discord's own interface is being researched. S
 
 **Replacing an icon: yes.** Icons are painted by asset path. Passing the paint function another of Discord's own paths drew a lock in place of the speaker of voice channels, everywhere it appears.
 
-Changing text, moving or resizing elements and adding new ones have not been tried.
+**Replacing text: not yet.** Most interface text is built while Discord runs, so there is no fixed string to swap. Handing line layout an altered copy of the text panicked Discord (`gpui_platform_windows/src/direct_write.rs`); how text travels to the shaper is not understood well enough yet.
+
+Moving or resizing elements and adding new ones have not been tried.
 
 Discord's own crash reports record that the client was modified, and by what.
 
