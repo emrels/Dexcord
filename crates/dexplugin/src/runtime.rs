@@ -239,11 +239,14 @@ impl PluginRuntime {
         let fuel_limit = self.options.fuel_limit;
         let (store, instance) = start(&self.engine, &component, &linker, state, fuel_limit).await?;
 
-        debug!(
-            plugin = %plugin.manifest.name,
-            interfaces = ?PluginRuntime::imported_interfaces(&store.data().capabilities),
-            "Plugin instantiated"
-        );
+        match &store.data().script {
+            Some(_) => debug!(plugin = %plugin.manifest.name, "Script plugin started"),
+            None => debug!(
+                plugin = %plugin.manifest.name,
+                interfaces = ?PluginRuntime::imported_interfaces(&store.data().capabilities),
+                "Plugin instantiated"
+            ),
+        }
 
         Ok(PluginInstance {
             store,
