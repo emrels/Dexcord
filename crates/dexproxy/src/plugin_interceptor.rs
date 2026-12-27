@@ -126,7 +126,7 @@ impl PluginProxyInterceptor {
             let reads_gateway = capabilities.contains(&Capability::Gateway);
             let reads_rest = capabilities.contains(&Capability::Rest);
             let origin = Origin {
-                wasm: plugin.wasm_bytes.clone(),
+                wasm: plugin.code.clone(),
                 settings: settings.clone(),
                 capabilities,
                 entry: plugin.manifest.entry.clone(),

@@ -9,7 +9,7 @@ members = [
     "crates/dexcli",
     "crates/dexside",
 ]
-exclude = ["dev"]
+exclude = ["crates/dexjs", "dev"]
 
 [workspace.package]
 version = "0.1.0"
@@ -72,3 +72,10 @@ overflow-checks = true
 [profile.test]
 debug = true
 overflow-checks = true
+
+# Cranelift compiles plugins when they start: unoptimized it takes seconds.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+
+[profile.dev.package.regalloc2]
+opt-level = 3

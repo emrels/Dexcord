@@ -6,7 +6,7 @@ use dexcli::{
     print_updates, run_launch, watch_plugins,
 };
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
-use dexplugin::manifest::{resolve_wasm_path, PluginManifest};
+use dexplugin::manifest::{resolve_code_path, PluginManifest};
 use dexproxy::PluginProxyInterceptor;
 use std::path::PathBuf;
 use tracing::{error, info};
@@ -393,14 +393,23 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
                 }
             };
 
-            // Check for WASM component
-            let wasm_path = match resolve_wasm_path(&source_path, &manifest) {
+            if let Err(e) = manifest.validate() {
+                println!("Invalid manifest: {e}");
+                return Ok(());
+            }
+
+            // A script is kept under its own name, a component as plugin.wasm.
+            let code_path = match resolve_code_path(&source_path, &manifest) {
                 Some(p) => p,
                 None => {
-                    println!("No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)");
+                    match &manifest.main {
+                        Some(main) => println!("No script file {main} found"),
+                        None => println!("No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)"),
+                    }
                     return Ok(());
                 }
             };
+            let code_name = manifest.main.as_deref().unwrap_or("plugin.wasm");
 
             // Create target directory
             let target_dir = plugins_dir.join(&manifest.name);
@@ -416,8 +425,7 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
             // Copy manifest
             std::fs::copy(&manifest_path, target_dir.join("dexcord-plugin.toml"))?;
 
-            // Copy WASM component as plugin.wasm
-            std::fs::copy(&wasm_path, target_dir.join("plugin.wasm"))?;
+            std::fs::copy(&code_path, target_dir.join(code_name))?;
 
             println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
         }

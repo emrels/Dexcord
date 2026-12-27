@@ -22,7 +22,7 @@ async fn run_with(uri: &str, settings: &[(&str, &str)], body: &[u8]) -> RestRequ
     let plugin = LoadedPlugin {
         manifest,
         path: dir,
-        wasm_bytes: std::fs::read(component).unwrap(),
+        code: std::fs::read(component).unwrap(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

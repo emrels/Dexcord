@@ -16,7 +16,7 @@ async fn sent(method: &str, uri: &str, rules: &str, body: &str) -> String {
     let plugin = LoadedPlugin {
         manifest: PluginManifest::load_from_dir(&dir).unwrap(),
         path: dir,
-        wasm_bytes: std::fs::read(std::env::var("DEXCORD_MESSAGE_EDITOR").unwrap()).unwrap(),
+        code: std::fs::read(std::env::var("DEXCORD_MESSAGE_EDITOR").unwrap()).unwrap(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

@@ -14,6 +14,8 @@ fn manifest(name: &str, capabilities: &[Capability], entry: &str) -> PluginManif
         author: None,
         repository: None,
         capabilities: capabilities.to_vec(),
+        main: None,
+        permissions: Vec::new(),
         entry: entry.to_string(),
         wasm_file: None,
         min_api_version: "0.1.0".to_string(),
@@ -29,7 +31,7 @@ fn loaded(name: &str, capabilities: &[Capability], wat: &str) -> LoadedPlugin {
     LoadedPlugin {
         manifest: manifest(name, capabilities, "init"),
         path: std::path::PathBuf::from("."),
-        wasm_bytes: wat.as_bytes().to_vec(),
+        code: wat.as_bytes().to_vec(),
         enabled: true,
         instance_id: Uuid::new_v4(),
     }

@@ -90,6 +90,8 @@ async fn interceptor(capability: Capability, wat: &str) -> PluginProxyIntercepto
             author: None,
             repository: None,
             capabilities: vec![capability],
+            main: None,
+            permissions: Vec::new(),
             entry: "init".into(),
             wasm_file: None,
             min_api_version: "0.1.0".into(),
@@ -100,7 +102,7 @@ async fn interceptor(capability: Capability, wat: &str) -> PluginProxyIntercepto
             enabled_by_default: true,
         },
         path: ".".into(),
-        wasm_bytes: wat.as_bytes().to_vec(),
+        code: wat.as_bytes().to_vec(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

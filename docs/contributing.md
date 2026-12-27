@@ -10,7 +10,8 @@
    - Visual Studio Build Tools 2022 or newer with the MSVC C++ toolchain (for `wasmtime` and native code; verified locally with Visual Studio 2026)
    - PowerShell 5.1 or newer (for `dev/check.ps1`)
    - For plugin/WASM work: the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`) and `wasm-tools` (`1.264.0` is used in CI) for componentizing core modules
-   - For the plugin API draft: Node.js, to run TypeScript through `npx`
+   - For the plugin API types: Node.js, to run TypeScript through `npx`
+   - For the script engine (`crates/dexjs`): the `wasm32-wasip1` target and `wasm-tools`. `dev/build-js.ps1` downloads the WASI SDK (about 650 MB) to `%LOCALAPPDATA%\dexcord-build` once and checks its digest; set `WASI_SDK` to use one of your own. Then `DEXCORD_JS_ENGINE=<repo>\target\dexjs.wasm cargo test --manifest-path dev/Cargo.toml script_ -- --include-ignored` runs the script plugin tests
 3. **Clone and build**:
    ```bash
    git clone https://github.com/emrels/Dexcord
@@ -69,10 +70,10 @@ GitHub Actions workflows under `.github/workflows/`. The Windows build jobs of C
 | `coverage.yml` | push/PR to main, manual | windows-latest | Code coverage via `cargo-llvm-cov` on `dev/` workspace; uploads to Codecov and as artifact |
 | `release.yml` | manual (`workflow_dispatch`) | windows-latest | Semantic version release: bumps versions, tags, builds artifacts, generates changelog, creates GitHub Release |
 
-**CI (`ci.yml`)** runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, type-checks the plugin API draft and its examples with TypeScript (`tsc -p crates/dexplugin/api`), and has two additional jobs:
+**CI (`ci.yml`)** runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, type-checks the plugin API types, their examples and the JavaScript plugins with TypeScript (`tsc -p crates/dexplugin/api`), and has two additional jobs:
 
-- **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml`, `plugins/dexcord-logger/Cargo.toml`, `plugins/dexcord-message-editor/Cargo.toml`, `plugins/dexcord-gateway-test/Cargo.toml`, `plugins/dexcord-no-analytics/Cargo.toml`, `plugins/dexcord-panel/Cargo.toml`, `plugins/dexcord-keep-deleted/Cargo.toml`, `plugins/dexcord-theme/Cargo.toml`, and `plugins/dexcord-ui-hider/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
-- **Plugin Wasm checks**: builds `plugins/dexcord-logger`, `plugins/dexcord-gateway-test`, `plugins/dexcord-no-analytics`, `plugins/dexcord-panel`, `plugins/dexcord-keep-deleted` and `plugins/dexcord-message-editor` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts each core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts each output has the Component Model header (`00 61 73 6d 0d 00 01 00`). The built components are then loaded by dev tests to verify c2s modification/suppression, pass-through behavior, logger functionality, a button press through the UI pipe, and that a deletion is kept and marked.
+- **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml`, `plugins/dexcord-logger/Cargo.toml`, `plugins/dexcord-message-editor/Cargo.toml`, `plugins/dexcord-gateway-test/Cargo.toml`, `plugins/dexcord-no-analytics/Cargo.toml`, `plugins/dexcord-panel/Cargo.toml`, `crates/dexjs/Cargo.toml`, `plugins/dexcord-theme/Cargo.toml`, and `plugins/dexcord-ui-hider/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
+- **Plugin Wasm checks**: builds `plugins/dexcord-logger`, `plugins/dexcord-gateway-test`, `plugins/dexcord-no-analytics`, `plugins/dexcord-panel` and `plugins/dexcord-message-editor` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts each core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts each output has the Component Model header (`00 61 73 6d 0d 00 01 00`). The built components are then loaded by dev tests to verify c2s modification/suppression, pass-through behavior, logger functionality, a button press through the UI pipe. It also builds and lints the script engine with `dev/build-js.ps1 -Lint` and runs the script plugin tests against it.
 
 **Coverage (`coverage.yml`)** runs `cargo-llvm-cov` on the `dev/` test workspace, generates LCOV and HTML reports, uploads to Codecov (if `CODECOV_TOKEN` secret is configured), and posts a coverage summary comment on PRs.
 
@@ -93,7 +94,7 @@ cargo deny --manifest-path plugins/dexcord-logger/Cargo.toml --config .github/de
 cargo deny --manifest-path plugins/dexcord-gateway-test/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-no-analytics/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-panel/Cargo.toml --config .github/deny.toml check
-cargo deny --manifest-path plugins/dexcord-keep-deleted/Cargo.toml --config .github/deny.toml check
+cargo deny --manifest-path crates/dexjs/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-message-editor/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-theme/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path plugins/dexcord-ui-hider/Cargo.toml --config .github/deny.toml check
@@ -164,6 +165,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 │   ├── dexnative/
 │   ├── dexhost/
 │   ├── dexside/
+│   ├── dexjs/            # The script engine; its own workspace, built for wasm32-wasip1
 │   └── dexcli/
 ├── plugins/
 │   ├── dexcord-logger/
@@ -244,7 +246,7 @@ let event = parse_event(data).unwrap();
 ### Unsafe Code
 
 - **Every** `unsafe` block has a `SAFETY:` comment explaining why it is sound
-- Unsafe is confined to `dexnative` (hooks and FFI into Discord), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) and `dexcli/src/injector.rs` (DLL injection and the job object holding the proxy child)
+- Unsafe is confined to `dexnative` (hooks and FFI into Discord), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) `dexcli/src/injector.rs` (DLL injection and the job object holding the proxy child) and `dexjs/src/wasi.rs` (the C library's calls, answered inside the sandbox)
 - Document invariants: pointer validity, lifetimes, concurrency
 
 ```rust

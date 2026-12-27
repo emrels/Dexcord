@@ -34,6 +34,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-wasip1
 
       - name: Verify version format
         shell: pwsh
@@ -85,7 +86,6 @@ jobs:
             "plugins/dexcord-logger/Cargo.toml",
             "plugins/dexcord-gateway-test/Cargo.toml",
             "plugins/dexcord-no-analytics/Cargo.toml",
-            "plugins/dexcord-keep-deleted/Cargo.toml",
             "plugins/dexcord-theme/Cargo.toml",
             "plugins/dexcord-ui-hider/Cargo.toml"
           )
@@ -106,6 +106,24 @@ jobs:
           git add Cargo.toml plugins/*/Cargo.toml
           git commit -m "chore(release): prepare v$env:FULL_VERSION"
           git tag -a "v$env:FULL_VERSION" -m "Release v$env:FULL_VERSION"
+
+      - name: Install wasm-tools
+        shell: pwsh
+        run: |
+          $version = "1.264.0"
+          $dir = Join-Path $env:RUNNER_TEMP "wasm-tools"
+          $zip = Join-Path $dir "wasm-tools.zip"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $url = "https://github.com/bytecodealliance/wasm-tools/releases/download/v$version/wasm-tools-$version-x86_64-windows.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem -Recurse $dir -Filter "wasm-tools.exe" | Select-Object -First 1
+          if (-not $exe) { throw "wasm-tools.exe not found after extraction" }
+          $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build the script engine
+        shell: pwsh
+        run: ./dev/build-js.ps1
 
       - name: Build release artifacts
         shell: pwsh
@@ -159,6 +177,7 @@ jobs:
           prerelease: ${{ github.event.inputs.prerelease != '' }}
           files: |
             dexcord-v${{ env.FULL_VERSION }}-windows-x64.exe
+            target/dexjs.wasm
           generate_release_notes: false
 
       - name: Push tags and commits

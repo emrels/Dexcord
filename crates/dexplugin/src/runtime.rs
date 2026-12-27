@@ -6,14 +6,16 @@
 
 use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
+use crate::script::{keeps, Effect, MessageEvent, Script};
 use dexcore::scene::Scene;
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tracing::{debug, error, info, trace, warn};
 use wasmtime::component::{Component, Linker};
-use wasmtime::{Config, Engine, Store, StoreContextMut};
+use wasmtime::{Config, Engine, Store, StoreContextMut, StoreLimits, StoreLimitsBuilder};
 
 /// Version of the WIT contract shipped with this build.
 pub const WIT_VERSION: &str = "0.1.0";
@@ -33,6 +35,9 @@ const MAX_EXTRA_FUEL: u64 = 2_000_000_000;
 /// Failed calls in a row after which a plugin is no longer restarted.
 const MAX_FAILURES: u32 = 3;
 
+/// Most memory of the host one plugin may hold.
+const MAX_PLUGIN_MEMORY: usize = 128 * 1024 * 1024;
+
 /// Maximum number of bytes forwarded from a plugin log call.
 const MAX_LOG_MESSAGE_BYTES: usize = 8 * 1024;
 
@@ -44,6 +49,11 @@ pub const TIMERS_INTERFACE: &str = "dexcord:plugin/timers@0.1.0";
 pub const HTTP_INTERFACE: &str = "dexcord:plugin/http@0.1.0";
 pub const WEBSOCKET_INTERFACE: &str = "dexcord:plugin/websocket@0.1.0";
 pub const UI_INTERFACE: &str = "dexcord:plugin/ui@0.1.0";
+
+/// The engine script plugins run in, looked for next to the running program.
+pub const SCRIPT_ENGINE_FILE: &str = "dexjs.wasm";
+/// Names another file for it, for tests and development.
+pub const SCRIPT_ENGINE_VARIABLE: &str = "DEXCORD_JS_ENGINE";
 
 /// Export names defined by the plugin world.
 pub const GATEWAY_MESSAGE_EXPORT: &str = "on-gateway-message";
@@ -97,6 +107,15 @@ pub struct PluginState {
     pub storage: HashMap<String, String>,
     /// What the plugin wants drawn.
     pub scene: SharedScene,
+    /// Set for a script plugin.
+    script: Option<Script>,
+    limits: StoreLimits,
+}
+
+fn memory_limit() -> StoreLimits {
+    StoreLimitsBuilder::new()
+        .memory_size(MAX_PLUGIN_MEMORY)
+        .build()
 }
 
 impl PluginState {
@@ -119,13 +138,21 @@ impl PluginRuntime {
 
     /// Create a runtime with explicit options.
     pub fn with_options(options: RuntimeOptions) -> DexResult<Self> {
-        let mut config = Config::new();
-        config.wasm_component_model(true);
-        config.async_support(true);
-        config.consume_fuel(true);
-
-        let engine = Engine::new(&config)
-            .map_err(|e| DexError::plugin(format!("Failed to create Wasmtime engine: {e}")))?;
+        // Shared, so that what one runtime has compiled another can run.
+        static ENGINE: OnceLock<Engine> = OnceLock::new();
+        let engine = match ENGINE.get() {
+            Some(engine) => engine.clone(),
+            None => {
+                let mut config = Config::new();
+                config.wasm_component_model(true);
+                config.async_support(true);
+                config.consume_fuel(true);
+                let engine = Engine::new(&config).map_err(|e| {
+                    DexError::plugin(format!("Failed to create Wasmtime engine: {e}"))
+                })?;
+                ENGINE.get_or_init(|| engine).clone()
+            }
+        };
 
         Ok(Self { engine, options })
     }
@@ -177,14 +204,28 @@ impl PluginRuntime {
                 ))
             })?;
 
-        let component = Component::new(&self.engine, &plugin.wasm_bytes).map_err(|e| {
-            DexError::plugin(format!(
-                "Failed to compile plugin '{}': {e:#}",
-                plugin.manifest.name
-            ))
-        })?;
-
-        let linker = self.build_linker(&capabilities)?;
+        let (component, linker, script) = if plugin.manifest.main.is_some() {
+            let source = String::from_utf8(plugin.code.clone()).map_err(|_| {
+                DexError::plugin(format!(
+                    "Plugin '{}': the script is not UTF-8 text",
+                    plugin.manifest.name
+                ))
+            })?;
+            let script = Script::new(source, plugin.manifest.permissions.clone());
+            (
+                self.script_engine()?,
+                self.build_script_linker()?,
+                Some(script),
+            )
+        } else {
+            let component = Component::new(&self.engine, &plugin.code).map_err(|e| {
+                DexError::plugin(format!(
+                    "Failed to compile plugin '{}': {e:#}",
+                    plugin.manifest.name
+                ))
+            })?;
+            (component, self.build_linker(&capabilities)?, None)
+        };
 
         let state = PluginState {
             manifest: plugin.manifest.clone(),
@@ -192,15 +233,20 @@ impl PluginRuntime {
             settings,
             storage: HashMap::new(),
             scene: SharedScene::default(),
+            script,
+            limits: memory_limit(),
         };
         let fuel_limit = self.options.fuel_limit;
         let (store, instance) = start(&self.engine, &component, &linker, state, fuel_limit).await?;
 
-        debug!(
-            plugin = %plugin.manifest.name,
-            interfaces = ?PluginRuntime::imported_interfaces(&store.data().capabilities),
-            "Plugin instantiated"
-        );
+        match &store.data().script {
+            Some(_) => debug!(plugin = %plugin.manifest.name, "Script plugin started"),
+            None => debug!(
+                plugin = %plugin.manifest.name,
+                interfaces = ?PluginRuntime::imported_interfaces(&store.data().capabilities),
+                "Plugin instantiated"
+            ),
+        }
 
         Ok(PluginInstance {
             store,
@@ -210,6 +256,55 @@ impl PluginRuntime {
             fuel_limit,
             failures: 0,
         })
+    }
+
+    /// The compiled script engine, the same for every script plugin.
+    fn script_engine(&self) -> DexResult<Component> {
+        static COMPILED: OnceLock<Component> = OnceLock::new();
+        if let Some(component) = COMPILED.get() {
+            return Ok(component.clone());
+        }
+        let path = std::env::var_os(SCRIPT_ENGINE_VARIABLE)
+            .map(PathBuf::from)
+            .or_else(|| {
+                Some(
+                    std::env::current_exe()
+                        .ok()?
+                        .with_file_name(SCRIPT_ENGINE_FILE),
+                )
+            })
+            .unwrap_or_else(|| PathBuf::from(SCRIPT_ENGINE_FILE));
+        let component = std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| Component::new(&self.engine, bytes).map_err(|e| format!("{e:#}")))
+            .map_err(|why| {
+                DexError::plugin(format!(
+                    "Script plugins cannot run, no engine at {}: {why}",
+                    path.display()
+                ))
+            })?;
+        Ok(COMPILED.get_or_init(|| component).clone())
+    }
+
+    /// What the script engine imports. It is the same for every script: what a
+    /// plugin may do is decided for each request.
+    fn build_script_linker(&self) -> DexResult<Linker<PluginState>> {
+        let mut linker = Linker::new(&self.engine);
+        let failed = |e| DexError::plugin(format!("Failed to define the script host: {e}"));
+        let mut root = linker.root();
+        root.func_wrap(
+            "host",
+            |mut store: StoreContextMut<'_, PluginState>, (request,): (String,)| {
+                Ok((answer_script(store.data_mut(), &request),))
+            },
+        )
+        .map_err(failed)?;
+        root.func_wrap(
+            "now-millis",
+            |_store: StoreContextMut<'_, PluginState>, (): ()| Ok((now_millis(),)),
+        )
+        .map_err(failed)?;
+        Ok(linker)
     }
 
     fn build_linker(&self, capabilities: &CapabilitySet) -> DexResult<Linker<PluginState>> {
@@ -252,6 +347,7 @@ async fn start(
     let name = state.manifest.name.clone();
     let entry_name = state.manifest.entry_function().to_string();
     let mut store = Store::new(engine, state);
+    store.limiter(|state| &mut state.limits);
     store
         .set_fuel(fuel_limit)
         .map_err(|e| DexError::plugin(format!("Failed to set fuel for plugin '{name}': {e}")))?;
@@ -260,6 +356,11 @@ async fn start(
         .instantiate_async(&mut store, component)
         .await
         .map_err(|e| DexError::plugin(format!("Failed to instantiate plugin '{name}': {e:#}")))?;
+    let source = store.data().script.as_ref().map(|s| s.source.clone());
+    if let Some(source) = source {
+        load_script(&mut store, &instance, &name, source).await?;
+        return Ok((store, instance));
+    }
     let entry = instance
         .get_typed_func::<(), ()>(&mut store, &entry_name)
         .map_err(|e| {
@@ -282,6 +383,64 @@ async fn start(
     Ok((store, instance))
 }
 
+/// Run a script plugin's file, which registers its handlers and rules.
+async fn load_script(
+    store: &mut Store<PluginState>,
+    instance: &wasmtime::component::Instance,
+    name: &str,
+    source: String,
+) -> DexResult<()> {
+    let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
+    let load = instance
+        .get_typed_func::<(String,), (String,)>(&mut *store, "load")
+        .map_err(failed)?;
+    let (why,) = load
+        .call_async(&mut *store, (source,))
+        .await
+        .map_err(failed)?;
+    load.post_return_async(&mut *store).await.map_err(failed)?;
+    if why.is_empty() {
+        Ok(())
+    } else {
+        // The script wrote it: keep it short and on one line.
+        let why = truncate_message(&why).escape_debug().to_string();
+        Err(DexError::plugin(format!(
+            "Plugin '{name}' did not start: {why}"
+        )))
+    }
+}
+
+/// Carry out what a script asks for and give it the answer.
+fn answer_script(state: &mut PluginState, request: &str) -> String {
+    let Some(script) = state.script.as_mut() else {
+        return String::new();
+    };
+    let (answer, effect) = script.ask(request);
+    match effect {
+        Effect::None => {}
+        Effect::Styles(scene) => state.scene.set(scene),
+        Effect::Log { level, text } => log_line(level, &text),
+    }
+    answer
+}
+
+fn log_line(level: u32, message: &str) {
+    let message = truncate_message(message);
+    match level {
+        0 => trace!(target: "dexplugin", "{}", message),
+        1 => debug!(target: "dexplugin", "{}", message),
+        2 => info!(target: "dexplugin", "{}", message),
+        3 => warn!(target: "dexplugin", "{}", message),
+        _ => error!(target: "dexplugin", "{}", message),
+    }
+}
+
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
 fn add_log_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
     let mut interface = linker
         .instance(LOG_INTERFACE)
@@ -291,14 +450,7 @@ fn add_log_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
         .func_wrap(
             "log",
             |_store: StoreContextMut<'_, PluginState>, (level, message): (u32, String)| {
-                let message = truncate_message(&message);
-                match level {
-                    0 => trace!(target: "dexplugin", "{}", message),
-                    1 => debug!(target: "dexplugin", "{}", message),
-                    2 => info!(target: "dexplugin", "{}", message),
-                    3 => warn!(target: "dexplugin", "{}", message),
-                    _ => error!(target: "dexplugin", "{}", message),
-                }
+                log_line(level, &message);
                 Ok(())
             },
         )
@@ -381,13 +533,7 @@ fn add_timers_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
     interface
         .func_wrap(
             "now-millis",
-            |_store: StoreContextMut<'_, PluginState>, (): ()| {
-                let millis = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0);
-                Ok((millis,))
-            },
+            |_store: StoreContextMut<'_, PluginState>, (): ()| Ok((now_millis(),)),
         )
         .map_err(|e| DexError::plugin(format!("Failed to define `timers.now-millis`: {e}")))?;
 
@@ -552,6 +698,9 @@ impl PluginInstance {
         if self.failures >= MAX_FAILURES {
             return false;
         }
+        if let Some(script) = &self.store.data().script {
+            return func_name == GATEWAY_MESSAGE_EXPORT && script.has_subscriptions();
+        }
         self.instance.get_func(&mut self.store, func_name).is_some()
     }
 
@@ -644,6 +793,8 @@ impl PluginInstance {
             settings: old.settings.clone(),
             storage: old.storage.clone(),
             scene: old.scene.clone(),
+            script: old.script.as_ref().map(Script::fresh),
+            limits: memory_limit(),
         };
         // `init` draws it again.
         state.scene.set(Scene::default());
@@ -677,6 +828,9 @@ impl PluginInstance {
         direction: &str,
         payload: &str,
     ) -> DexResult<String> {
+        if self.store.data().script.is_some() {
+            return self.script_gateway_message(direction, payload).await;
+        }
         let (out,) = self
             .call_sized::<(String, String), (String,)>(
                 GATEWAY_MESSAGE_EXPORT,
@@ -685,6 +839,54 @@ impl PluginInstance {
             )
             .await?;
         Ok(out)
+    }
+
+    /// Give a script plugin the events in a frame. It can only keep a deleted
+    /// message; every other frame goes on as it is.
+    async fn script_gateway_message(
+        &mut self,
+        direction: &str,
+        payload: &str,
+    ) -> DexResult<String> {
+        let event = (direction == "s2c")
+            .then(|| MessageEvent::parse(payload))
+            .flatten()
+            .filter(|event| {
+                let script = self.store.data().script.as_ref();
+                script.is_some_and(|script| script.subscribes(event.name))
+            });
+        let Some(event) = event else {
+            return Ok(payload.to_string());
+        };
+        let mut kept = Vec::new();
+        for (id, data) in event.data() {
+            let data = data.to_string();
+            let bytes = data.len();
+            let answer = self
+                .call_sized::<(String, String), (String,)>(
+                    "dispatch",
+                    (event.name.to_string(), data),
+                    bytes,
+                )
+                .await;
+            match answer {
+                Ok((answer,)) => {
+                    if event.name == "messageDelete" && keeps(&answer) {
+                        kept.push(id);
+                    }
+                }
+                Err(e) if kept.is_empty() => return Err(e),
+                // What is already kept stays so; the rest is deleted.
+                Err(e) => {
+                    error!("{e}");
+                    break;
+                }
+            }
+        }
+        if kept.is_empty() {
+            return Ok(payload.to_string());
+        }
+        Ok(event.without(&kept).unwrap_or_default())
     }
 
     /// The handle under which the plugin's panels can be read at any time,

@@ -1,0 +1,23 @@
+[package]
+name = "dexjs"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+repository = "https://github.com/emrels/Dexcord"
+description = "The JavaScript engine plugins run in, as a WebAssembly component"
+
+# Built on its own, for wasm32-wasip1 (see dev/build-js.ps1).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rquickjs = "0.15"
+wit-bindgen = "0.64"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

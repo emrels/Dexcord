@@ -5,6 +5,7 @@ pub mod fields;
 pub mod loader;
 pub mod manifest;
 pub mod runtime;
+mod script;
 pub mod settings;
 
 use crate::loader::PluginLoader;
@@ -73,4 +74,4 @@ impl PluginManager {
 }
 
 /// Load all plugins from a directory (standalone function for CLI use).
-pub use crate::manifest::{load_plugins_from_dir, resolve_wasm_path, LoadedPlugin};
+pub use crate::manifest::{load_plugins_from_dir, resolve_code_path, LoadedPlugin};

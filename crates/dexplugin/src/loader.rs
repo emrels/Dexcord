@@ -1,7 +1,7 @@
 //! Plugin loader and discovery.
 
 use crate::fields::{effective_values, runtime_values, setting_fields, SettingField};
-use crate::manifest::{LoadedPlugin, PluginManifest};
+use crate::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
 use crate::runtime::WIT_VERSION;
 use crate::settings::{replace_file, validate_against_schema, PluginSettings};
 use dexcore::{DexError, DexResult};
@@ -109,11 +109,11 @@ impl PluginLoader {
                         );
                         continue;
                     }
-                    let wasm_path = match resolve_wasm_path(&path, &manifest) {
+                    let code_path = match resolve_code_path(&path, &manifest) {
                         Some(p) => p,
                         None => {
                             tracing::warn!(
-                                "WASM file not found for plugin {} in {}",
+                                "No code found for plugin {} in {}",
                                 manifest.name,
                                 path.display()
                             );
@@ -128,7 +128,7 @@ impl PluginLoader {
                         );
                         has_duplicates = true;
                     }
-                    loaded_this_dir.push((manifest, path, wasm_path));
+                    loaded_this_dir.push((manifest, path, code_path));
                 }
                 Err(e) => {
                     tracing::warn!(
@@ -160,11 +160,11 @@ impl PluginLoader {
         }
 
         // Second pass: load WASM and register
-        for (manifest, path, wasm_path) in loaded_this_dir {
-            let wasm_bytes = match std::fs::read(&wasm_path) {
+        for (manifest, path, code_path) in loaded_this_dir {
+            let code = match std::fs::read(&code_path) {
                 Ok(bytes) => bytes,
                 Err(e) => {
-                    tracing::warn!("Failed to read WASM for plugin {}: {}", manifest.name, e);
+                    tracing::warn!("Failed to read plugin {}: {}", manifest.name, e);
                     continue;
                 }
             };
@@ -179,7 +179,7 @@ impl PluginLoader {
             let loaded = LoadedPlugin {
                 manifest: manifest.clone(),
                 path,
-                wasm_bytes,
+                code,
                 enabled,
                 instance_id: Uuid::new_v4(),
             };
@@ -319,22 +319,6 @@ impl PluginLoader {
     pub fn plugins_dir(&self) -> &Path {
         &self.plugins_dir
     }
-}
-
-/// Resolve the component file for a plugin directory.
-fn resolve_wasm_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Some(name) = &manifest.wasm_file {
-        candidates.push(dir.join(name));
-    }
-    candidates.push(dir.join("plugin.wasm"));
-    candidates.push(dir.join(format!("{}.wasm", manifest.name)));
-    let underscored = manifest.name.replace('-', "_");
-    if underscored != manifest.name {
-        candidates.push(dir.join(format!("{underscored}.wasm")));
-    }
-
-    candidates.into_iter().find(|path| path.is_file())
 }
 
 fn load_states(path: &Path) -> DexResult<HashMap<String, bool>> {
