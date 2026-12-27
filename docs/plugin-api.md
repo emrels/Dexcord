@@ -1,5 +1,7 @@
 # Dexcord Plugin API
 
+> **This document describes the current API, which is going to be replaced.** Version 2 is for plugins written in TypeScript or JavaScript, reacting to events and describing what they show. It is drafted in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts), with [examples](../crates/dexplugin/api/examples), and none of it is implemented yet. `npx -p typescript@5.9.3 tsc -p crates/dexplugin/api` checks the examples against it.
+
 ## Overview
 
 Plugins are WebAssembly **Component Model** components (`.wasm`) using the **WASM Component Model** with WIT interfaces. They run in a sandboxed Wasmtime runtime with capability-based security, per-plugin fuel limits, and trap isolation.

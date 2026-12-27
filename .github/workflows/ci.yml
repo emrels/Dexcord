@@ -40,6 +40,9 @@ jobs:
       - name: Build workspace
         run: cargo build --workspace
 
+      - name: Type-check the plugin API draft and its examples
+        run: npx --yes -p typescript@5.9.3 tsc -p crates/dexplugin/api
+
       - name: Run tests
         run: cargo test --manifest-path dev/Cargo.toml
 
