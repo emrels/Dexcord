@@ -132,7 +132,12 @@ What a plugin could be offered of Discord's own interface is being researched. S
 
 **Naming elements from inside: yes.** While GPUI lays an element out, the window holds the element's id path, such as `root/…/workspace/app-title/…/title-bar/inbox`. One call view had 577 distinct paths made of 256 names that are literals in the binary.
 
-**Changing it: partly.** GPUI passes each element's style to layout, and `display` can be set there. Doing only that to the server rail panicked Discord (`gpui/src/elements/text.rs:919`, text that layout never measured is still painted), so hiding an element must also keep GPUI from painting what is inside it. No safe way to do that has been shown yet. Replacing icons and text has not been tried.
+**Hiding: yes.** One GPUI function computes the style of an element for layout, prepaint and paint. Setting `display: none` in its result, switched only at the start of a frame, hid the server rail and the back and forward buttons and brought them back, with no crash.
+
+- A part of the window drawn as a cached view also has its width reserved by a childless placeholder outside it. Taking that out of layout as well gave the space back: the controls beside the server rail moved left by its 72 pixels.
+- Setting `display: none` only in what layout is given panics Discord (`gpui/src/elements/text.rs:919`): text that was never measured is still painted.
+
+Changing icons or text, moving or resizing elements and adding new ones have not been tried.
 
 Discord's own crash reports record that the client was modified, and by what.
 
