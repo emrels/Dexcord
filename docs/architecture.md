@@ -141,7 +141,11 @@ What a plugin could be offered of Discord's own interface, as found on Phoenix `
 
 **Replacing text: not yet.** Handing line layout an altered copy of the text panicked Discord (`gpui_platform_windows/src/direct_write.rs`); how text travels to the shaper is not understood well enough yet.
 
-Moving or resizing elements and adding new ones have not been tried.
+**Making room for something new: yes.** A layout node of our own, added to the children of the row at the right of the title bar, moved the buttons there by its width and the row's gap; they returned when it was left out again. Discord gets no new element, only space taken, so whatever goes there has to be drawn and clicked by Dexcord. Tried in that one row.
+
+**Colouring an element: yes.** The computed style also holds the background. Setting it on one message, chosen by the message id in the element's id path, coloured that message and restored it afterwards. Measured by counting pixels of the colour in the window.
+
+Moving and resizing Discord's elements have not been tried.
 
 Discord's own crash reports record that the client was modified, and by what.
 
