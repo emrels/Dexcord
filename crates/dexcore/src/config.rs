@@ -19,6 +19,9 @@ pub struct DexConfig {
 
     /// Logging configuration
     pub logging: LoggingConfig,
+
+    /// What Discord itself is allowed to send
+    pub privacy: PrivacyConfig,
 }
 
 /// Proxy server configuration.
@@ -122,6 +125,24 @@ impl Default for PluginsConfig {
             builtin_plugins_dir: None,
             allow_unsigned: false,
             check_updates: false,
+        }
+    }
+}
+
+/// What Discord itself is allowed to send.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrivacyConfig {
+    /// Turn off Discord's own crash and error reports, which say that the
+    /// client was modified. Uses Discord's switch for it, when Dexcord starts
+    /// Discord.
+    pub block_crash_reports: bool,
+}
+
+impl Default for PrivacyConfig {
+    fn default() -> Self {
+        Self {
+            block_crash_reports: true,
         }
     }
 }

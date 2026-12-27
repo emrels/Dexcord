@@ -106,6 +106,19 @@ pub fn proxy_server_arg(bind_addr: &str, port: u16) -> String {
     format!("--proxy-server=http://{}", proxy_authority(bind_addr, port))
 }
 
+/// Environment variables that turn off the reporters of Discord and of its
+/// clip recorder, which reads them under its own prefix.
+pub fn crash_report_env(block: bool) -> &'static [(&'static str, &'static str)] {
+    if block {
+        &[
+            ("DISCORD_DESKTOP_CRASH_REPORTS", "0"),
+            ("DISCORD_CLIPS_CRASH_REPORTS", "0"),
+        ]
+    } else {
+        &[]
+    }
+}
+
 /// Build arguments for the separate proxy child process.
 pub fn proxy_command_args(
     config_path: &Path,
@@ -145,6 +158,11 @@ pub async fn launch_menu_only(discord_path: Option<PathBuf>, config: &DexConfig)
     }
 
     let mut command = tokio::process::Command::new(&phoenix);
+    command.envs(
+        crash_report_env(config.privacy.block_crash_reports)
+            .iter()
+            .copied(),
+    );
     if let Some(parent) = phoenix.parent() {
         command.current_dir(parent);
     }
@@ -214,6 +232,11 @@ pub async fn run_launch(
 
     let mut discord_command = tokio::process::Command::new(&phoenix);
     discord_command.arg(&proxy_arg);
+    discord_command.envs(
+        crash_report_env(config.privacy.block_crash_reports)
+            .iter()
+            .copied(),
+    );
     if let Some(parent) = phoenix.parent() {
         discord_command.current_dir(parent);
     }
