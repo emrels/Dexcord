@@ -1,0 +1,18 @@
+// Between Dexcord and the engine a script plugin runs in. Plugin authors never
+// see this: they write against crates/dexplugin/api/dexcord.d.ts.
+
+package dexcord:js@0.1.0;
+
+world engine {
+  /// Everything a plugin asks of Dexcord. The request and the answer are JSON;
+  /// Dexcord checks the permission of each.
+  import host: func(request: string) -> string;
+  /// Milliseconds since the Unix epoch.
+  import now-millis: func() -> u64;
+
+  /// Run the plugin's file and its default export. Returns an empty string, or
+  /// why the plugin cannot run.
+  export load: func(source: string) -> string;
+  /// Give an event to the handlers. `data` and the answer are JSON.
+  export dispatch: func(event: string, data: string) -> string;
+}
