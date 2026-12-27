@@ -168,11 +168,15 @@ impl PluginProxyInterceptor {
         let plugins = self.plugins.read().await;
         plugins
             .iter()
-            .map(|slot| PluginScene {
-                plugin: slot.name.clone(),
-                panels: slot.scene.get().panels,
+            .map(|slot| {
+                let scene = slot.scene.get();
+                PluginScene {
+                    plugin: slot.name.clone(),
+                    panels: scene.panels,
+                    styles: scene.styles,
+                }
             })
-            .filter(|scene| !scene.panels.is_empty())
+            .filter(|scene| !scene.panels.is_empty() || !scene.styles.is_empty())
             .collect()
     }
 

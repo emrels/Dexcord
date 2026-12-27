@@ -68,7 +68,8 @@ interface websocket {
 /// Drawing inside Discord, gated by the `ui` capability.
 ///
 /// A plugin describes panels made of rectangles, text and buttons; Dexcord
-/// draws them and reports presses. Nothing is drawn without the native layer.
+/// draws them and reports presses. It may also give rules that hide or colour
+/// parts of Discord's own interface. None of it shows without the native layer.
 /// See docs/plugin-api.md for the JSON form.
 interface ui {
   /// Replace everything this plugin shows. Returns an empty string, or why

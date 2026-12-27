@@ -34,6 +34,13 @@ pub struct Build {
     /// Window message on which GPUI redraws from scratch; slow, so it is only
     /// used to obtain the first frame.
     pub force_frame: u32,
+    /// `Interactivity::compute_style_internal`, which hands an element's style
+    /// to layout and painting through its first argument.
+    pub compute_style: usize,
+    pub compute_style_prologue: [u8; 16],
+    /// Offset in `Interactivity`, the second argument of `compute_style`, of
+    /// the element's own `Option<ElementId>`.
+    pub element_id: usize,
 }
 
 pub const VERIFIED_BUILDS: &[Build] = &[Build {
@@ -66,4 +73,10 @@ pub const VERIFIED_BUILDS: &[Build] = &[Build {
     ],
     invalidator: 0x3980,
     force_frame: 0x82b7,
+    compute_style: 0x0cf9_b950,
+    compute_style_prologue: [
+        0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec,
+        0xd8,
+    ],
+    element_id: 0x3c8,
 }];

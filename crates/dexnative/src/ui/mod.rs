@@ -10,6 +10,7 @@ pub mod palette;
 pub mod panels;
 pub mod quad;
 mod rows;
+pub mod rules;
 pub mod settings_page;
 pub mod sound;
 mod style;
