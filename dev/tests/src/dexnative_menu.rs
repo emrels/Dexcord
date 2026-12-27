@@ -209,7 +209,8 @@ fn a_small_panel_carries_no_pile_of_quads() {
         // The window's dim is as plain as the glass, but has square corners.
         let glass = quads.iter().find(|q| {
             let plain = q.gradient.is_none() && q.blur.is_none() && q.radius > 0.0;
-            plain && q.bounds.w > panel.w * 0.9 && q.bounds.w < WIDTH
+            // The wave's rings are empty inside.
+            plain && q.background.a > 0.0 && q.bounds.w > panel.w * 0.9 && q.bounds.w < WIDTH
         });
         if glass.is_none() {
             small += 1;
@@ -353,6 +354,53 @@ fn the_wave_fades_from_its_front_back_to_the_button() {
         rings[peak].border_color.h,
         rings[rings.len() - 5].border_color.h
     );
+}
+
+#[test]
+fn the_wave_comes_back_as_the_menu_closes() {
+    let widest = |folding: f32| {
+        let mut quads = Vec::new();
+        Aura {
+            size: (WIDTH, HEIGHT),
+            origin: (WIDTH - 230.0, 17.0),
+            palette: Palette::default(),
+            age: 5.0,
+            flow: 0.0,
+            strength: 1.0,
+            folding,
+        }
+        .paint(&mut quads);
+        quads
+            .iter()
+            .filter(|q| q.border_width > 0.0)
+            .map(|q| q.bounds.w)
+            .fold(0.0, f32::max)
+    };
+
+    assert_eq!(widest(0.0), 0.0, "the open menu keeps no wave");
+    assert!(widest(0.25) > widest(0.5) && widest(0.5) > 0.0);
+    assert_eq!(widest(1.0), 0.0);
+}
+
+#[test]
+fn the_menu_itself_has_no_glows_or_gradients() {
+    let mut menu = menu().with_themes(vec!["Default".into(), "Forest".into()], 0);
+    let mut text = painter();
+    open(&mut menu);
+    let panel = menu.panel_rect();
+    menu.pointer_moved(panel.x + 60.0, panel.y + 100.0);
+    run(&mut menu, 0.5);
+
+    // The frame and everything inside it; the dark shadow around is as wide
+    // as the panel and is left out.
+    let fancy: Vec<Quad> = paint(&menu, &mut text)
+        .into_iter()
+        .filter(|q| q.gradient.is_some() || (q.blur.is_some() && q.bounds.w < panel.w))
+        .filter(|q| q.bounds.w < panel.w + 8.0)
+        .filter(|q| panel.contains(q.bounds.x + 4.0, q.bounds.y + 4.0))
+        .collect();
+
+    assert!(fancy.is_empty(), "{fancy:?}");
 }
 
 #[test]

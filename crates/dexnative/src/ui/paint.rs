@@ -3,7 +3,7 @@
 use super::aura::Aura;
 use super::layout::{HEADER, PADDING};
 use super::menu::{Menu, BURST, TURN};
-use super::motion::{bump, inflate};
+use super::motion::bump;
 use super::palette::{smooth, Palette, Shift};
 use super::quad::{Hsla, Quad, Rect};
 use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, WHITE};
@@ -124,36 +124,13 @@ impl Menu {
 
         let shade = Hsla::new(0.68, 0.5, 0.02, 0.6 * alpha);
         out.push(Quad::glow(rest, shade, 28.0).rounded(radius));
-        // A gradient a little larger than the panel is its border.
-        let edge = inflate(rest, 1.5 + 6.0 * fold);
-        // Squared, or it shows through the glass while that is still faint.
-        let lit = 0.95 * alpha * alpha * alpha;
-        let from = palette.at(self.flow * 0.12, lit);
-        let to = palette.at(self.flow * 0.12 + 0.45, lit);
-        let turn = (self.flow * 50.0).rem_euclid(360.0);
+        // A thin line of the theme's color, thickening as the panel folds.
+        let lit = palette.at(0.0, 0.7 * alpha);
         out.push(
-            Quad::fill(edge, from)
-                .gradient(turn, from, to)
-                .rounded(radius + 1.5),
+            Quad::fill(rest, palette.tint(PANEL).fade(alpha))
+                .rounded(radius)
+                .bordered(1.0 + 6.0 * fold, lit),
         );
-        out.push(Quad::fill(rest, palette.tint(PANEL).fade(alpha)).rounded(radius));
-        self.paint_sheen(rest, radius, palette, alpha, out);
-        // And the whole of it catches light.
-        if fold > 0.0 {
-            let color = palette.at(self.flow * 0.12 + 0.2, 0.85 * fold * alpha);
-            out.push(Quad::glow(rest, color, 34.0).rounded(radius));
-            let heart = inflate(rest, -rest.w.min(rest.h) * 0.3);
-            out.push(Quad::glow(heart, WHITE.fade(0.7 * fold * alpha), 46.0).rounded(radius));
-        }
-
-        // A soft light that follows the pointer across the glass.
-        let (x, y) = self.panel_pointer();
-        if self.is_open() && rest.contains(x, y) {
-            let spot = Rect::new(x - 40.0, y - 40.0, 80.0, 80.0);
-            let color = palette.at(x / self.view.0 + self.flow * 0.1, 0.16 * alpha);
-            out.push(Quad::glow(spot, color, 46.0).rounded(40.0).clipped(rest));
-        }
-
         let pose = self.pose();
         if pose.scale >= LEGIBLE {
             self.paint_contents(rest, palette, alpha, text, out);
@@ -217,7 +194,7 @@ impl Menu {
                 let (shown, down) = enter(index + 1);
                 let area = Self::row_rect(rest, index);
                 let first = out.len();
-                self.paint_row((index, row), area, palette, alpha * shown, text, out);
+                self.paint_row(row, area, palette, alpha * shown, text, out);
                 // A row that is pressed gives a little.
                 let pressed = 1.0 - 0.025 * bump(row.switched / (BURST * 0.5));
                 let center = (area.x + area.w / 2.0, area.y + area.h / 2.0);
@@ -235,41 +212,12 @@ impl Menu {
         }
     }
 
-    /// Light falling on the top of the glass: a wash of color behind the
-    /// header and a bright line along the edge.
-    fn paint_sheen(
-        &self,
-        panel: Rect,
-        radius: f32,
-        palette: Palette,
-        alpha: f32,
-        out: &mut Vec<Quad>,
-    ) {
-        let band = Rect::new(panel.x, panel.y, panel.w, HEADER + 40.0);
-        let color = palette.at(self.flow * 0.12 + 0.1, 0.16 * alpha);
-        out.push(
-            Quad::fill(band, color)
-                .gradient(180.0, color, color.fade(0.0))
-                .rounded(radius),
-        );
-        let half = panel.w / 2.0 - radius;
-        let edge = Rect::new(panel.x + radius, panel.y + 1.0, half, 1.0);
-        let (bright, clear) = (WHITE.fade(0.28 * alpha), WHITE.fade(0.0));
-        out.push(Quad::fill(edge, clear).gradient(90.0, clear, bright));
-        let edge = Rect::new(edge.x + half, edge.y, half, 1.0);
-        out.push(Quad::fill(edge, bright).gradient(90.0, bright, clear));
-    }
-
-    /// A small orb of light, the menu's mark.
+    /// The menu's mark: a disc of the theme's color with a white dot.
     fn paint_mark(&self, panel: Rect, palette: Palette, alpha: f32, out: &mut Vec<Quad>) {
-        let orb = Rect::new(panel.x + PADDING, panel.y + 24.0, 34.0, 34.0);
-        let from = palette.at(self.flow * 0.25, alpha);
-        let to = palette.at(self.flow * 0.25 + 0.4, alpha);
-        out.push(Quad::glow(orb, from.fade(0.8), 12.0).rounded(17.0));
-        let turn = (self.flow * 90.0).rem_euclid(360.0);
-        out.push(Quad::fill(orb, from).gradient(turn, from, to).rounded(17.0));
-        let core = Rect::new(orb.x + 10.0, orb.y + 10.0, 14.0, 14.0);
-        out.push(Quad::glow(core, WHITE.fade(0.85 * alpha), 4.0).rounded(7.0));
+        let disc = Rect::new(panel.x + PADDING, panel.y + 24.0, 34.0, 34.0);
+        out.push(Quad::fill(disc, palette.at(0.0, alpha)).rounded(17.0));
+        let dot = Rect::new(disc.x + 12.0, disc.y + 12.0, 10.0, 10.0);
+        out.push(Quad::fill(dot, WHITE.fade(alpha)).rounded(5.0));
     }
 
     /// The title beside the mark, and a line about it.

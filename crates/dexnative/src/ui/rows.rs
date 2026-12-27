@@ -1,8 +1,8 @@
 //! A plugin's row in the list, and the switch it shares with settings pages.
 
-use super::menu::{Menu, Row, BURST};
+use super::menu::{Menu, Row};
 use super::motion::inflate;
-use super::palette::{overshoot, Palette};
+use super::palette::Palette;
 use super::quad::{Quad, Rect};
 use super::style::{RAISED, TEXT, TEXT_DIM, TRACK, WHITE};
 use super::text::TextPainter;
@@ -10,7 +10,7 @@ use super::text::TextPainter;
 impl Menu {
     pub(super) fn paint_row(
         &self,
-        (index, row): (usize, &Row),
+        row: &Row,
         area: Rect,
         palette: Palette,
         alpha: f32,
@@ -26,7 +26,7 @@ impl Menu {
 
         let badge = Rect::new(area.x + 12.0, area.y + (area.h - 34.0) / 2.0, 34.0, 34.0);
         let badge = inflate(badge, 1.5 * hover);
-        self.paint_badge(index, row, badge, palette, alpha, text, out);
+        self.paint_badge(row, badge, palette, alpha, text, out);
 
         let left = area.x + 60.0;
         let configurable = !row.plugin.settings.is_empty();
@@ -48,28 +48,12 @@ impl Menu {
         }
 
         let track = Rect::new(area.x + area.w - 56.0, area.y + 15.0, 42.0, 22.0);
-        let knob = self.paint_switch(track, row.knob.value, palette, alpha, out);
-
-        // A flash of light from a switch that was just flipped.
-        let spent = row.switched / BURST;
-        if spent < 1.0 {
-            let size = 24.0 + 60.0 * overshoot(spent);
-            let flash = Rect::new(
-                knob.x + knob.w / 2.0 - size / 2.0,
-                knob.y + knob.h / 2.0 - size / 2.0,
-                size,
-                size,
-            );
-            let color = palette.at(self.flow * 0.15 + 0.15, 0.55 * (1.0 - spent) * alpha);
-            out.push(Quad::glow(flash, color, 14.0).rounded(size / 2.0));
-        }
+        self.paint_switch(track, row.knob.value, palette, alpha, out);
     }
 
-    /// A plugin's initial on a tile, lit while the plugin is enabled.
-    #[allow(clippy::too_many_arguments)]
+    /// A plugin's initial on a tile, colored while the plugin is enabled.
     fn paint_badge(
         &self,
-        index: usize,
         row: &Row,
         badge: Rect,
         palette: Palette,
@@ -81,16 +65,7 @@ impl Menu {
         let radius = badge.h / 3.0;
         out.push(Quad::fill(badge, palette.tint(TRACK).fade(0.55 * alpha)).rounded(radius));
         if on > 0.0 {
-            // Each a little further round the colors than the one above.
-            let position = self.flow * 0.1 + 0.13 * index as f32;
-            let from = palette.at(position, 0.9 * alpha * on);
-            let to = palette.at(position + 0.22, 0.9 * alpha * on);
-            out.push(Quad::glow(badge, from.fade(0.35), 8.0).rounded(radius));
-            out.push(
-                Quad::fill(badge, from)
-                    .gradient(135.0, from, to)
-                    .rounded(radius),
-            );
+            out.push(Quad::fill(badge, palette.at(0.0, alpha * on)).rounded(radius));
         }
         let initial = row.plugin.name.chars().next();
         let initial: String = initial.into_iter().flat_map(char::to_uppercase).collect();
@@ -115,7 +90,7 @@ impl Menu {
         }
     }
 
-    /// A switch `on` of the way across `track`; returns where its knob is.
+    /// A switch `on` of the way across `track`.
     pub(super) fn paint_switch(
         &self,
         track: Rect,
@@ -123,25 +98,15 @@ impl Menu {
         palette: Palette,
         alpha: f32,
         out: &mut Vec<Quad>,
-    ) -> Rect {
-        let from = palette.at(self.flow * 0.15, alpha * on);
-        let to = palette.at(self.flow * 0.15 + 0.3, alpha * on);
+    ) {
         let round = track.h / 2.0;
-        if on > 0.0 {
-            out.push(Quad::glow(track, from.fade(0.55), 9.0).rounded(round));
-        }
         out.push(Quad::fill(track, TRACK.fade(alpha)).rounded(round));
-        out.push(
-            Quad::fill(track, from)
-                .gradient(90.0, from, to)
-                .rounded(round),
-        );
+        out.push(Quad::fill(track, palette.at(0.0, alpha * on)).rounded(round));
         // The knob stretches while it travels.
         let size = track.h - 6.0;
         let wide = size + 8.0 * (4.0 * on * (1.0 - on)).clamp(0.0, 1.0);
         let x = track.x + 3.0 + (track.w - 6.0 - wide) * on;
         let knob = Rect::new(x, track.y + 3.0, wide, size);
         out.push(Quad::fill(knob, WHITE.fade(alpha)).rounded(size / 2.0));
-        knob
     }
 }

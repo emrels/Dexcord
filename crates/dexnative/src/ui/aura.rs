@@ -69,14 +69,22 @@ impl Aura {
         (self.reach() + 120.0) * (0.55 * t + 0.45 * (1.0 - (1.0 - t).powi(3)))
     }
 
+    /// The wave goes out as the menu opens and comes back as it closes.
     fn wave(&self, out: &mut Vec<Quad>) {
-        let fade = (1.0 - smooth(0.7 * WAVE, 1.1 * WAVE, self.age))
-            * (1.0 - smooth(0.0, 0.25, self.folding))
-            * self.strength;
+        let leaving = (1.0 - smooth(0.7 * WAVE, 1.1 * WAVE, self.age))
+            * (1.0 - smooth(0.0, 0.25, self.folding));
+        self.band(self.front(self.age), leaving, self.age * 0.5, out);
+        let returning = smooth(0.0, 0.2, self.folding) * (1.0 - smooth(0.7, 0.85, self.folding));
+        self.band(self.shore(), returning, self.folding, out);
+    }
+
+    /// A band of rings behind `front`, fading back towards where the wave
+    /// started.
+    fn band(&self, front: f32, fade: f32, turn: f32, out: &mut Vec<Quad>) {
+        let fade = fade * self.strength;
         if fade <= 0.001 {
             return;
         }
-        let front = self.front(self.age);
         let step = front.min(BAND) / RINGS as f32;
         for ring in 0..RINGS {
             let radius = front - step * ring as f32;
@@ -87,9 +95,7 @@ impl Aura {
             // front comes in softly, so that no line leads the wave.
             let back = (ring as f32 + 0.5) / RINGS as f32;
             let weight = smooth(0.0, 0.22, back) * (1.0 - back).powf(1.4);
-            let color = self
-                .palette
-                .at(self.age * 0.5 + back * 0.7, 0.5 * weight * fade);
+            let color = self.palette.at(turn + back * 0.7, 0.5 * weight * fade);
             let area = Rect::new(
                 self.origin.0 - radius,
                 self.origin.1 - radius,

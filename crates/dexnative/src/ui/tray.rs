@@ -47,22 +47,15 @@ impl Menu {
                 0.0
             };
             let shown = inflate(swatch, grown + popped);
-            let from = colors.at(0.0, alpha);
-            let to = colors.at(0.3, alpha);
             if selected {
                 let ring = inflate(shown, 4.0);
-                out.push(Quad::glow(shown, from.fade(0.6), 9.0).rounded(shown.h / 2.0));
                 out.push(
                     Quad::fill(ring, Hsla::new(0.0, 0.0, 0.0, 0.0))
                         .rounded(ring.h / 2.0)
                         .bordered(2.0, TEXT.fade(alpha)),
                 );
             }
-            out.push(
-                Quad::fill(shown, from)
-                    .gradient(135.0, from, to)
-                    .rounded(shown.h / 2.0),
-            );
+            out.push(Quad::fill(shown, colors.at(0.0, alpha)).rounded(shown.h / 2.0));
         }
     }
 }
