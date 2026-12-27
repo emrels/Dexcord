@@ -3,14 +3,16 @@
 
 use super::scenes::{self, PRESSES};
 use super::window::{client_size, scale};
-use super::{request_frame, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
+use super::{request_frame, styles, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
 use crate::audio;
 use parking_lot::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_CONTROL, VK_ESCAPE, VK_MENU, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub(super) unsafe extern "system" fn window_proc(
@@ -62,7 +64,12 @@ unsafe extern "system" fn on_queued(code: i32, wparam: WPARAM, lparam: LPARAM) -
         let message = unsafe { &mut *(lparam.0 as *mut MSG) };
         if message.hwnd.0 as isize == WINDOW.load(Relaxed) {
             let (kind, key) = (message.message, message.wParam.0);
-            if std::panic::catch_unwind(|| take_key(kind, key)).unwrap_or(false) {
+            // Bit 30: the key was already down.
+            let repeated = message.lParam.0 & (1 << 30) != 0;
+            let taken = std::panic::catch_unwind(|| {
+                take_rescue(kind, key, repeated) || take_key(kind, key)
+            });
+            if taken.unwrap_or(false) {
                 // Nothing is typed either: characters come from the key press.
                 message.message = WM_NULL;
             }
@@ -70,6 +77,26 @@ unsafe extern "system" fn on_queued(code: i32, wparam: WPARAM, lparam: LPARAM) -
     }
     // SAFETY: forwards the hook's own arguments.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// `Ctrl+Alt+Shift+P` turns every plugin's style rules off and on. It needs
+/// nothing on screen, which a rule may have taken away.
+fn take_rescue(message: u32, key: usize, repeated: bool) -> bool {
+    let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+    // SAFETY: reads the calling thread's keyboard state.
+    let held = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;
+    if !down
+        || key != usize::from(b'P')
+        || ![VK_CONTROL, VK_MENU, VK_SHIFT].iter().all(|k| held(k.0))
+    {
+        return false;
+    }
+    if !repeated {
+        let off = styles::toggle_suspended();
+        tracing::info!(off, "Plugin style rules toggled from the keyboard");
+        request_frame();
+    }
+    true
 }
 
 /// Whether the menu keeps this key message from Discord; `Esc` closes it.

@@ -20,7 +20,7 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 - `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty lists, keeping only the upload's own `token` (without it Discord answers `401`); each of the two is a setting. `/science` is verified on real Discord (2026-12-26, answered `204`); no `/metrics` upload was seen.
 - `plugins/dexcord-panel/` draws its own window: a corner button opens a panel counting Gateway frames (see [Plugin UI](#plugin-ui)). It is off until enabled.
 - `plugins/dexcord-message-editor/` rewrites a message you send or edit by your own `from => to` lines (setting `rules`, edited in the settings file). It never logs content or sends anything itself, and is off until enabled. Verified on real Discord (2026-12-26); Discord's own emoji autocomplete can take over a `:name:` rule such as `:shrug:` before it is sent.
-- `plugins/dexcord-keep-deleted/` keeps a deleted message on screen on a red background: it answers `""` to `MESSAGE_DELETE` and `MESSAGE_DELETE_BULK` and marks the ids with [style rules](#style-rules). It remembers ids only, until Discord is closed, and also keeps messages you delete yourself. It is off until enabled.
+- `plugins/dexcord-keep-deleted/` keeps a deleted message on screen on a red background: it answers `""` to `MESSAGE_DELETE` and `MESSAGE_DELETE_BULK` and marks the ids with [style rules](#style-rules). It remembers ids only, the newest 256, while the plugin keeps running, and also keeps messages you delete yourself. Without the native layer (`--no-native`, or a Discord version that is not verified) the messages still stay but **look like any other**. It is off until enabled.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
 - `ui` plugins draw through `set-scene` (see [Plugin UI](#plugin-ui)). The `native` capability has no host interface; plugins that declare it are rejected. Plugin drawing is verified on the real client (2026-12-26, `dexcord-panel`).
 - `dexcli proxy` and `launch` load every enabled plugin that has the `gateway` or `rest` capability; a plugin that fails to instantiate is logged and skipped.
@@ -430,8 +430,10 @@ The same scene can change how parts of Discord's own interface look:
 ```
 
 - **Targets**: `message` is one message by its id (as a string); `element` is every element of Discord's that has that name of its own. Names are Discord's, such as `msg`, `chat-item` or `nav-back`; there is no published list and an update may rename them.
-- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins set the same thing, the one whose name sorts later wins.
+- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins set the same thing on the same target, the one whose name sorts later wins; a `message` rule wins over an `element` rule.
 - **Limits**: 256 rules per scene.
+- **Turning them off**: `Ctrl+Alt+Shift+P` turns every plugin's style rules off, and on again, until Discord is closed. Use it if a rule took away something you need, including Dexcord's own button; then disable the plugin in the menu, or with `dexcli plugin disable <name>`.
+- **Care with `hidden`**: it has been tried on a few elements only; hiding one that Discord draws in an unusual way may crash Discord.
 - **When it shows**: as for panels, only with the native layer. Rules apply from the next frame after the scene arrives, and go when the plugin is stopped or disabled.
 
 Plugins cannot yet place a panel next to one of Discord's own elements, resize or move one, or change its text; this is why `dexcord-ui-hider` is still a stub. What has been tried is in [Reaching Discord's Interface](architecture.md#reaching-discords-interface).

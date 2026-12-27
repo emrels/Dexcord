@@ -6,10 +6,13 @@ use crate::ui::rules::{Rules, STYLE_SIZE};
 use dexcore::scene::PluginScene;
 use parking_lot::Mutex;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 /// The newest rules, until the thread that draws takes them.
 static LATEST: Mutex<Option<Rules>> = Mutex::new(None);
+/// Set by the user to have no rule applied: a rule may hide the very button
+/// that leads to the plugin's switch.
+static SUSPENDED: AtomicBool = AtomicBool::new(false);
 /// Trampoline to the original function.
 pub(super) static COMPUTE_STYLE: AtomicUsize = AtomicUsize::new(0);
 /// Offset in `Interactivity` of the element's own id.
@@ -28,6 +31,12 @@ const LONGEST_NAME: usize = 80;
 /// Take the rules of `scenes` into use from the next frame on.
 pub(super) fn set(scenes: &[PluginScene]) {
     *LATEST.lock() = Some(Rules::new(scenes));
+}
+
+/// Stop applying every rule, or apply them again; returns whether they are
+/// now off. Call on the thread that draws, between frames.
+pub(super) fn toggle_suspended() -> bool {
+    !SUSPENDED.fetch_xor(true, Relaxed)
 }
 
 /// Call before GPUI makes a frame. Skips new rules rather than wait.
@@ -64,6 +73,9 @@ pub(super) unsafe extern "system-unwind" fn on_compute_style(
 }
 
 fn restyle(element: usize, style: usize) {
+    if SUSPENDED.load(Relaxed) {
+        return;
+    }
     ACTIVE.with(|rules| {
         let Ok(rules) = rules.try_borrow() else {
             return;
