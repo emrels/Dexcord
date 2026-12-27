@@ -73,7 +73,7 @@ impl Menu {
         Pose::launched(self.age, source, rest).folded(self.folding(), source)
     }
 
-    /// Lights behind the panel while it is on its way, and while it lands.
+    /// Lights behind the panel while it is on its way.
     pub(super) fn paint_wake(&self, palette: Palette, out: &mut Vec<Quad>) {
         let folding = self.folding();
         let rest = self.panel_rect();
@@ -93,22 +93,6 @@ impl Menu {
                 let color = palette.at(step as f32 * 0.03 + self.flow * 0.2, 0.55 * thin * fading);
                 out.push(dot(at, 24.0 + 80.0 * thin, color, 20.0));
             }
-        }
-
-        // The flash of landing.
-        let landing = (self.age - 0.68) / 0.6;
-        if folding <= 0.0 && (0.0..1.0).contains(&landing) {
-            let grown = 4.0 + 26.0 * overshoot(landing);
-            let ring = inflate(rest, grown);
-            let left = 1.0 - landing;
-            let color = palette.at(self.flow * 0.2 + 0.2, 0.55 * left);
-            out.push(Quad::glow(inflate(rest, 6.0), color, 26.0).rounded(30.0));
-            let line = palette.at(self.flow * 0.2 + 0.45, 0.7 * left * left);
-            out.push(
-                Quad::fill(ring, Hsla::new(0.0, 0.0, 0.0, 0.0))
-                    .rounded(24.0 + grown)
-                    .bordered(1.5, line),
-            );
         }
     }
 

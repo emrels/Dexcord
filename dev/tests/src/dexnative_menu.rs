@@ -326,6 +326,36 @@ fn the_wave_has_no_bright_front_of_its_own() {
 }
 
 #[test]
+fn the_wave_fades_from_its_front_back_to_the_button() {
+    let mut quads = Vec::new();
+    Aura {
+        size: (WIDTH, HEIGHT),
+        origin: (WIDTH - 230.0, 17.0),
+        palette: Palette::default(),
+        age: 0.6,
+        flow: 0.0,
+        strength: 1.0,
+        folding: 0.0,
+    }
+    .paint(&mut quads);
+    // Its rings, front first.
+    let rings: Vec<&Quad> = quads.iter().filter(|q| q.border_width > 0.0).collect();
+    let alphas: Vec<f32> = rings.iter().map(|q| q.border_color.a).collect();
+    let peak = (0..alphas.len())
+        .max_by(|a, b| alphas[*a].total_cmp(&alphas[*b]))
+        .expect("no wave");
+
+    assert!(rings.windows(2).all(|w| w[0].bounds.w > w[1].bounds.w));
+    assert!(alphas[0] < alphas[peak] / 4.0, "a lit line leads the wave");
+    assert!(alphas[peak..].windows(2).all(|w| w[0] >= w[1]));
+    assert!(alphas[alphas.len() - 1] < 0.01);
+    assert_ne!(
+        rings[peak].border_color.h,
+        rings[rings.len() - 5].border_color.h
+    );
+}
+
+#[test]
 fn quad_is_encoded_at_the_offsets_gpui_reads() {
     let quad = Quad::fill(Rect::new(1.0, 2.0, 3.0, 4.0), Hsla::new(0.1, 0.2, 0.3, 0.4))
         .rounded(5.0)

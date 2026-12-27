@@ -7,6 +7,10 @@ use std::f32::consts::TAU;
 
 /// Seconds the wave needs to leave the window.
 const WAVE: f32 = 1.35;
+/// The wave is a band this deep, in pixels, made of rings that fade from its
+/// front back towards where it started.
+const BAND: f32 = 620.0;
+const RINGS: usize = 64;
 
 /// What one frame of the light looks like.
 pub struct Aura {
@@ -73,16 +77,33 @@ impl Aura {
             return;
         }
         let front = self.front(self.age);
-        // Only the color it leaves behind: the wave has no lit front of its
-        // own, and shows bright where it strikes the edges of the window.
-        let wash = Rect::new(
-            self.origin.0 - front,
-            self.origin.1 - front,
-            front * 2.0,
-            front * 2.0,
-        );
-        let tint = self.palette.at(self.age * 0.5, 0.13 * fade);
-        out.push(Quad::glow(wash, tint, 70.0).rounded(front));
+        let step = front.min(BAND) / RINGS as f32;
+        for ring in 0..RINGS {
+            let radius = front - step * ring as f32;
+            if radius <= 1.0 {
+                break;
+            }
+            // From `0` at the front to `1` at the back of the band. The very
+            // front comes in softly, so that no line leads the wave.
+            let back = (ring as f32 + 0.5) / RINGS as f32;
+            let weight = smooth(0.0, 0.22, back) * (1.0 - back).powf(1.4);
+            let color = self
+                .palette
+                .at(self.age * 0.5 + back * 0.7, 0.5 * weight * fade);
+            let area = Rect::new(
+                self.origin.0 - radius,
+                self.origin.1 - radius,
+                radius * 2.0,
+                radius * 2.0,
+            );
+            // A border as wide as the step, so that each ring ends where the
+            // next begins: overlapping ones would draw a line at every join.
+            out.push(
+                Quad::fill(area, Hsla::new(0.0, 0.0, 0.0, 0.0))
+                    .rounded(radius)
+                    .bordered(step.min(radius), color),
+            );
+        }
     }
 
     /// When the wave front gets `distance` pixels away from the origin.
