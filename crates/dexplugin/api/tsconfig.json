@@ -11,6 +11,6 @@
     "moduleResolution": "bundler",
     "paths": { "dexcord": ["./dexcord.d.ts"] }
   },
-  "include": ["dexcord.d.ts", "examples/*.ts", "../../../plugins/*/main.js", "../../dexcli/src/template/main.ts"],
+  "include": ["dexcord.d.ts", "refused.ts", "examples/*.ts", "../../../plugins/*/main.js", "../../dexcli/src/template/main.ts"],
   "files": ["../../dexcli/src/template/main.js"]
 }

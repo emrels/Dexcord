@@ -58,6 +58,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` or `outgoing` writes is thrown away |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
+| `dx.storage.get` / `set` / `delete` | `storage` | Values kept between runs. See below |
 
 **A message on its way out**
 
@@ -155,7 +156,7 @@ Apart from the message fields, using one throws an error.
 **How it behaves**
 
 - A plugin never sees a Gateway frame or changes one. Dexcord reads the frame, calls the handlers with the fields of the event, and drops a deletion itself when one of them kept the message.
-- Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, so what it asked before that stands even if it fails later. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
+- Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, or when it throws, which only rejects its promise: what it asked before that stands. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
 - With several plugins, they are called in turn, in the order of their names: once one has kept a message, those after it are not told of that deletion; a message one has changed reaches the next as changed, and one it cancelled reaches no other.
 - Only the file named by `main` is read. It cannot `import` another, and it has no files, network, environment or timers.
 
@@ -583,7 +584,7 @@ The same scene can change how parts of Discord's own interface look:
 ```
 
 - **Targets**: `message` is one message by its id (as a string); `element` is every element of Discord's that has that name of its own. Names are Discord's, such as `msg`, `chat-item` or `nav-back`; there is no published list and an update may rename them. A name Discord puts together while running is matched only up to 23 bytes.
-- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins set the same thing on the same target, the one whose name sorts later wins; a `message` rule wins over an `element` rule.
+- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins colour the same target, the one whose name sorts later wins, and a target any rule hides stays hidden; a `message` rule wins over an `element` rule.
 - **Limits**: 256 rules per scene.
 - **Turning them off**: `Ctrl+Alt+Shift+P` turns every plugin's style rules off, and on again, until Discord is closed. Use it if a rule took away something you need, including Dexcord's own button; then disable the plugin in the menu, or with `dexcli plugin disable <name>`.
 - **Care with `hidden`**: it has been tried on a few elements only; hiding one that Discord draws in an unusual way may crash Discord.

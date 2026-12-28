@@ -28,7 +28,7 @@
 // Every member says which permission it needs. The manifest lists them, the
 // user is shown them, and calling something without its permission throws.
 //
-// | Permission   | What the user is told                                       |
+// | Permission   | What it allows                                              |
 // |--------------|-------------------------------------------------------------|
 // | (none)       | log, settings                                               |
 // | `appearance` | Change how Discord looks                                    |
@@ -59,14 +59,16 @@ export interface Dexcord {
    * that throws changes nothing about its event (`keep`, `cancel`, `content`),
    * and one that runs out of its instruction budget restarts the plugin. An
    * `async` handler counts as returned at its first `await`, after which
-   * `keep()`, `cancel()` and setting `content` do nothing.
+   * `keep()`, `cancel()` and setting `content` do nothing. Throwing in one only
+   * rejects its promise, so what it asked before that still stands.
    */
   on<Name extends keyof Events>(event: Name, handler: (event: Events[Name]) => void): Subscription;
 
   /**
    * Change the look of something of Discord's. Rules stay until removed or the
-   * plugin stops, and apply to elements that appear later too. Where rules set
-   * the same property of the same element, the later one wins.
+   * plugin stops, and apply to elements that appear later too. Of backgrounds
+   * for the same element the later one wins; an element stays hidden until
+   * every rule hiding it is removed.
    * Permission: `appearance`.
    */
   style(target: Target, style: Style): Subscription;
@@ -92,7 +94,8 @@ export interface Events {
    */
   messageCreate: Message;
   /**
-   * Someone changed a message's text. Added previews and pins are not edits.
+   * Someone changed a message's text. A preview added to a message or a pin is
+   * not an edit, but either may come for a message that was edited before.
    * Permission: `messages`.
    */
   messageUpdate: MessageUpdate;
@@ -187,10 +190,10 @@ export interface Interface {
   /**
    * Show something of the plugin's own in a fixed place inside Discord. Each
    * call adds its own. `render` is called when the slot is first shown and after
-   * `update()`, never once per frame; `null` shows nothing.
+   * `update()`, never once per frame; `null` or `undefined` shows nothing.
    * Permission: `interface`.
    */
-  slot(slot: Slot, render: () => SlotNode | null): SlotHandle;
+  slot(slot: Slot, render: () => SlotNode | null | undefined): SlotHandle;
 
   /**
    * Open a menu next to the slot button that was pressed. Call it from that
@@ -237,22 +240,29 @@ export interface PressEvent {
 /**
  * What a slot shows: one line, so the children of a row, and of rows in it,
  * stand side by side. Plain objects; there are no other kinds and no other
- * fields.
+ * fields. Those typed `never` are planned, and refused until then.
  */
 export type SlotNode =
-  | { type: "row"; children: (SlotNode | null | undefined)[] }
-  | { type: "text"; text: string }
-  | { type: "button"; label: string; onPress: (event: PressEvent) => void };
+  | { type: "row"; children: (SlotNode | null | undefined)[]; gap?: never; padding?: never; background?: never }
+  | { type: "text"; text: string; size?: never; color?: never }
+  | { type: "button"; label: string; onPress: (event: PressEvent) => void; icon?: never; tooltip?: never };
 
 /**
  * What a menu shows. Plain objects; there are no other kinds and no other
  * fields. A menu holds at most 64 nodes, 4 deep, with lines of 100 characters.
- * `gap` and `padding` are logical pixels, 0 to 32, and 0 unless set.
+ * `gap` and `padding` are logical pixels, 0 to 32, and 0 unless set. Fields
+ * typed `never` are planned, and refused until then.
  */
 export type MenuNode =
-  | { type: "row" | "column"; gap?: number; padding?: number; children: (MenuNode | null | undefined)[] }
-  | { type: "text"; text: string }
-  | { type: "button"; label: string; onPress: (event: PressEvent) => void }
+  | {
+      type: "row" | "column";
+      gap?: number;
+      padding?: number;
+      children: (MenuNode | null | undefined)[];
+      background?: never;
+    }
+  | { type: "text"; text: string; size?: never; color?: never }
+  | { type: "button"; label: string; onPress: (event: PressEvent) => void; icon?: never; tooltip?: never }
   | { type: "toggle"; label: string; on: boolean; onChange: (on: boolean) => void }
   | { type: "divider" };
 
