@@ -58,6 +58,10 @@ pub enum SlotPlace {
 }
 
 impl SlotPlace {
+    fn is_title_bar(&self) -> bool {
+        *self == Self::TitleBar
+    }
+
     /// What a press on a button there is reported under.
     pub fn name(self) -> &'static str {
         match self {
@@ -71,7 +75,8 @@ impl SlotPlace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slot {
-    #[serde(default)]
+    /// Left out for the title bar, which is all that an older host knows.
+    #[serde(default, skip_serializing_if = "SlotPlace::is_title_bar")]
     pub place: SlotPlace,
     pub items: Vec<SlotItem>,
 }

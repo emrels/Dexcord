@@ -59,12 +59,9 @@ struct State {
     menu: Menu,
     panels: Panels,
     slots: Slots,
-    /// Plugins' items at the message boxes, and where they can be pressed.
+    /// Plugins' items at the message boxes.
     composer: Slots,
-    composer_reach: Vec<Rect>,
     popups: Popups,
-    /// Nothing lay over plugins' title bar items in the last frame.
-    items_reachable: bool,
     text: TextPainter,
     on_action: ActionHandler,
     last_frame: Instant,
@@ -179,9 +176,7 @@ pub fn install(
             panels: Panels::default(),
             slots: Slots::default(),
             composer: Slots::new(SlotPlace::Composer),
-            composer_reach: Vec::new(),
             popups: Popups::default(),
-            items_reachable: false,
             text,
             on_action: Box::new(on_action),
             last_frame: Instant::now(),

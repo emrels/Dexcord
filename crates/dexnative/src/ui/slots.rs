@@ -54,10 +54,14 @@ pub struct Slots {
     items: Vec<Placed>,
     width: f32,
     /// The rooms in the window, once Discord's layout has made them: the title
-    /// bar has one, and there is one by each message box.
-    rooms: Vec<Rect>,
+    /// bar has one, and there is one by each message box. With each, whether a
+    /// press would reach it: nothing of Discord's lies over it.
+    rooms: Vec<(Rect, bool)>,
     shown: bool,
     pointer: (f32, f32),
+    /// Where the last press on an item was: with several rooms holding the
+    /// same buttons, it tells which one is meant.
+    pressed: (f32, f32),
 }
 
 impl Slots {
@@ -105,20 +109,27 @@ impl Slots {
 
     /// Where the layout put the room, or `None` when the row has none now.
     pub fn place(&mut self, room: Option<Rect>) {
-        self.rooms.clear();
-        self.rooms.extend(room);
+        self.place_all(room.map(|room| (room, true)));
     }
 
-    /// The same where there can be several.
-    pub fn place_all(&mut self, rooms: impl IntoIterator<Item = Rect>) {
+    /// The same where there can be several, each with whether it is reachable.
+    pub fn place_all(&mut self, rooms: impl IntoIterator<Item = (Rect, bool)>) {
         self.rooms.clear();
         self.rooms.extend(rooms);
+    }
+
+    /// Whether presses reach the rooms as they are placed now. Items under
+    /// something of Discord's, such as a dialog, take none and do not light up.
+    pub fn set_reachable(&mut self, reachable: bool) {
+        for room in &mut self.rooms {
+            room.1 = reachable;
+        }
     }
 
     /// What the items cover of the window, in the first room.
     pub fn area(&self) -> Rect {
         let height = look(self.place).height;
-        self.rooms.first().map_or_else(Rect::default, |room| {
+        self.rooms.first().map_or_else(Rect::default, |&(room, _)| {
             let top = room.y + (room.h - height) / 2.0;
             Rect::new(room.x, top, room.w.min(self.width), height)
         })
@@ -137,7 +148,11 @@ impl Slots {
 
     fn in_room(&self, index: usize) -> impl Iterator<Item = (&Placed, Rect)> {
         let height = look(self.place).height;
-        let room = self.rooms.get(index).copied().filter(|_| self.shown);
+        let room = self
+            .rooms
+            .get(index)
+            .map(|&(room, _)| room)
+            .filter(|_| self.shown);
         room.into_iter().flat_map(move |room| {
             let top = room.y + (room.h - height) / 2.0;
             self.items
@@ -150,26 +165,39 @@ impl Slots {
         })
     }
 
-    /// Where a plugin's button is, while it is on screen.
+    /// Note where an item was pressed.
+    pub fn pressed_at(&mut self, x: f32, y: f32) {
+        self.pressed = (x, y);
+    }
+
+    /// Where a plugin's button is, while it is on screen: of several, the one
+    /// nearest the last press.
     pub fn button(&self, plugin: &str, id: u64) -> Option<Rect> {
-        self.placed().find_map(|(placed, area)| match placed.item {
-            SlotItem::Button { id: other, .. } if other == id && placed.plugin == plugin => {
-                Some(area)
-            }
-            _ => None,
-        })
+        let (x, y) = self.pressed;
+        let far = |area: &Rect| (area.x - x).powi(2) + (area.y - y).powi(2);
+        self.placed()
+            .filter_map(|(placed, area)| match placed.item {
+                SlotItem::Button { id: other, .. } if other == id && placed.plugin == plugin => {
+                    Some(area)
+                }
+                _ => None,
+            })
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
     /// The button a press at this point lands on.
     pub fn click(&self, x: f32, y: f32) -> Option<UiEvent> {
-        self.placed().find_map(|(placed, area)| match placed.item {
-            SlotItem::Button { id, .. } if area.contains(x, y) => Some(UiEvent {
-                plugin: placed.plugin.clone(),
-                panel: self.place.name().to_string(),
-                button: id.to_string(),
-            }),
-            _ => None,
-        })
+        (0..self.rooms.len())
+            .filter(|&room| self.rooms[room].1)
+            .flat_map(|room| self.in_room(room))
+            .find_map(|(placed, area)| match placed.item {
+                SlotItem::Button { id, .. } if area.contains(x, y) => Some(UiEvent {
+                    plugin: placed.plugin.clone(),
+                    panel: self.place.name().to_string(),
+                    button: id.to_string(),
+                }),
+                _ => None,
+            })
     }
 
     /// Follow the pointer. Returns whether a button's highlight changed.

@@ -40,6 +40,8 @@ const BESIDE: f32 = 12.0;
 #[derive(Debug)]
 struct Shown {
     plugin: String,
+    /// Its button is beside a message box.
+    at_box: bool,
     popup: Popup,
     /// Where its button was last seen.
     anchor: Option<Rect>,
@@ -57,7 +59,7 @@ pub struct Popups {
     seen: HashMap<String, u64>,
     /// The last button of a slot the user pressed, which alone may open a menu,
     /// and only once: a plugin cannot put one in the way on its own.
-    asked: Option<(String, u64, Instant)>,
+    asked: Option<(String, u64, bool, Instant)>,
     pointer: (f32, f32),
 }
 
@@ -68,7 +70,8 @@ impl Popups {
             return;
         }
         if let Ok(button) = press.button.parse() {
-            self.asked = Some((press.plugin.clone(), button, Instant::now()));
+            let at_box = press.panel == COMPOSER_SLOT;
+            self.asked = Some((press.plugin.clone(), button, at_box, Instant::now()));
         }
     }
 
@@ -88,13 +91,13 @@ impl Popups {
             if self.seen.insert(scene.plugin.clone(), popup.opened) == Some(popup.opened) {
                 continue;
             }
-            let asked = self.asked.as_ref().is_some_and(|(plugin, button, at)| {
+            let asked = self.asked.as_ref().filter(|(plugin, button, _, at)| {
                 plugin == &scene.plugin && *button == popup.anchor && at.elapsed() < ASKED
             });
             // Its plugin is not told, or it could ask again from that.
-            if !asked {
+            let Some(&(_, _, at_box, _)) = asked else {
                 continue;
-            }
+            };
             self.asked = None;
             if let Some(old) = self.shown.take() {
                 if old.plugin != scene.plugin {
@@ -103,6 +106,7 @@ impl Popups {
             }
             self.shown = Some(Shown {
                 plugin: scene.plugin.clone(),
+                at_box,
                 popup: popup.clone(),
                 anchor: None,
                 area: Rect::default(),
@@ -126,6 +130,11 @@ impl Popups {
     pub fn anchor(&self) -> Option<(&str, u64)> {
         let shown = self.shown.as_ref()?;
         Some((&shown.plugin, shown.popup.anchor))
+    }
+
+    /// Whether the open menu hangs from a button beside a message box.
+    pub fn hangs_at_box(&self) -> bool {
+        self.shown.as_ref().is_some_and(|shown| shown.at_box)
     }
 
     /// Lay the open menu out beside `anchor` in a window of `view` pixels.

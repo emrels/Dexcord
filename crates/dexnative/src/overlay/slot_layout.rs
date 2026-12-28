@@ -216,7 +216,8 @@ pub(super) unsafe extern "system-unwind" fn on_request_layout(
         if let Ok(Some((row, mut leaf))) = row {
             let (width, node_key, free) = match row {
                 Row::TitleBar => (room, KEY, NODE.get().is_none()),
-                Row::Composer => (composer, COMPOSER_KEY, true),
+                // Each box its own: GPUI's layout keeps nodes by their key.
+                Row::Composer => (composer, key ^ COMPOSER_KEY, true),
             };
             if width > 0.0 && free {
                 for at in [WIDTH, MIN_WIDTH] {

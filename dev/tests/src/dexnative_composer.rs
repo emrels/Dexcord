@@ -99,12 +99,31 @@ fn what_lies_over_the_items_keeps_presses_from_them() {
 
 #[test]
 fn there_are_only_a_few_boxes() {
-    let mut boxes = placed(1.0);
-    for key in 2..=5 {
-        boxes.place(key, ROW, ROOM);
+    let mut boxes = Composers::default();
+    boxes.begin(1.0);
+    for key in 0..5u8 {
+        // Side by side.
+        let x = 200.0 * f32::from(key);
+        boxes.place(
+            u64::from(key),
+            Rect::new(x, 967.0, 112.0, 56.0),
+            Rect::new(x + 80.0, 986.0, 32.0, 18.0),
+        );
+        let mut fields = HashMap::new();
+        rect(&mut fields, 0x30, [x + 7.0, 986.0, 18.0, 18.0]);
+        observe(&mut boxes, 6, 1, &fields);
     }
-    emoji(&mut boxes, 1.0);
+    // The first two, placed longest ago, are not followed any more.
     assert_eq!(boxes.finish().len(), 3);
     boxes.clear();
     assert!(boxes.finish().is_empty());
+}
+
+#[test]
+fn a_box_where_another_was_replaces_it() {
+    let mut boxes = placed(1.0);
+    // The same row under a new key, as another channel's might be.
+    boxes.place(2, ROW, ROOM);
+    emoji(&mut boxes, 1.0);
+    assert_eq!(boxes.finish().len(), 1);
 }

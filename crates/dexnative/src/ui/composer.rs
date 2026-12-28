@@ -77,6 +77,15 @@ pub struct Composers {
 impl Composers {
     /// Note where the layout put a row and the room in it.
     pub fn place(&mut self, key: u64, row: Rect, room: Rect) {
+        // One that was where this row is now is gone.
+        let over = |other: Rect| {
+            other.x < row.x + row.w
+                && row.x < other.x + other.w
+                && other.y < row.y + row.h
+                && row.y < other.y + other.h
+        };
+        self.boxes
+            .retain(|known| known.key == key || !over(known.row));
         if let Some(known) = self.boxes.iter_mut().find(|known| known.key == key) {
             (known.row, known.room) = (row, room);
             return;

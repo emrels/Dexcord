@@ -19,7 +19,6 @@ pub(super) fn begin_slots(window: usize) {
         WIDTH.set(state.slots.width());
         COMPOSER_WIDTH.set(state.composer.width());
         if state.composer.width() == 0.0 {
-            state.composer_reach.clear();
             COMPOSERS.with(|composers| composers.borrow_mut().clear());
         }
     }
@@ -58,10 +57,8 @@ pub(super) fn paint_frame() {
         panels,
         slots,
         composer,
-        composer_reach,
         popups,
         text,
-        items_reachable,
         ..
     } = &mut *state;
     // The menu is laid out in logical pixels, like the rest of Discord.
@@ -71,25 +68,18 @@ pub(super) fn paint_frame() {
     let bar = TITLE_BAR.get();
     menu.set_title_bar(bar.shown());
     menu.set_reachable(bar.reachable());
-    *items_reachable = bar.items_reachable();
     panels.set_viewport(width / scale, height / scale);
     // A frame that reuses the title bar lays nothing out: the room stays.
     if let Some(room) = ROOM.get() {
         slots.place(room);
     }
     slots.set_shown(bar.shown());
+    slots.set_reachable(bar.items_reachable());
     ITEMS.set(slots.area());
     // Only the message boxes this frame showed have their items.
     let boxes = COMPOSERS.with(|composers| composers.borrow_mut().finish().to_vec());
-    composer.place_all(boxes.iter().map(|shown| shown.room()));
-    composer.set_shown(true);
-    composer_reach.clear();
-    composer_reach.extend(
-        boxes
-            .iter()
-            .filter(|shown| shown.reachable())
-            .map(|shown| shown.area()),
-    );
+    composer.place_all(boxes.iter().map(|shown| (shown.room(), shown.reachable())));
+    composer.set_shown(bar.shown());
     let beside = popups.anchor().and_then(|(plugin, button)| {
         slots
             .button(plugin, button)
@@ -112,9 +102,9 @@ pub(super) fn paint_frame() {
     }
     let composed = quads.len();
     // A plugin's menu is over everything but Dexcord's own. Without the bar it
-    // hangs from, as in full screen, it is closed: an unseen menu must not take
-    // input.
-    if !bar.shown() {
+    // hangs from, as in full screen or with no message box, it is closed: an
+    // unseen menu must not take input.
+    if !bar.shown() || (popups.hangs_at_box() && boxes.is_empty()) {
         if let Some(closed) = popups.dismiss() {
             scenes::press(closed);
         }
