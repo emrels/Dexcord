@@ -219,7 +219,7 @@ unsafe fn look_at(window: usize, style: *const u8, count: usize) -> Option<[u8; 
 /// # Safety
 ///
 /// `window` is a `Window` of the verified build.
-unsafe fn entry(window: usize, up: usize) -> Option<&'static str> {
+unsafe fn entry<'a>(window: usize, up: usize) -> Option<&'a str> {
     let stack = window + ID_STACK.load(Relaxed);
     // SAFETY: a `SmallVec` of 32 ids: its capacity follows them, and once
     // spilled the first words are the pointer and the length.

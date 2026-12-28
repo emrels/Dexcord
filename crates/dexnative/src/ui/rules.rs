@@ -16,6 +16,45 @@ const BACKGROUND_SIZE: usize = 0x48;
 const NO_BACKGROUND: u32 = 2;
 /// The element a message is drawn in; its id carries the message's.
 const MESSAGE: &str = "msg";
+/// Size of GPUI's `ElementId`.
+pub const ID_SIZE: usize = 40;
+
+/// Where the name in an element's id is.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Name<'a> {
+    /// In the id itself, as GPUI keeps a name of up to 23 bytes that was made
+    /// while running.
+    Inline(&'a str),
+    /// Elsewhere: text that was written into Discord.
+    Static { address: usize, length: usize },
+}
+
+/// The name in an `ElementId` or `Option<ElementId>` of the verified build, and
+/// the number the id carries if any. Ids of other kinds have no name.
+pub fn name_in_id(id: &[u8; ID_SIZE]) -> Option<(Name<'_>, Option<u64>)> {
+    let word = |at: usize| {
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&id[at..at + 8]);
+        u64::from_le_bytes(bytes)
+    };
+    // `ElementId::Name` is 2, `ElementId::NamedInteger` 5; no id is neither.
+    let (at, number) = match id[0] {
+        2 => (8, None),
+        5 => (16, Some(word(8))),
+        _ => return None,
+    };
+    // The name begins with its own tag: its length when inline, 24 when static.
+    let name = match usize::from(id[at]) {
+        length @ 1..=23 => Name::Inline(std::str::from_utf8(&id[at + 1..at + 1 + length]).ok()?),
+        24 => Name::Static {
+            address: word(at + 8) as usize,
+            length: word(at + 16) as usize,
+        },
+        // A longer name made while running is on the heap, and is not followed.
+        _ => return None,
+    };
+    Some((name, number))
+}
 
 /// What the rules say about one element.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
