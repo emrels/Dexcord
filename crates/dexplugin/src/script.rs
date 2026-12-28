@@ -27,6 +27,8 @@ const DISCORD_EPOCH: u64 = 1_420_070_400_000;
 #[derive(Debug, Clone)]
 pub(crate) struct Script {
     pub(crate) source: String,
+    /// Whether the file is TypeScript.
+    pub(crate) typed: bool,
     permissions: Vec<Permission>,
     /// Its settings, as the types its manifest declares.
     settings: Map<String, Value>,
@@ -104,12 +106,14 @@ pub(crate) enum Effect {
 impl Script {
     pub(crate) fn new(
         source: String,
+        typed: bool,
         permissions: Vec<Permission>,
         settings: Map<String, Value>,
         storage: Storage,
     ) -> Self {
         Self {
             source,
+            typed,
             permissions,
             settings,
             storage,
@@ -124,6 +128,7 @@ impl Script {
     pub(crate) fn fresh(&self) -> Self {
         Self::new(
             self.source.clone(),
+            self.typed,
             self.permissions.clone(),
             self.settings.clone(),
             self.storage.clone(),

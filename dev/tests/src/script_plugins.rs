@@ -36,7 +36,7 @@ fn a_script_manifest_cannot_ask_for_more() {
     ] {
         assert!(manifest(permissions, rest).is_err(), "{permissions}{rest}");
     }
-    for main in ["../main.js", "sub/main.js", r"C:\main.js", "main.ts"] {
+    for main in ["../main.js", "sub/main.js", r"C:\main.js", "main.mjs"] {
         let dir = tempfile::tempdir().unwrap();
         let toml =
             format!("name = \"demo\"\nversion = \"1.0.0\"\ndescription = \"d\"\nmain = '{main}'\n");
@@ -46,8 +46,19 @@ fn a_script_manifest_cannot_ask_for_more() {
 }
 
 async fn start(permissions: &str, source: &str) -> dexcore::DexResult<PluginInstance> {
+    run(manifest(permissions, "").unwrap(), source).await
+}
+
+/// The same for a plugin whose file is TypeScript.
+async fn start_typed(permissions: &str, source: &str) -> dexcore::DexResult<PluginInstance> {
+    let mut manifest = manifest(permissions, "").unwrap();
+    manifest.main = Some("main.ts".to_string());
+    run(manifest, source).await
+}
+
+async fn run(manifest: PluginManifest, source: &str) -> dexcore::DexResult<PluginInstance> {
     let plugin = LoadedPlugin {
-        manifest: manifest(permissions, "").unwrap(),
+        manifest,
         path: std::env::temp_dir(),
         code: source.as_bytes().to_vec(),
         enabled: true,
@@ -902,7 +913,7 @@ fn storing_and_reading_messages_is_warned_about() {
 async fn script_of_a_new_plugin_shows_its_button_and_counts() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("my-plugin");
-    dexcli::new_plugin(&folder).unwrap();
+    dexcli::new_plugin(&folder, false).unwrap();
     let plugin = LoadedPlugin {
         manifest: PluginManifest::load_from_dir(&folder).unwrap(),
         code: std::fs::read(folder.join("main.js")).unwrap(),
@@ -923,4 +934,101 @@ async fn script_of_a_new_plugin_shows_its_button_and_counts() {
     assert_eq!(shown, "Pressed 0");
     press(&mut running, button).await;
     assert_eq!(label(&running).1, "Pressed 1");
+}
+
+const TYPED: &str = r##"import type { Plugin, MessageDeleteEvent } from "dexcord";
+
+interface Look<T extends string = string> {
+    readonly background: T;
+}
+
+const RED = { background: "#5c1a1a" } satisfies Look;
+
+const plugin: Plugin = (dx) => {
+    const seen: Array<string> = [];
+    dx.on("messageDelete", (event: MessageDeleteEvent): void => {
+        event.keep!();
+        seen.push(event.id as string);
+        dx.style({ message: event.id }, RED);
+    });
+};
+
+export default plugin;"##;
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_written_in_typescript_runs_without_its_types() {
+    let mut plugin = start_typed(r#""messages", "appearance""#, TYPED)
+        .await
+        .unwrap();
+    assert_eq!(
+        plugin
+            .on_gateway_message("s2c", &delete("7"))
+            .await
+            .unwrap(),
+        ""
+    );
+    assert_eq!(marked(&plugin), [Target::Message("7".to_string())]);
+
+    // A .js file is not TypeScript.
+    assert!(start(r#""messages", "appearance""#, TYPED).await.is_err());
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_in_typescript_says_the_line_of_what_is_wrong() {
+    // Lines 1 to 4 are blanked, not removed.
+    let typed = "type A = {\n  b: string;\n};\n\n";
+    for (source, line) in [
+        (
+            "export default (dx) => {\n  throw new Error(\"boom\");\n};",
+            ":6:",
+        ),
+        (
+            "enum Colour { Red }\nexport default () => {};",
+            "line 5, column 1:",
+        ),
+        ("export default () => {\n  let = ;\n};", "line 6, column 9:"),
+    ] {
+        let error = start_typed("", &format!("{typed}{source}"))
+            .await
+            .map(|_| ())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(line), "{line} not in {error}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_of_the_new_typescript_plugin_runs() {
+    let source = include_str!("../../../crates/dexcli/src/template/main.ts");
+    start_typed(r#""interface""#, source).await.unwrap();
+}
+
+/// A mistake in the TypeScript is found before any of the file runs, so it is
+/// said even by a plugin whose own reasons are not shown.
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_in_typescript_says_what_is_wrong_even_if_it_may_keep_messages() {
+    let error = start_typed(
+        r#""messages", "storage""#,
+        "enum Colour { Red }\nexport default () => {};",
+    )
+    .await
+    .map(|_| ())
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("line 1, column"), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_in_a_large_file_still_loads() {
+    let mut source: String = (0..8000)
+        .map(|i| format!("const c{i} = \"some text {i}\";\n"))
+        .collect();
+    source += "export default () => {};";
+    start("", &source).await.unwrap();
+    start_typed("", &source).await.unwrap();
 }

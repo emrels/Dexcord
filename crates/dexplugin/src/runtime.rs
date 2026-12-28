@@ -33,6 +33,10 @@ pub const DEFAULT_FUEL_LIMIT: u64 = 50_000_000;
 const FUEL_PER_BYTE: u64 = 500;
 /// Most fuel an event's size can add, so that a looping plugin still ends soon.
 const MAX_EXTRA_FUEL: u64 = 2_000_000_000;
+/// Extra fuel for loading a script's file. It is not measured by the file's
+/// size: what QuickJS takes to parse one grows faster than that. A file that
+/// loops uses it all up in about half a second.
+const LOAD_FUEL: u64 = 5_000_000_000;
 
 /// Failed calls in a row after which a plugin is no longer restarted.
 const MAX_FAILURES: u32 = 3;
@@ -222,7 +226,12 @@ impl PluginRuntime {
                 .options
                 .storages
                 .open(&plugin.manifest.name, &plugin.path);
-            let script = Script::new(source, permissions, values, storage);
+            let typed = plugin
+                .manifest
+                .main
+                .as_ref()
+                .is_some_and(|main| main.ends_with(".ts"));
+            let script = Script::new(source, typed, permissions, values, storage);
             (
                 self.script_engine()?,
                 self.build_script_linker()?,
@@ -367,9 +376,13 @@ async fn start(
         .instantiate_async(&mut store, component)
         .await
         .map_err(|e| DexError::plugin(format!("Failed to instantiate plugin '{name}': {e:#}")))?;
-    let source = store.data().script.as_ref().map(|s| s.source.clone());
-    if let Some(source) = source {
-        let loaded = load_script(&mut store, &instance, &name, source).await;
+    let file = store
+        .data()
+        .script
+        .as_ref()
+        .map(|s| (s.source.clone(), s.typed));
+    if let Some((source, typed)) = file {
+        let loaded = load_script(&mut store, &instance, &name, source, typed).await;
         save_storage(&store);
         loaded?;
         return Ok((store, instance));
@@ -403,14 +416,47 @@ fn save_storage(store: &Store<PluginState>) {
     }
 }
 
+/// The JavaScript a script's TypeScript comes to.
+async fn strip_types(
+    store: &mut Store<PluginState>,
+    instance: &wasmtime::component::Instance,
+    name: &str,
+    source: String,
+) -> DexResult<String> {
+    let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
+    let strip = instance
+        .get_typed_func::<(String,), (Result<String, String>,)>(&mut *store, "strip")
+        .map_err(failed)?;
+    let (stripped,) = strip
+        .call_async(&mut *store, (source,))
+        .await
+        .map_err(failed)?;
+    strip.post_return_async(&mut *store).await.map_err(failed)?;
+    stripped.map_err(|why| {
+        // None of the file has run, so this holds only what is written in it.
+        let why = truncate_message(&why).escape_debug().to_string();
+        DexError::plugin(format!("Plugin '{name}' did not start: {why}"))
+    })
+}
+
 /// Run a script plugin's file, which registers its handlers and rules.
 async fn load_script(
     store: &mut Store<PluginState>,
     instance: &wasmtime::component::Instance,
     name: &str,
     source: String,
+    typed: bool,
 ) -> DexResult<()> {
     let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
+    let left = store.get_fuel().map_err(failed)?;
+    store
+        .set_fuel(left.saturating_add(LOAD_FUEL))
+        .map_err(failed)?;
+    let source = if typed {
+        strip_types(store, instance, name, source).await?
+    } else {
+        source
+    };
     let load = instance
         .get_typed_func::<(String,), (String,)>(&mut *store, "load")
         .map_err(failed)?;

@@ -19,8 +19,8 @@ pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
 }
 
 /// Write a new script plugin into `folder`, which must not exist yet and whose
-/// name becomes the plugin's. Returns that name.
-pub fn new_plugin(folder: &Path) -> DexResult<String> {
+/// name becomes the plugin's, in TypeScript if `typed`. Returns that name.
+pub fn new_plugin(folder: &Path, typed: bool) -> DexResult<String> {
     let name = folder.file_name().and_then(|name| name.to_str());
     let Some(name) = name.filter(|name| is_plugin_name(name)) else {
         return Err(DexError::plugin(
@@ -33,17 +33,32 @@ pub fn new_plugin(folder: &Path) -> DexResult<String> {
             folder.display()
         )));
     }
+    // For an editor to check the plugin with; neither is installed.
+    let (main, code, config, checked) = if typed {
+        (
+            "main.ts",
+            include_str!("template/main.ts"),
+            "tsconfig.json",
+            include_str!("template/tsconfig.json"),
+        )
+    } else {
+        (
+            "main.js",
+            include_str!("template/main.js"),
+            "jsconfig.json",
+            include_str!("template/jsconfig.json"),
+        )
+    };
     let manifest = format!(
         "name = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"What this plugin does\"\n\
-         main = \"main.js\"\npermissions = [\"interface\"]\n"
+         main = \"{main}\"\npermissions = [\"interface\"]\n"
     );
     std::fs::create_dir_all(folder)?;
     for (file, content) in [
         ("dexcord-plugin.toml", manifest.as_str()),
-        ("main.js", include_str!("template/main.js")),
-        // For an editor to check main.js with; neither is installed.
+        (main, code),
         ("dexcord.d.ts", API_DEFINITION),
-        ("jsconfig.json", include_str!("template/jsconfig.json")),
+        (config, checked),
     ] {
         std::fs::write(folder.join(file), content)?;
     }

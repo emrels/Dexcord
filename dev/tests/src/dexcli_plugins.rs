@@ -111,7 +111,7 @@ fn a_plugin_writing_its_storage_is_not_a_change_to_it() {
 fn a_new_plugin_is_complete_and_overwrites_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("my-plugin");
-    assert_eq!(dexcli::new_plugin(&folder).unwrap(), "my-plugin");
+    assert_eq!(dexcli::new_plugin(&folder, false).unwrap(), "my-plugin");
     let manifest = dexplugin::manifest::PluginManifest::load_from_dir(&folder).unwrap();
     manifest.validate().unwrap();
     assert_eq!(manifest.name, "my-plugin");
@@ -120,15 +120,28 @@ fn a_new_plugin_is_complete_and_overwrites_nothing() {
     }
 
     std::fs::write(folder.join("main.js"), "mine").unwrap();
-    assert!(dexcli::new_plugin(&folder).is_err());
+    assert!(dexcli::new_plugin(&folder, false).is_err());
     assert_eq!(
         std::fs::read_to_string(folder.join("main.js")).unwrap(),
         "mine"
     );
     for name in ["has space", "dot.ted", ".."] {
         assert!(
-            dexcli::new_plugin(&dir.path().join(name)).is_err(),
+            dexcli::new_plugin(&dir.path().join(name), false).is_err(),
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_new_typescript_plugin_has_its_file_and_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("typed");
+    dexcli::new_plugin(&folder, true).unwrap();
+    let manifest = dexplugin::manifest::PluginManifest::load_from_dir(&folder).unwrap();
+    assert_eq!(manifest.main.as_deref(), Some("main.ts"));
+    for file in ["main.ts", "dexcord.d.ts", "tsconfig.json"] {
+        assert!(folder.join(file).is_file(), "{file}");
+    }
+    assert!(!folder.join("main.js").exists());
 }

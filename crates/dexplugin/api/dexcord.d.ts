@@ -6,7 +6,9 @@
 // `log`, `settings`, `ui.slot("titleBar")` with `button` (label and onPress
 // only), `text` and `row`, `ui.menu` with all nodes but `input` (no colours
 // or sizes), and `storage`.
-// Everything else throws "not available yet". Only `.js` files run.
+// Everything else throws "not available yet". A `.ts` file runs with its types
+// blanked out, unchecked; syntax that is more than a type, such as `enum`, is
+// refused.
 // docs/plugin-api.md in Dexcord's repository says how to write and run a plugin.
 // A plugin is a folder holding `dexcord-plugin.toml` and readable TypeScript or
 // JavaScript source. It runs in a sandbox outside Discord. It reacts to events
