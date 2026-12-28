@@ -1,7 +1,8 @@
 // Dexcord plugin API, version 2.
 //
-// Implemented so far: `on` for messageCreate, messageUpdate and messageDelete
-// (with `keep`; `message` and `previousContent` are not filled), `style`,
+// Implemented so far: `on` for messageCreate, messageUpdate, messageDelete
+// (with `keep`; `message` and `previousContent` are not filled) and
+// messageSend, `style`,
 // `log`, `settings`, `ui.slot("titleBar")` with `button` (label and onPress
 // only), `text` and `row`, and `ui.menu` with all nodes but `input` (no colours
 // or sizes).
@@ -38,14 +39,17 @@
 // | `interface`  | Add its own buttons and menus                               |
 // | `messages`   | Read all your messages, direct ones too, and keep deleted   |
 // |              | ones on screen                                              |
-// | `outgoing`   | Read, change or stop messages before you send them          |
+// | `outgoing`   | Read, change or stop messages before you send them. It can  |
+// |              | put what it has seen into them, so others could receive it  |
 // | `storage`    | Keep data on this computer                                  |
 // | `network`    | Send data to: the hosts in the manifest                     |
 //
 // `network` cannot be combined with `messages` or `outgoing`: the manifest is
-// refused, so that no plugin can send messages anywhere. With `messages` or
-// `outgoing` and `storage`, the user is also warned that the plugin could keep
-// copies of messages.
+// refused, so that no plugin can send messages to a server of its own. That
+// does not cover what an `outgoing` plugin writes into the messages you send:
+// install one only if you trust it as you trust what you type. With `messages`
+// or `outgoing` and `storage`, the user is also warned that the plugin could
+// keep copies of messages.
 //
 // Without Dexcord's native layer (proxy only), `style`, `icons` and `ui` do
 // nothing; events still arrive and `keep()` still keeps a message, unmarked.

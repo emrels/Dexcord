@@ -197,6 +197,41 @@
     }
   };
 
+  // Each handler sees what the ones before it made of the message.
+  const send = (fields) => {
+    let content = fields.content;
+    for (const handler of [...(handlers.get("messageSend") ?? [])]) {
+      let changed = content;
+      let cancelled = false;
+      let open = true;
+      const draft = Object.freeze({
+        channelId: fields.channelId,
+        editing: fields.editing,
+        get content() {
+          return changed;
+        },
+        set content(value) {
+          // Half of a split character cannot be sent; unreplaced it would
+          // make the whole answer unreadable and the change be lost.
+          if (open) changed = String(value).replace(/\p{Surrogate}/gu, "\uFFFD");
+        },
+        cancel() {
+          if (open) cancelled = true;
+        },
+      });
+      try {
+        handler(draft);
+        content = changed;
+        if (cancelled) return JSON.stringify({ cancel: true });
+      } catch (error) {
+        log(ERROR)(`messageSend handler threw: ${error}`);
+      } finally {
+        open = false;
+      }
+    }
+    return JSON.stringify(content === fields.content ? {} : { content });
+  };
+
   const dx = Object.freeze({
     on(event, handler) {
       if (typeof handler !== "function") throw new TypeError("on() needs a function");
@@ -245,6 +280,7 @@
       }
       return "{}";
     }
+    if (event === "messageSend") return send(fields);
     let keep = false;
     for (const handler of [...(handlers.get(event) ?? [])]) {
       // What a handler asked for counts only if it returns, and only what it

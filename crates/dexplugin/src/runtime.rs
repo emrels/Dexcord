@@ -6,7 +6,8 @@
 
 use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
-use crate::script::{keeps, typed_settings, Effect, MessageEvent, Script};
+pub use crate::script::SendVerdict;
+use crate::script::{keeps, typed_settings, verdict, Effect, MessageEvent, Script};
 use dexcore::scene::{Scene, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
@@ -713,7 +714,7 @@ impl PluginInstance {
         }
         if let Some(script) = &self.store.data().script {
             return match func_name {
-                GATEWAY_MESSAGE_EXPORT => script.has_subscriptions(),
+                GATEWAY_MESSAGE_EXPORT => script.reads_messages(),
                 UI_EVENT_EXPORT => script.has_interface(),
                 _ => false,
             };
@@ -904,6 +905,41 @@ impl PluginInstance {
             return Ok(payload.to_string());
         }
         Ok(event.without(&kept).unwrap_or_default())
+    }
+
+    /// Whether this is a script that is asked about messages being sent.
+    pub fn takes_message_send(&self) -> bool {
+        self.failures < MAX_FAILURES
+            && (self.store.data().script.as_ref())
+                .is_some_and(|script| script.subscribes("messageSend"))
+    }
+
+    /// Ask a script about a message the user is sending or editing.
+    pub async fn on_message_send(
+        &mut self,
+        channel_id: &str,
+        editing: bool,
+        content: &str,
+    ) -> DexResult<SendVerdict> {
+        let data = serde_json::json!({
+            "channelId": channel_id,
+            "editing": editing,
+            "content": content,
+        })
+        .to_string();
+        let bytes = data.len();
+        let (answer,) = self
+            .call_sized::<(String, String), (String,)>(
+                "dispatch",
+                ("messageSend".to_string(), data),
+                bytes,
+            )
+            .await?;
+        Ok(verdict(&answer).unwrap_or_else(|| {
+            let plugin = self.manifest_name();
+            warn!(%plugin, "Unreadable answer; the message goes out as it was");
+            SendVerdict::Unchanged
+        }))
     }
 
     /// The handle under which the plugin's panels can be read at any time,

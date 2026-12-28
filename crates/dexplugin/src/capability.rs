@@ -116,6 +116,7 @@ impl Permission {
         match self {
             Permission::Appearance | Permission::Interface => Some(Capability::Ui),
             Permission::Messages => Some(Capability::Gateway),
+            Permission::Outgoing => Some(Capability::Rest),
             _ => None,
         }
     }

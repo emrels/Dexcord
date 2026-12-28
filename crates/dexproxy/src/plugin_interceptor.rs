@@ -4,6 +4,7 @@ use crate::intercept::{
     BoxFuture, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor, RestRequest,
     RestRequestAction, RestResponse, RestResponseAction,
 };
+use crate::outgoing::{self, Draft};
 use crate::plugin_view;
 use base64::Engine as _;
 use dexcore::scene::{PluginScene, UiEvent};
@@ -11,7 +12,7 @@ use dexcore::DexResult;
 use dexplugin::capability::{Capability, CapabilitySet};
 use dexplugin::manifest::LoadedPlugin;
 use dexplugin::runtime::{
-    PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
+    PluginInstance, PluginRuntime, RuntimeOptions, SendVerdict, SharedScene, UI_EVENT_EXPORT,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -370,6 +371,32 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
             for plugin_lock in plugins {
                 let mut plugin = plugin_lock.lock().await;
+
+                // A script is given a message on its way out, never a request.
+                if plugin.takes_message_send() {
+                    let Some(draft) = Draft::read(&current_req) else {
+                        continue;
+                    };
+                    let verdict = plugin
+                        .on_message_send(&draft.channel_id, draft.editing, &draft.content)
+                        .await;
+                    match verdict {
+                        Ok(SendVerdict::Unchanged) => {}
+                        Ok(SendVerdict::Changed(content)) => {
+                            draft.write(&mut current_req, content);
+                        }
+                        Ok(SendVerdict::Cancelled) => {
+                            return RestRequestAction::Respond(outgoing::stopped());
+                        }
+                        Err(e) => {
+                            error!(
+                                plugin = %plugin.manifest_name(),
+                                "Plugin error on a message being sent: {}", e
+                            );
+                        }
+                    }
+                    continue;
+                }
 
                 if !plugin.has_export(dexplugin::runtime::REST_REQUEST_EXPORT) {
                     continue;
