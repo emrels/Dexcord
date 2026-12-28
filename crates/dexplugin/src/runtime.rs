@@ -7,7 +7,7 @@
 use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::{keeps, Effect, MessageEvent, Script};
-use dexcore::scene::Scene;
+use dexcore::scene::{Scene, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -418,7 +418,7 @@ fn answer_script(state: &mut PluginState, request: &str) -> String {
     let (answer, effect) = script.ask(request);
     match effect {
         Effect::None => {}
-        Effect::Styles(scene) => state.scene.set(scene),
+        Effect::Show(scene) => state.scene.set(scene),
         Effect::Log { level, text } => log_line(level, &text),
     }
     answer
@@ -629,7 +629,16 @@ fn add_ui_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
         .func_wrap(
             "set-scene",
             |store: StoreContextMut<'_, PluginState>, (json,): (String,)| {
-                let refusal = match Scene::parse(&json) {
+                // Title bar slots are for script plugins, whose permission
+                // for them the user is told about.
+                let scene = Scene::parse(&json).and_then(|scene| {
+                    if scene.slots.is_empty() {
+                        Ok(scene)
+                    } else {
+                        Err(DexError::plugin("Scene refused: slots are not available"))
+                    }
+                });
+                let refusal = match scene {
                     Ok(scene) => {
                         store.data().scene.set(scene);
                         String::new()
@@ -699,7 +708,11 @@ impl PluginInstance {
             return false;
         }
         if let Some(script) = &self.store.data().script {
-            return func_name == GATEWAY_MESSAGE_EXPORT && script.has_subscriptions();
+            return match func_name {
+                GATEWAY_MESSAGE_EXPORT => script.has_subscriptions(),
+                UI_EVENT_EXPORT => script.has_slots(),
+                _ => false,
+            };
         }
         self.instance.get_func(&mut self.store, func_name).is_some()
     }
@@ -897,12 +910,33 @@ impl PluginInstance {
 
     /// Invoke `on-ui-event` for a pressed button.
     pub async fn on_ui_event(&mut self, event_json: &str) -> DexResult<()> {
+        if self.store.data().script.is_some() {
+            return self.script_ui_event(event_json).await;
+        }
         self.call_sized::<(String,), ()>(
             UI_EVENT_EXPORT,
             (event_json.to_string(),),
             event_json.len(),
         )
         .await
+    }
+
+    /// Tell a script which of its buttons was pressed.
+    async fn script_ui_event(&mut self, event_json: &str) -> DexResult<()> {
+        let event: serde_json::Value = serde_json::from_str(event_json).unwrap_or_default();
+        let number = event["button"].as_str().and_then(|b| b.parse::<u64>().ok());
+        let (Some(TITLE_BAR_SLOT), Some(button)) = (event["panel"].as_str(), number) else {
+            return Ok(());
+        };
+        let data = serde_json::json!({ "button": button }).to_string();
+        let bytes = data.len();
+        self.call_sized::<(String, String), (String,)>(
+            "dispatch",
+            ("press".to_string(), data),
+            bytes,
+        )
+        .await?;
+        Ok(())
     }
 
     /// Invoke `on-rest-request`. An empty result leaves the request unchanged.

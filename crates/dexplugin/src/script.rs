@@ -5,13 +5,15 @@
 //! script the fields of the event, and applies the answer itself.
 
 use crate::capability::Permission;
-use dexcore::scene::{Scene, StyleRule, Target};
+use dexcore::scene::{Scene, Slot, SlotItem, StyleRule, Target};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Most style rules of one plugin; past it the oldest goes.
 const MAX_RULES: usize = 256;
+/// Most slots one plugin may have at once.
+const MAX_SLOTS: usize = 4;
 /// Longest request or answer of a script that is read: parsing takes far more
 /// memory than the text, outside the script's own limits.
 const MAX_MESSAGE: usize = 64 * 1024;
@@ -27,6 +29,8 @@ pub(crate) struct Script {
     events: BTreeSet<String>,
     /// Its style rules by the number the engine gave each, oldest first.
     rules: BTreeMap<u64, StyleRule>,
+    /// What it has in the title bar, by the number of each slot.
+    slots: BTreeMap<u64, Slot>,
 }
 
 /// A request from the script.
@@ -43,6 +47,10 @@ enum Request {
     },
     #[serde(rename = "style.remove")]
     StyleRemove { id: u64 },
+    #[serde(rename = "ui.slot")]
+    SlotSet { id: u64, items: Vec<SlotItem> },
+    #[serde(rename = "ui.remove")]
+    SlotRemove { id: u64 },
     #[serde(rename = "log")]
     Log { level: u32, text: String },
 }
@@ -59,8 +67,8 @@ struct Look {
 /// What a request comes to for the host.
 pub(crate) enum Effect {
     None,
-    /// The plugin's style rules are now these.
-    Styles(Scene),
+    /// What the plugin shows is now this.
+    Show(Scene),
     Log {
         level: u32,
         text: String,
@@ -74,6 +82,7 @@ impl Script {
             permissions,
             events: BTreeSet::new(),
             rules: BTreeMap::new(),
+            slots: BTreeMap::new(),
         }
     }
 
@@ -88,6 +97,10 @@ impl Script {
 
     pub(crate) fn has_subscriptions(&self) -> bool {
         !self.events.is_empty()
+    }
+
+    pub(crate) fn has_slots(&self) -> bool {
+        !self.slots.is_empty()
     }
 
     fn require(&self, permission: Permission) -> Result<(), String> {
@@ -139,20 +152,39 @@ impl Script {
                     background: style.background,
                 };
                 let one = Scene {
-                    panels: Vec::new(),
                     styles: vec![rule.clone()],
+                    ..Scene::default()
                 };
                 one.check().map_err(|e| e.to_string())?;
                 self.rules.insert(id, rule);
                 while self.rules.len() > MAX_RULES {
                     self.rules.pop_first();
                 }
-                Ok(Effect::Styles(self.scene()))
+                Ok(Effect::Show(self.scene()))
             }
             Request::StyleRemove { id } => {
                 self.require(Permission::Appearance)?;
                 self.rules.remove(&id);
-                Ok(Effect::Styles(self.scene()))
+                Ok(Effect::Show(self.scene()))
+            }
+            Request::SlotSet { id, items } => {
+                self.require(Permission::Interface)?;
+                if !self.slots.contains_key(&id) && self.slots.len() >= MAX_SLOTS {
+                    return Err("a plugin has at most 4 slots".to_string());
+                }
+                let slot = Slot { items };
+                let one = Scene {
+                    slots: vec![slot.clone()],
+                    ..Scene::default()
+                };
+                one.check().map_err(|e| e.to_string())?;
+                self.slots.insert(id, slot);
+                Ok(Effect::Show(self.scene()))
+            }
+            Request::SlotRemove { id } => {
+                self.require(Permission::Interface)?;
+                self.slots.remove(&id);
+                Ok(Effect::Show(self.scene()))
             }
             Request::Log { level, text } => {
                 // Whatever a plugin that reads messages writes may hold one.
@@ -166,8 +198,9 @@ impl Script {
 
     fn scene(&self) -> Scene {
         Scene {
-            panels: Vec::new(),
             styles: self.rules.values().cloned().collect(),
+            slots: self.slots.values().cloned().collect(),
+            ..Scene::default()
         }
     }
 }

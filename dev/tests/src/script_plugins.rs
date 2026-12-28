@@ -2,6 +2,7 @@
 //! (`dev/build-js.ps1`), what they are given and may do:
 //! `DEXCORD_JS_ENGINE=<path> cargo test -- --ignored script_`
 
+use dexcore::scene::SlotItem;
 use dexcore::scene::Target;
 use dexplugin::capability::Capability;
 use dexplugin::loader::PluginLoader;
@@ -297,4 +298,93 @@ async fn script_cannot_make_the_host_read_or_repeat_without_end() {
 
     let greedy = r#"export default () => { const all = []; for (;;) all.push("y".repeat(1e6) + all.length); };"#;
     assert!(start("", greedy).await.is_err());
+}
+
+/// The slots a plugin shows, as the items of each.
+fn slots(instance: &PluginInstance) -> Vec<Vec<SlotItem>> {
+    let scene = instance.scene().get();
+    scene.slots.into_iter().map(|slot| slot.items).collect()
+}
+
+async fn press(plugin: &mut PluginInstance, button: u64) {
+    let event = format!(r#"{{"panel":"titleBar","button":"{button}"}}"#);
+    plugin.on_ui_event(&event).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_has_a_button_in_the_title_bar_and_hears_it_pressed() {
+    let source = r#"export default (dx) => {
+        let presses = 0;
+        const handle = dx.ui.slot("titleBar", () => ({
+            type: "row",
+            children: [
+                { type: "text", text: `${presses}` },
+                { type: "button", label: "Add", onPress: () => {
+                    presses += 1;
+                    if (presses === 2) handle.remove();
+                    handle.update();
+                } },
+            ],
+        }));
+    };"#;
+    let mut plugin = start(r#""interface""#, source).await.unwrap();
+    let text = |text: &str| SlotItem::Text {
+        text: text.to_string(),
+    };
+    let [shown] = &slots(&plugin)[..] else {
+        panic!("one slot");
+    };
+    assert_eq!(shown[0], text("0"));
+    let SlotItem::Button { id, ref label } = shown[1] else {
+        panic!("a button");
+    };
+    assert_eq!(label, "Add");
+    assert!(plugin.has_export("on-ui-event"));
+
+    press(&mut plugin, id).await;
+    let [shown] = &slots(&plugin)[..] else {
+        panic!("one slot");
+    };
+    assert_eq!(shown[0], text("1"));
+    // It keeps its number: a press on the older drawing still counts.
+    assert!(matches!(shown[1], SlotItem::Button { id: again, .. } if again == id));
+    press(&mut plugin, id).await;
+    assert!(slots(&plugin).is_empty());
+    // A button that is gone does nothing.
+    press(&mut plugin, id).await;
+    assert!(slots(&plugin).is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_needs_a_permission_for_a_slot_and_says_what_is_missing() {
+    let slot = r#"export default (dx) => { dx.ui.slot("titleBar", () => null); };"#;
+    let why = start("", slot).await.unwrap_err().to_string();
+    assert!(why.contains("interface"), "{why}");
+
+    for (source, expected) in [
+        (
+            r#"export default (dx) => { dx.ui.slot("composer", () => null); };"#,
+            "not available yet",
+        ),
+        (
+            r#"export default (dx) => { dx.ui.slot("titleBar", () => ({ type: "divider" })); };"#,
+            "not available yet",
+        ),
+        (
+            r##"export default (dx) => { dx.ui.slot("titleBar", () => ({ type: "text", text: "a", color: "#ff0000" })); };"##,
+            "of a text is not available yet",
+        ),
+        (
+            r#"export default (dx) => { for (let i = 0; i < 5; i++) dx.ui.slot("titleBar", () => null); };"#,
+            "at most 4 slots",
+        ),
+    ] {
+        let why = start(r#""interface""#, source)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains(expected), "{source}: {why}");
+    }
 }

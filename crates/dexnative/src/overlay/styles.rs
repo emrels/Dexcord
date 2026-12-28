@@ -101,9 +101,18 @@ fn restyle(element: usize, style: usize) {
 ///
 /// `element` is an `Interactivity` of the verified build.
 unsafe fn own_id(element: usize) -> Option<(&'static str, Option<u64>)> {
-    let id = element + ELEMENT_ID.load(Relaxed);
+    // SAFETY: its `Option<ElementId>`, which is at this offset.
+    unsafe { name_of(element + ELEMENT_ID.load(Relaxed)) }
+}
+
+/// The name of an id, if it is one written in the executable, and its number.
+///
+/// # Safety
+///
+/// `id` points to an `ElementId` or `Option<ElementId>` of the verified build.
+pub(super) unsafe fn name_of(id: usize) -> Option<(&'static str, Option<u64>)> {
     let word = |at: usize| {
-        // SAFETY: every address read lies in the element's `Option<ElementId>`.
+        // SAFETY: every address read lies in the id.
         unsafe { ((id + at) as *const usize).read_unaligned() }
     };
     // `ElementId::Name` is 2, `ElementId::NamedInteger` 5; no id is neither.

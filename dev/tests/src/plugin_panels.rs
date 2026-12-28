@@ -18,6 +18,7 @@ fn scene(json: &str) -> Panels {
         plugin: "demo".to_string(),
         panels: Scene::parse(json).unwrap().panels,
         styles: Vec::new(),
+        slots: Vec::new(),
     }]);
     panels
 }

@@ -3,8 +3,9 @@
 
 use super::scenes::{self, PRESSES};
 use super::window::{client_size, scale};
-use super::{request_frame, styles, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
+use super::{request_frame, styles, State, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
 use crate::audio;
+use dexcore::scene::UiEvent;
 use parking_lot::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -142,11 +143,28 @@ fn over_clickable(window: HWND) -> bool {
     let scale = scale();
     let (x, y) = (point.x as f32 / scale, point.y as f32 / scale);
     state.menu.set_viewport(width / scale, height / scale);
-    scenes::refresh(&mut state.panels);
+    refresh(&mut state);
     state.panels.set_viewport(width / scale, height / scale);
     found
         && (state.menu.clickable(x, y)
-            || (!state.menu.is_open() && state.panels.click(x, y).is_some()))
+            || (!state.menu.is_open() && plugin_button(&state, x, y).is_some()))
+}
+
+fn refresh(state: &mut State) {
+    let State {
+        panels,
+        slots,
+        text,
+        ..
+    } = state;
+    scenes::refresh(panels, slots, text);
+}
+
+/// The plugin button a press at this point lands on: of a panel, or of the
+/// title bar while nothing lies over the items there.
+fn plugin_button(state: &State, x: f32, y: f32) -> Option<UiEvent> {
+    let slot = state.slots.click(x, y).filter(|_| state.items_reachable);
+    state.panels.click(x, y).or(slot)
 }
 
 fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Handled {
@@ -200,19 +218,23 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         return forward;
     };
     state.menu.set_viewport(width / scale, height / scale);
-    scenes::refresh(&mut state.panels);
+    refresh(&mut state);
     state.panels.set_viewport(width / scale, height / scale);
     // The open menu covers the panels.
-    let on_panel =
-        !state.menu.is_open() && !state.menu.on_button(x, y) && state.panels.captures(x, y);
+    let open = state.menu.is_open() || state.menu.on_button(x, y);
+    let pressable = plugin_button(&state, x, y).filter(|_| !open);
+    let on_panel = !open && (state.panels.captures(x, y) || pressable.is_some());
     let captured = on_panel || state.menu.captures(x, y);
 
     match message {
         WM_MOUSEMOVE => {
             state.menu.pointer_moved(x, y);
             let menu_open = state.menu.is_open();
-            if !menu_open && state.panels.pointer_moved(x, y) {
-                request_frame();
+            if !menu_open {
+                let panel = state.panels.pointer_moved(x, y);
+                if state.slots.pointer_moved(x, y) || panel {
+                    request_frame();
+                }
             }
             if !MOVING.load(Relaxed) && state.menu.tick(0.0) {
                 request_frame();
@@ -226,12 +248,12 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         // The button sits on the draggable title bar; claim it as client area.
         // Nothing else, so the window can still be resized by its edges.
-        WM_NCHITTEST if state.menu.on_button(x, y) => return Handled::Consumed(HTCLIENT as isize),
+        WM_NCHITTEST if state.menu.on_button(x, y) || pressable.is_some() => {
+            return Handled::Consumed(HTCLIENT as isize)
+        }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            if on_panel {
-                if let Some(press) = state.panels.click(x, y) {
-                    PRESSES.lock().push(press);
-                }
+            if let Some(press) = pressable {
+                PRESSES.lock().push(press);
             }
             let action = state.menu.click(x, y);
             if state.menu.take_chime() {

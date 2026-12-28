@@ -114,7 +114,7 @@ impl Permission {
     /// The part of the host it needs, or `None` while it is not available.
     pub fn capability(self) -> Option<Capability> {
         match self {
-            Permission::Appearance => Some(Capability::Ui),
+            Permission::Appearance | Permission::Interface => Some(Capability::Ui),
             Permission::Messages => Some(Capability::Gateway),
             _ => None,
         }

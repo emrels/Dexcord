@@ -42,9 +42,28 @@ export default plugin;
 |--------|------------|-------|
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion. `message` and `previousContent` are not filled yet |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
+| `dx.ui.slot("titleBar", render)` | `interface` | Buttons and text after the title bar's arrows. See below |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` writes is thrown away |
 
-Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `interface`, `outgoing`, `storage` or `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
+**A button in the title bar**
+
+```js
+export default (dx) => {
+  let presses = 0;
+  const handle = dx.ui.slot("titleBar", () => ({
+    type: "button",
+    label: `Pressed ${presses}`,
+    onPress: () => {
+      presses += 1;
+      handle.update();
+    },
+  }));
+};
+```
+
+`render` runs when `slot` is called and on `update()`, never per frame; `null` shows nothing. It may return a `button` (`label`, `onPress`), a `text`, or a `row` of them, side by side; other node types and other fields (`icon`, `tooltip`, `color`, `size`, `gap` and the like) are refused as not available yet. A button keeps its identity by its place in the slot, so a press made while the last drawing is still on screen reaches the button now in that place. Limits: 4 slots per plugin, 8 items per slot, 32 characters per label. All plugins together get 320 logical pixels; an item that does not fit is left out, in the order of plugin names. The items sit after the back and forward arrows, at the left of the title bar. Discord's layout makes the room; Dexcord draws the items and takes their presses. Without the native layer, on a Discord version that is not verified, or in full screen, nothing shows.
+
+Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `outgoing`, `storage` or `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
 
 **How it behaves**
 

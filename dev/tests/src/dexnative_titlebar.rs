@@ -261,3 +261,18 @@ fn the_button_keeps_as_far_from_inbox_as_inbox_is_from_help() {
 
     assert_eq!(inbox - (button.x + button.w), help - (inbox + 18.0));
 }
+
+#[test]
+fn a_plugin_button_is_covered_by_what_lies_over_it_and_not_over_dexcord_s() {
+    let items = Rect::new(140.0, 4.0, 60.0, 24.0);
+    let mut bar = TitleBar::new(1264.0, BUTTON).with_items(items);
+    let mut help = HashMap::new();
+    rect(&mut help, 0x30, [1078.0, 7.0, 18.0, 18.0]);
+    observe(&mut bar, 6, BAR, &help);
+    assert!(bar.items_reachable());
+
+    // A menu reaching up into the bar near the top left.
+    quad(&mut bar, [100.0, 0.0, 200.0, 300.0], 1.0);
+    assert!(!bar.items_reachable());
+    assert!(bar.reachable());
+}

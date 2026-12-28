@@ -2,6 +2,8 @@
 //! that draws, which never waits for it.
 
 use crate::ui::panels::Panels;
+use crate::ui::slots::Slots;
+use crate::ui::text::TextPainter;
 use dexcore::scene::{PluginScene, UiEvent};
 use parking_lot::Mutex;
 
@@ -23,10 +25,11 @@ pub fn set_scenes(scenes: Vec<PluginScene>) {
     super::request_frame();
 }
 
-/// Bring `panels` up to date. Skips a round rather than wait.
-pub(super) fn refresh(panels: &mut Panels) {
+/// Bring what is drawn up to date. Skips a round rather than wait.
+pub(super) fn refresh(panels: &mut Panels, slots: &mut Slots, text: &TextPainter) {
     if let Some(mut latest) = LATEST.try_lock() {
         if std::mem::take(&mut latest.1) {
+            slots.set_scenes(&latest.0, text);
             panels.set_scenes(latest.0.clone());
         }
     }

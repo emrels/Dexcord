@@ -1,8 +1,10 @@
 // Dexcord plugin API, version 2.
 //
 // Implemented so far: `on` for messageCreate, messageUpdate and messageDelete
-// (with `keep`; `message` and `previousContent` are not filled), `style`, and
-// `log`. Everything else throws "not available yet". Only `.js` files run.
+// (with `keep`; `message` and `previousContent` are not filled), `style`,
+// `log`, and `ui.slot("titleBar")` with `button` (label and onPress only),
+// `text` and `row`. Everything else throws "not available yet". Only `.js`
+// files run.
 // docs/plugin-api.md says how to run a plugin.
 // A plugin is a folder holding `dexcord-plugin.toml` and readable TypeScript or
 // JavaScript source. It runs in a sandbox outside Discord. It reacts to events
@@ -229,11 +231,15 @@ export interface Interface {
 }
 
 /**
- * Where Dexcord can make room. Only `titleBar` has been tried on Discord; the
- * other two are planned and may change.
+ * Where Dexcord can make room. Only `titleBar` works; the other two are
+ * planned and may change.
  */
 export type Slot =
-  /** At the right of the title bar. Content taller than 24 is cut off. */
+  /**
+   * In the title bar, after the back and forward arrows: one line 24 high. A
+   * plugin has at most 4 slots of 8 items with labels of 32 characters, and all
+   * plugins share 320 of width.
+   */
   | "titleBar"
   /** Beside the message box. */
   | "composer"
