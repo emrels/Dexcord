@@ -1,6 +1,7 @@
 //! Applies plugin changes to a running proxy.
 
 use crate::plugins::{configured_plugins, open_plugin_loader};
+use dexplugin::storage::is_storage_file;
 use dexproxy::PluginProxyInterceptor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,6 +17,8 @@ pub fn plugin_stamp(data_dir: &Path) -> Stamp {
     let mut stamp = Stamp::new();
     visit(&data_dir.join("plugins"), 2, &mut stamp);
     visit(&data_dir.join("builtin-plugins"), 2, &mut stamp);
+    // A plugin writing its storage is not a change to it.
+    stamp.retain(|(path, ..)| !path.file_name().is_some_and(is_storage_file));
     visit(&data_dir.join("plugin-settings"), 1, &mut stamp);
     stamp.sort();
     stamp

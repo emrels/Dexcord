@@ -117,6 +117,7 @@ impl Permission {
             Permission::Appearance | Permission::Interface => Some(Capability::Ui),
             Permission::Messages => Some(Capability::Gateway),
             Permission::Outgoing => Some(Capability::Rest),
+            Permission::Storage => Some(Capability::Storage),
             _ => None,
         }
     }

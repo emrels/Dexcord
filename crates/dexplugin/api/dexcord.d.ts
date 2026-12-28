@@ -4,8 +4,8 @@
 // (with `keep`; `message` and `previousContent` are not filled) and
 // messageSend, `style`,
 // `log`, `settings`, `ui.slot("titleBar")` with `button` (label and onPress
-// only), `text` and `row`, and `ui.menu` with all nodes but `input` (no colours
-// or sizes).
+// only), `text` and `row`, `ui.menu` with all nodes but `input` (no colours
+// or sizes), and `storage`.
 // Everything else throws "not available yet". Only `.js` files run.
 // docs/plugin-api.md says how to run a plugin.
 // A plugin is a folder holding `dexcord-plugin.toml` and readable TypeScript or
@@ -292,11 +292,18 @@ export interface Settings {
   get<T extends string | number | boolean>(key: string): T;
 }
 
+/**
+ * Values the plugin keeps between runs, on this computer only, as JSON. A name
+ * is at most 128 bytes and everything together at most 256 KiB; `set` throws
+ * past either, and a single value must fit in a request of 64 KiB.
+ * Uninstalling the plugin deletes them.
+ */
 export interface Storage {
   /** Permission: `storage`. Do not store message content. */
   get<T>(key: string): T | undefined;
   /** `value` must survive `JSON.stringify`. Permission: `storage`. */
   set(key: string, value: unknown): void;
+  /** Permission: `storage`. */
   delete(key: string): void;
 }
 

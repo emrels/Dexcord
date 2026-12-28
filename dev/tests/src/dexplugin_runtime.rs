@@ -179,6 +179,7 @@ async fn runtime_enforces_fuel_limit() {
     let runtime = PluginRuntime::with_options(RuntimeOptions {
         native_enabled: false,
         fuel_limit: 10_000,
+        ..RuntimeOptions::default()
     })
     .unwrap();
     let plugin = loaded("spin", &[], FUEL_HOG_COMPONENT);

@@ -8,6 +8,7 @@ use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 pub use crate::script::SendVerdict;
 use crate::script::{keeps, typed_settings, verdict, Effect, MessageEvent, Script};
+use crate::storage::PluginStorages;
 use dexcore::scene::{Scene, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
@@ -69,6 +70,8 @@ pub struct RuntimeOptions {
     pub native_enabled: bool,
     /// Fuel budget granted to each plugin instance.
     pub fuel_limit: u64,
+    /// Where script plugins keep what they store.
+    pub storages: PluginStorages,
 }
 
 impl Default for RuntimeOptions {
@@ -76,6 +79,7 @@ impl Default for RuntimeOptions {
         Self {
             native_enabled: false,
             fuel_limit: DEFAULT_FUEL_LIMIT,
+            storages: PluginStorages::default(),
         }
     }
 }
@@ -214,7 +218,11 @@ impl PluginRuntime {
             })?;
             let values = typed_settings(&plugin.manifest, &settings);
             let permissions = plugin.manifest.permissions.clone();
-            let script = Script::new(source, permissions, values);
+            let storage = self
+                .options
+                .storages
+                .open(&plugin.manifest.name, &plugin.path);
+            let script = Script::new(source, permissions, values, storage);
             (
                 self.script_engine()?,
                 self.build_script_linker()?,
@@ -361,7 +369,9 @@ async fn start(
         .map_err(|e| DexError::plugin(format!("Failed to instantiate plugin '{name}': {e:#}")))?;
     let source = store.data().script.as_ref().map(|s| s.source.clone());
     if let Some(source) = source {
-        load_script(&mut store, &instance, &name, source).await?;
+        let loaded = load_script(&mut store, &instance, &name, source).await;
+        save_storage(&store);
+        loaded?;
         return Ok((store, instance));
     }
     let entry = instance
@@ -386,6 +396,13 @@ async fn start(
     Ok((store, instance))
 }
 
+/// Write what a script stored during the call that just ended.
+fn save_storage(store: &Store<PluginState>) {
+    if let Some(script) = &store.data().script {
+        script.storage.save();
+    }
+}
+
 /// Run a script plugin's file, which registers its handlers and rules.
 async fn load_script(
     store: &mut Store<PluginState>,
@@ -404,6 +421,11 @@ async fn load_script(
     load.post_return_async(&mut *store).await.map_err(failed)?;
     if why.is_empty() {
         Ok(())
+    } else if store.data().manifest.may_keep_messages() {
+        // The reason may be made of a stored message.
+        Err(DexError::plugin(format!(
+            "Plugin '{name}' did not start; its reason is not shown, as it may hold a message"
+        )))
     } else {
         // The script wrote it: keep it short and on one line.
         let why = truncate_message(&why).escape_debug().to_string();
@@ -774,7 +796,9 @@ impl PluginInstance {
             .map_err(|e| DexError::plugin(format!("Failed to refuel plugin: {e}")))?;
         let func = self.get_func::<Params, Results>(func_name)?;
 
-        let result = match func.call_async(&mut self.store, params).await {
+        let called = func.call_async(&mut self.store, params).await;
+        save_storage(&self.store);
+        let result = match called {
             Ok(result) => result,
             Err(e) => {
                 self.failures += 1;

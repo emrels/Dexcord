@@ -7,6 +7,7 @@ pub mod manifest;
 pub mod runtime;
 mod script;
 pub mod settings;
+pub mod storage;
 
 use crate::loader::PluginLoader;
 use crate::manifest::PluginManifest;

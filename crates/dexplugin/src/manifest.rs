@@ -294,6 +294,13 @@ impl PluginManifest {
             .unwrap_or("init")
     }
 
+    /// Whether a script plugin could write what it reads of messages to its
+    /// storage.
+    pub fn may_keep_messages(&self) -> bool {
+        let has = |permission| self.permissions.contains(&permission);
+        has(Permission::Storage) && (has(Permission::Messages) || has(Permission::Outgoing))
+    }
+
     /// Check if plugin is compatible with current API version.
     pub fn is_compatible(&self, api_version: &str) -> bool {
         let (Ok(api), Ok(min)) = (

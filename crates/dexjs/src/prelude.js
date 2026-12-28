@@ -4,11 +4,19 @@
 (host) => {
   "use strict";
 
-  const ask = (name, args) => {
-    const answer = JSON.parse(host(JSON.stringify({ name, ...args })));
+  // JSON.stringify writes half of a split character, as of a cut emoji, as an
+  // escape Dexcord cannot read.
+  const whole = (json) =>
+    json.includes("\\ud")
+      ? json.replace(/\\\\|\\ud[89a-f][0-9a-f]{2}/g, (found) => (found.length === 2 ? found : "\\ufffd"))
+      : json;
+
+  const send = (request) => {
+    const answer = JSON.parse(host(whole(request)));
     if (answer.error !== undefined) throw new Error(answer.error);
     return answer.value;
   };
+  const ask = (name, args) => send(JSON.stringify({ name, ...args }));
 
   const handlers = new Map();
   let lastRule = 0;
@@ -198,7 +206,7 @@
   };
 
   // Each handler sees what the ones before it made of the message.
-  const send = (fields) => {
+  const sendMessage = (fields) => {
     let content = fields.content;
     for (const handler of [...(handlers.get("messageSend") ?? [])]) {
       let changed = content;
@@ -260,9 +268,16 @@
     ui: Object.freeze({ slot, menu: openMenu }),
     settings: Object.freeze({ get: (key) => ask("settings.get", { key: String(key) }) }),
     storage: Object.freeze({
-      get: missing("storage.get"),
-      set: missing("storage.set"),
-      delete: missing("storage.delete"),
+      get: (key) => ask("storage.get", { key: String(key) }),
+      set(key, value) {
+        // Turned into JSON once: a large value costs much of the budget.
+        const json = JSON.stringify(value);
+        if (json === undefined) throw new TypeError("storage.set() needs a value JSON can hold");
+        send(`{"name":"storage.set","key":${JSON.stringify(String(key))},"value":${json}}`);
+      },
+      delete(key) {
+        ask("storage.delete", { key: String(key) });
+      },
     }),
     fetch: missing("fetch"),
   });
@@ -280,7 +295,7 @@
       }
       return "{}";
     }
-    if (event === "messageSend") return send(fields);
+    if (event === "messageSend") return sendMessage(fields);
     let keep = false;
     for (const handler of [...(handlers.get(event) ?? [])]) {
       // What a handler asked for counts only if it returns, and only what it

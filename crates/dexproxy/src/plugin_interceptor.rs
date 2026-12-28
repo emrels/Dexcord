@@ -14,6 +14,7 @@ use dexplugin::manifest::LoadedPlugin;
 use dexplugin::runtime::{
     PluginInstance, PluginRuntime, RuntimeOptions, SendVerdict, SharedScene, UI_EVENT_EXPORT,
 };
+use dexplugin::storage::PluginStorages;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
@@ -26,6 +27,8 @@ use tracing::{debug, error, warn};
 pub struct PluginProxyInterceptor {
     /// Running plugin instances that have the `gateway` or `rest` capability.
     plugins: RwLock<Vec<Slot>>,
+    /// What script plugins store, kept across their restarts.
+    storages: PluginStorages,
 }
 
 /// One running plugin.
@@ -55,7 +58,15 @@ impl PluginProxyInterceptor {
     pub fn new() -> Self {
         Self {
             plugins: RwLock::new(Vec::new()),
+            storages: PluginStorages::default(),
         }
+    }
+
+    /// Keep what script plugins store in their folders instead of in memory
+    /// only. Call before [`Self::sync`].
+    pub fn with_storage_on_disk(mut self) -> Self {
+        self.storages = PluginStorages::on_disk();
+        self
     }
 
     /// Add a plugin instance to the interceptor.
@@ -103,7 +114,10 @@ impl PluginProxyInterceptor {
         &self,
         wanted: Vec<(LoadedPlugin, HashMap<String, String>)>,
     ) -> DexResult<()> {
-        let runtime = PluginRuntime::with_options(RuntimeOptions::default())?;
+        let runtime = PluginRuntime::with_options(RuntimeOptions {
+            storages: self.storages.clone(),
+            ..RuntimeOptions::default()
+        })?;
         let running = self.plugins.read().await.clone();
         let mut next = Vec::new();
 

@@ -7,7 +7,8 @@ use dexcore::scene::{Popup, PopupNode, SlotItem};
 use dexplugin::capability::Capability;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
-use dexplugin::runtime::{PluginInstance, PluginRuntime, GATEWAY_MESSAGE_EXPORT};
+use dexplugin::runtime::{PluginInstance, PluginRuntime, RuntimeOptions, GATEWAY_MESSAGE_EXPORT};
+use dexplugin::storage::PluginStorages;
 use dexproxy::{PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction};
 
 fn manifest(permissions: &str, rest: &str) -> dexcore::DexResult<PluginManifest> {
@@ -699,4 +700,199 @@ async fn script_is_asked_only_about_messages_being_written() {
     };"#;
     let kept = sent(LATE, send("POST", CHANNEL, body)).await.unwrap();
     assert_eq!(kept["content"], "hi");
+}
+
+async fn start_storing(
+    storages: &PluginStorages,
+    folder: &std::path::Path,
+    permissions: &str,
+    source: &str,
+) -> dexcore::DexResult<PluginInstance> {
+    let plugin = LoadedPlugin {
+        manifest: manifest(permissions, "").unwrap(),
+        path: folder.to_path_buf(),
+        code: source.as_bytes().to_vec(),
+        enabled: true,
+        instance_id: uuid::Uuid::new_v4(),
+    };
+    let options = RuntimeOptions {
+        storages: storages.clone(),
+        // Filling a whole storage takes more than the budget of one call.
+        fuel_limit: 500_000_000,
+        ..RuntimeOptions::default()
+    };
+    let runtime = PluginRuntime::with_options(options).unwrap();
+    runtime.instantiate(&plugin).await
+}
+
+/// Counts how often it was started and remembers the last deleted message.
+const COUNT: &str = r#"export default (dx) => {
+    const runs = (dx.storage.get("runs") ?? 0) + 1;
+    dx.storage.set("runs", runs);
+    dx.storage.set("nothing", null);
+    if (dx.storage.get("missing") !== undefined || dx.storage.get("nothing") !== null) {
+        throw new Error("wrong values");
+    }
+    dx.storage.delete("nothing");
+    dx.style({ element: "run-" + runs }, { hidden: true });
+    dx.on("messageDelete", ({ id }) => dx.storage.set("last", { id }));
+};"#;
+
+const COUNTING: &str = r#""storage", "messages", "appearance""#;
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_storage_is_kept_between_runs_and_shared_by_instances() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("storage.json");
+    let storages = PluginStorages::on_disk();
+    let start = |storages| start_storing(storages, dir.path(), COUNTING, COUNT);
+    let mut first = start(&storages).await.unwrap();
+    // One that replaces it while it still runs sees what it wrote since.
+    first.on_gateway_message("s2c", &delete("7")).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        r#"{"last":{"id":"7"},"runs":1}"#
+    );
+    let second = start(&storages).await.unwrap();
+    assert_eq!(marked(&second), [Target::Element("run-2".to_string())]);
+    drop((first, second));
+
+    let later = start(&PluginStorages::on_disk()).await.unwrap();
+    assert_eq!(marked(&later), [Target::Element("run-3".to_string())]);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_storage_of_an_uninstalled_plugin_is_not_written_again() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = data.path().join("plugins").join("demo");
+    std::fs::create_dir_all(&folder).unwrap();
+    let storages = PluginStorages::on_disk();
+    let mut running = start_storing(&storages, &folder, COUNTING, COUNT)
+        .await
+        .unwrap();
+
+    // It still hears events until the proxy notices.
+    assert!(dexcli::uninstall_plugin(data.path(), "demo").unwrap());
+    running
+        .on_gateway_message("s2c", &delete("7"))
+        .await
+        .unwrap();
+    assert!(!folder.exists());
+
+    // One installed again in the same place while it still runs starts empty.
+    std::fs::create_dir_all(&folder).unwrap();
+    let again = start_storing(&storages, &folder, COUNTING, COUNT)
+        .await
+        .unwrap();
+    assert_eq!(marked(&again), [Target::Element("run-1".to_string())]);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_storage_gives_back_what_it_was_given() {
+    let dir = tempfile::tempdir().unwrap();
+    // A number that loses its last digits to a careless reader, and half of
+    // an emoji, which cannot be written to a file.
+    let source = r#"export default (dx) => {
+        const half = "\u{1F600}".slice(0, 1);
+        dx.storage.set("f", 235.30164884184566);
+        dx.storage.set("half", ["a" + half, "\\ud800", "\u{1F600}"]);
+        if (dx.storage.get("f") !== 235.30164884184566) throw new Error("number changed");
+        const [cut, typed, whole] = dx.storage.get("half");
+        if (cut !== "a\uFFFD" || typed !== "\\ud800" || whole !== "\u{1F600}") {
+            throw new Error("text changed");
+        }
+    };"#;
+    for _ in 0..2 {
+        start_storing(
+            &PluginStorages::on_disk(),
+            dir.path(),
+            r#""storage""#,
+            source,
+        )
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_storage_has_limits_and_needs_its_permission() {
+    let dir = tempfile::tempdir().unwrap();
+    let storages = PluginStorages::on_disk();
+    let source = r#"export default (dx) => {
+        const refused = (key, value) => {
+            try { dx.storage.set(key, value); } catch (error) { return true; }
+            return false;
+        };
+        const big = "x".repeat(60000);
+        for (let i = 0; i < 4; i++) dx.storage.set("k" + i, big);
+        if (!refused("k4", big)) throw new Error("no total limit");
+        if (!refused("n".repeat(129), 1)) throw new Error("no name limit");
+        if (!refused("u", undefined)) throw new Error("undefined was taken");
+        if (!refused("h", "x".repeat(70000))) throw new Error("no request limit");
+        dx.storage.set("k0", "smaller");
+        dx.storage.set("k4", big);
+        // What takes more room in the file than in memory counts as it does there.
+        for (let i = 0; i < 4000; i++) {
+            if (refused("\u0001".repeat(100) + i, 1)) return;
+        }
+        throw new Error("no limit for names that grow");
+    };"#;
+    start_storing(&storages, dir.path(), r#""storage""#, source)
+        .await
+        .unwrap();
+    let written = std::fs::metadata(dir.path().join("storage.json")).unwrap();
+    assert!(written.len() <= 256 * 1024 + 2, "{}", written.len());
+
+    let reads = r#"export default (dx) => { dx.storage.get("k0"); };"#;
+    let refused = start_storing(&storages, dir.path(), "", reads)
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("storage"), "{refused}");
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_storage_does_not_reach_the_log_through_a_failure_to_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"export default (dx) => {
+        dx.storage.set("m", "a private message");
+        throw new Error(dx.storage.get("m"));
+    };"#;
+    let storages = PluginStorages::on_disk();
+    let start = |permissions| start_storing(&storages, dir.path(), permissions, source);
+    let hidden = start(r#""storage", "messages""#).await.unwrap_err();
+    assert!(!hidden.to_string().contains("private"), "{hidden}");
+    let shown = start(r#""storage""#).await.unwrap_err();
+    assert!(shown.to_string().contains("private"), "{shown}");
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_storage_that_is_damaged_is_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("storage.json"), "{broken").unwrap();
+    let plugin = start_storing(&PluginStorages::on_disk(), dir.path(), COUNTING, COUNT)
+        .await
+        .unwrap();
+    assert_eq!(marked(&plugin), [Target::Element("run-1".to_string())]);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("storage.json.bak")).unwrap(),
+        "{broken"
+    );
+}
+
+#[test]
+fn storing_and_reading_messages_is_warned_about() {
+    let warned =
+        |permissions| dexcli::permission_warning(&manifest(permissions, "").unwrap()).is_some();
+    assert!(warned(r#""storage", "messages""#));
+    assert!(warned(r#""outgoing", "storage""#));
+    assert!(!warned(r#""storage", "appearance""#));
+    assert!(!warned(r#""messages""#));
+    let stores = manifest(r#""storage""#, "").unwrap();
+    assert_eq!(stores.capabilities, [Capability::Storage]);
 }

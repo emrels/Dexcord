@@ -7,6 +7,7 @@
 use crate::capability::Permission;
 use crate::manifest::PluginManifest;
 use crate::settings::validate_against_schema;
+use crate::storage::Storage;
 use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, StyleRule, Target};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -29,6 +30,8 @@ pub(crate) struct Script {
     permissions: Vec<Permission>,
     /// Its settings, as the types its manifest declares.
     settings: Map<String, Value>,
+    /// What it keeps between runs.
+    pub(crate) storage: Storage,
     /// Events it has a handler for.
     events: BTreeSet<String>,
     /// Its style rules by the number the engine gave each, oldest first.
@@ -66,6 +69,12 @@ enum Request {
     MenuClose {},
     #[serde(rename = "settings.get")]
     SettingGet { key: String },
+    #[serde(rename = "storage.get")]
+    StorageGet { key: String },
+    #[serde(rename = "storage.set")]
+    StorageSet { key: String, value: Value },
+    #[serde(rename = "storage.delete")]
+    StorageDelete { key: String },
     #[serde(rename = "log")]
     Log { level: u32, text: String },
 }
@@ -97,11 +106,13 @@ impl Script {
         source: String,
         permissions: Vec<Permission>,
         settings: Map<String, Value>,
+        storage: Storage,
     ) -> Self {
         Self {
             source,
             permissions,
             settings,
+            storage,
             events: BTreeSet::new(),
             rules: BTreeMap::new(),
             slots: BTreeMap::new(),
@@ -115,6 +126,7 @@ impl Script {
             self.source.clone(),
             self.permissions.clone(),
             self.settings.clone(),
+            self.storage.clone(),
         )
     }
 
@@ -244,6 +256,20 @@ impl Script {
                     "no setting \"{key}\" is declared in dexcord-plugin.toml"
                 )),
             },
+            Request::StorageGet { key } => {
+                self.require(Permission::Storage)?;
+                Ok(self.storage.get(&key).map_or(Effect::None, Effect::Answer))
+            }
+            Request::StorageSet { key, value } => {
+                self.require(Permission::Storage)?;
+                self.storage.set(key, value)?;
+                Ok(Effect::None)
+            }
+            Request::StorageDelete { key } => {
+                self.require(Permission::Storage)?;
+                self.storage.delete(&key);
+                Ok(Effect::None)
+            }
             Request::Log { level, text } => {
                 // Whatever a plugin that reads messages writes may hold one.
                 let reads =
