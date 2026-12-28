@@ -1,7 +1,9 @@
 //! Plugins' style rules: what a scene may hold and what is written over a style.
 
 use dexcore::scene::{PluginScene, Scene};
-use dexnative::ui::rules::{Look, Rules, BACKGROUND, DISPLAY, DISPLAY_NONE, STYLE_SIZE};
+use dexnative::ui::rules::{
+    name_in_id, Look, Name, Rules, BACKGROUND, DISPLAY, DISPLAY_NONE, ID_SIZE, STYLE_SIZE,
+};
 
 fn rules(plugins: &[(&str, &str)]) -> Rules {
     let scenes: Vec<PluginScene> = plugins
@@ -123,5 +125,54 @@ fn a_style_that_is_not_as_verified_is_left_alone() {
         let before = style;
         assert!(!look.apply(&mut style));
         assert_eq!(style, before);
+    }
+}
+
+/// An `ElementId` as GPUI lays it out, its name starting at `at` with `tag`.
+fn id(kind: u8, at: usize, tag: u8, rest: &[u8]) -> [u8; ID_SIZE] {
+    let mut id = [0; ID_SIZE];
+    id[0] = kind;
+    id[at] = tag;
+    id[at + 1..at + 1 + rest.len()].copy_from_slice(rest);
+    id
+}
+
+#[test]
+fn a_name_is_read_from_the_id_or_from_where_it_points() {
+    // Made while running: the name is in the id.
+    let made = id(2, 8, 7, b"tb-pins");
+    assert_eq!(name_in_id(&made), Some((Name::Inline("tb-pins"), None)));
+    let longest = id(2, 8, 23, &[b'a'; 23]);
+    assert!(matches!(name_in_id(&longest), Some((Name::Inline(name), None)) if name.len() == 23));
+
+    // With a number, the name starts later and may end with the id.
+    let numbered = id(5, 16, 23, &[b'b'; 23]);
+    assert!(
+        matches!(name_in_id(&numbered), Some((Name::Inline(name), Some(0))) if name.len() == 23)
+    );
+
+    // Static text, alone and with a number.
+    for (kind, at, number) in [(2, 8, None), (5, 16, Some(42))] {
+        let mut fixed = id(kind, at, 24, &[]);
+        if number.is_some() {
+            fixed[8..16].copy_from_slice(&42u64.to_le_bytes());
+        }
+        fixed[at + 8..at + 16].copy_from_slice(&0x1000u64.to_le_bytes());
+        fixed[at + 16..at + 24].copy_from_slice(&3u64.to_le_bytes());
+        let name = Name::Static {
+            address: 0x1000,
+            length: 3,
+        };
+        assert_eq!(name_in_id(&fixed), Some((name, number)));
+    }
+
+    // On the heap, of no name, of another kind, and not text.
+    for none in [
+        id(2, 8, 25, &[]),
+        id(2, 8, 0, &[]),
+        id(3, 8, 7, b"tb-pins"),
+        id(2, 8, 2, &[0xff, 0xfe]),
+    ] {
+        assert_eq!(name_in_id(&none), None);
     }
 }

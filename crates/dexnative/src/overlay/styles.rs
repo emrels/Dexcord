@@ -2,7 +2,7 @@
 //! it does for layout, prepaint and paint alike.
 
 use super::DrawFn;
-use crate::ui::rules::{Rules, STYLE_SIZE};
+use crate::ui::rules::{name_in_id, Name, Rules, ID_SIZE, STYLE_SIZE};
 use dexcore::scene::PluginScene;
 use parking_lot::Mutex;
 use std::cell::RefCell;
@@ -17,7 +17,7 @@ static SUSPENDED: AtomicBool = AtomicBool::new(false);
 pub(super) static COMPUTE_STYLE: AtomicUsize = AtomicUsize::new(0);
 /// Offset in `Interactivity` of the element's own id.
 pub(super) static ELEMENT_ID: AtomicUsize = AtomicUsize::new(0);
-/// Where Discord's executable lies; only names written there are read.
+/// Where Discord's executable lies; names outside an id are read only there.
 pub(super) static IMAGE: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 
 thread_local! {
@@ -99,36 +99,35 @@ fn restyle(element: usize, style: usize) {
 ///
 /// # Safety
 ///
-/// `element` is an `Interactivity` of the verified build.
-unsafe fn own_id(element: usize) -> Option<(&'static str, Option<u64>)> {
+/// `element` is an `Interactivity` of the verified build, and the name is not
+/// used once it is gone.
+unsafe fn own_id<'a>(element: usize) -> Option<(&'a str, Option<u64>)> {
     // SAFETY: its `Option<ElementId>`, which is at this offset.
     unsafe { name_of(element + ELEMENT_ID.load(Relaxed)) }
 }
 
-/// The name of an id, if it is one written in the executable, and its number.
+/// The name of an id and its number. A name outside the id is read only if it
+/// is written in the executable.
 ///
 /// # Safety
 ///
-/// `id` points to an `ElementId` or `Option<ElementId>` of the verified build.
-pub(super) unsafe fn name_of(id: usize) -> Option<(&'static str, Option<u64>)> {
-    let word = |at: usize| {
-        // SAFETY: every address read lies in the id.
-        unsafe { ((id + at) as *const usize).read_unaligned() }
-    };
-    // `ElementId::Name` is 2, `ElementId::NamedInteger` 5; no id is neither.
-    let tag = word(0) as u8;
-    if tag != 2 && tag != 5 {
-        return None;
-    }
-    let number = (tag == 5).then(|| word(8) as u64);
-    let [start, end] = [IMAGE[0].load(Relaxed), IMAGE[1].load(Relaxed)];
-    for at in [16, 24] {
-        let (text, length) = (word(at), word(at + 8));
-        if (start..end).contains(&text) && (1..=LONGEST_NAME).contains(&length) {
+/// `id` points to an `ElementId` or `Option<ElementId>` of the verified build,
+/// and the name is not used once that id is gone.
+pub(super) unsafe fn name_of<'a>(id: usize) -> Option<(&'a str, Option<u64>)> {
+    // SAFETY: the caller's id.
+    let id = unsafe { &*(id as *const [u8; ID_SIZE]) };
+    let (name, number) = name_in_id(id)?;
+    let text = match name {
+        Name::Inline(text) => text,
+        Name::Static { address, length } => {
+            let image = IMAGE[0].load(Relaxed)..IMAGE[1].load(Relaxed);
+            if !image.contains(&address) || !(1..=LONGEST_NAME).contains(&length) {
+                return None;
+            }
             // SAFETY: a name in the executable's own data, which stays loaded.
-            let bytes = unsafe { std::slice::from_raw_parts(text as *const u8, length) };
-            return std::str::from_utf8(bytes).ok().map(|name| (name, number));
+            let bytes = unsafe { std::slice::from_raw_parts(address as *const u8, length) };
+            std::str::from_utf8(bytes).ok()?
         }
-    }
-    None
+    };
+    Some((text, number))
 }

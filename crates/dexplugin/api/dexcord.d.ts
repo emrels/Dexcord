@@ -162,7 +162,9 @@ export interface MessageDelete {
   /**
    * Keep the message on screen: Discord is not told that it was deleted. It
    * stays until Discord loads the channel again. Call it before the handler
-   * returns. Plugins called after this one are not told of the deletion.
+   * returns. Plugins called after this one are not told of the deletion. A
+   * message the user deletes in this Discord still disappears: Discord takes
+   * it off the screen itself.
    */
   keep(): void;
 }
