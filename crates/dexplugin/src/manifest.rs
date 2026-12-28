@@ -172,8 +172,9 @@ impl PluginManifest {
             return Ok(());
         };
         // It is copied and read by this name: nothing outside the folder.
-        if Path::new(main).file_name() != Some(main.as_ref()) || !main.ends_with(".js") {
-            return refuse("`main` is a .js file in the plugin's folder".to_string());
+        let script = main.ends_with(".js") || main.ends_with(".ts");
+        if Path::new(main).file_name() != Some(main.as_ref()) || !script {
+            return refuse("`main` is a .js or .ts file in the plugin's folder".to_string());
         }
         if !self.capabilities.is_empty() {
             return refuse("a plugin with `main` lists permissions, not capabilities".to_string());

@@ -35,6 +35,14 @@ answer!(__imported_wasi_snapshot_preview1_fd_fdstat_get(_fd: u32, _stat: *mut u8
 answer!(__imported_wasi_snapshot_preview1_fd_seek(_fd: u32, _by: i64, _from: u32, _at: *mut u64) BAD_DESCRIPTOR);
 answer!(__imported_wasi_snapshot_preview1_fd_write(_fd: u32, _parts: *const u32, _count: usize, _written: *mut usize) BAD_DESCRIPTOR);
 
+// Linked in by the TypeScript parser, which can load files it is never asked to.
+answer!(__imported_wasi_snapshot_preview1_fd_filestat_get(_fd: u32, _stat: *mut u8) BAD_DESCRIPTOR);
+answer!(__imported_wasi_snapshot_preview1_fd_prestat_get(_fd: u32, _stat: *mut u8) BAD_DESCRIPTOR);
+answer!(__imported_wasi_snapshot_preview1_fd_prestat_dir_name(_fd: u32, _name: *mut u8, _length: usize) BAD_DESCRIPTOR);
+answer!(__imported_wasi_snapshot_preview1_fd_read(_fd: u32, _parts: *const u32, _count: usize, _read: *mut usize) BAD_DESCRIPTOR);
+answer!(__imported_wasi_snapshot_preview1_path_filestat_get(_fd: u32, _flags: u32, _path: *const u8, _length: usize, _stat: *mut u8) BAD_DESCRIPTOR);
+answer!(__imported_wasi_snapshot_preview1_path_open(_fd: u32, _follow: u32, _path: *const u8, _length: usize, _open: u32, _rights: u64, _inherited: u64, _flags: u32, _opened: *mut u32) BAD_DESCRIPTOR);
+
 #[no_mangle]
 extern "C" fn __imported_wasi_snapshot_preview1_proc_exit(_code: u32) -> ! {
     std::process::abort()

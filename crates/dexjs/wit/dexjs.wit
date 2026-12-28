@@ -11,8 +11,8 @@ world engine {
   import now-millis: func() -> u64;
 
   /// Run the plugin's file and its default export. Returns an empty string, or
-  /// why the plugin cannot run.
-  export load: func(source: string) -> string;
+  /// why the plugin cannot run. A `typed` file is TypeScript.
+  export load: func(source: string, typed: bool) -> string;
   /// Give an event to the handlers. `data` and the answer are JSON.
   export dispatch: func(event: string, data: string) -> string;
 }

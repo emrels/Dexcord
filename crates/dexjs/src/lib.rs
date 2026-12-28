@@ -4,6 +4,7 @@
 use rquickjs::{Context, Ctx, Function, Module, Object, Persistent, Runtime, Value};
 use std::cell::RefCell;
 
+mod typescript;
 mod wasi;
 
 wit_bindgen::generate!({ path: "wit", world: "engine" });
@@ -28,8 +29,13 @@ thread_local! {
 struct Engine;
 
 impl Guest for Engine {
-    fn load(source: String) -> String {
-        match start(source) {
+    fn load(source: String, typed: bool) -> String {
+        let source = if typed {
+            typescript::strip(source)
+        } else {
+            Ok(source)
+        };
+        match source.and_then(start) {
             Ok(loaded) => {
                 LOADED.with(|slot| *slot.borrow_mut() = Some(loaded));
                 String::new()

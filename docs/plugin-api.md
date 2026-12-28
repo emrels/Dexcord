@@ -1,6 +1,6 @@
 # Dexcord Plugin API
 
-> **Two kinds of plugin run today.** New plugins should be [script plugins](#script-plugins) in JavaScript; only part of their API is implemented. The WebAssembly components the rest of this document describes are what the API started with and will be replaced.
+> **Two kinds of plugin run today.** New plugins should be [script plugins](#script-plugins) in TypeScript or JavaScript; only part of their API is implemented. The WebAssembly components the rest of this document describes are what the API started with and will be replaced.
 
 ## Overview
 
@@ -14,7 +14,7 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 
 ## Script Plugins
 
-A script plugin is a folder with a manifest and one readable JavaScript file. It runs in QuickJS inside the Wasm sandbox. The whole API is described, type by type, in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts); this is all of `plugins/dexcord-keep-deleted/`:
+A script plugin is a folder with a manifest and one readable `.ts` or `.js` file. It runs in QuickJS inside the Wasm sandbox. The whole API is described, type by type, in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts); this is all of `plugins/dexcord-keep-deleted/`:
 
 ```toml
 name = "dexcord-keep-deleted"
@@ -40,6 +40,8 @@ export default plugin;
 
 ```bash
 dexcli plugin new my-plugin       # a folder with a manifest and a working main.js
+# or, in TypeScript:
+dexcli plugin new --typescript my-plugin
 dexcli plugin install my-plugin   # a running proxy loads it within seconds
 ```
 
@@ -138,7 +140,7 @@ export default (dx) => {
 
 A menu opens from the press of a title bar button and hangs under it, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
 
-Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above and the `jsconfig.json` of `dexcli plugin new` let an editor check it), or compile with `tsc`.
+Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `network` is refused.
 
 **How it behaves**
 
@@ -146,6 +148,8 @@ Everything else in `dexcord.d.ts` throws "not available yet", and a manifest tha
 - Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, so what it asked before that stands even if it fails later. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
 - With several plugins, they are called in turn, in the order of their names: once one has kept a message, those after it are not told of that deletion; a message one has changed reaches the next as changed, and one it cancelled reaches no other.
 - Only the file named by `main` is read. It cannot `import` another, and it has no files, network, environment or timers.
+
+**TypeScript**: a `main` ending in `.ts` runs as it is, with no build step. The engine blanks the types out inside the sandbox, so an error names the line and column of your own file. Nothing is type-checked there; your editor does that with the `tsconfig.json` of `plugin new --typescript`. Only syntax that is nothing but a type can be used: `enum`, `namespace` with values and constructor parameter properties are refused, and an import that is only a type is written `import type`.
 
 **Running one**: build the engine once with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs), then `dexcli plugin install plugins/dexcord-keep-deleted` and `dexcli plugin enable dexcord-keep-deleted`.
 

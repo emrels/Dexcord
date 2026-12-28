@@ -112,7 +112,12 @@ enum PluginCommands {
     Disable { name: String },
 
     /// Start a new JavaScript plugin in a folder of its name
-    New { folder: PathBuf },
+    New {
+        folder: PathBuf,
+        /// Write it in TypeScript
+        #[arg(long)]
+        typescript: bool,
+    },
 
     /// Install a plugin from file or URL
     Install { source: String },
@@ -379,8 +384,8 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
             Ok(_) => println!("Disabled plugin '{}'", name),
             Err(e) => println!("Failed to disable plugin '{}': {}", name, e),
         },
-        PluginCommands::New { folder } => {
-            let name = new_plugin(&folder)?;
+        PluginCommands::New { folder, typescript } => {
+            let name = new_plugin(&folder, typescript)?;
             println!("Created plugin '{name}' in {}", folder.display());
             println!(
                 "Install it with: dexcli plugin install \"{}\"",
