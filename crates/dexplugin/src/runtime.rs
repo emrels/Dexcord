@@ -7,7 +7,7 @@
 use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::{keeps, Effect, MessageEvent, Script};
-use dexcore::scene::{Scene, TITLE_BAR_SLOT};
+use dexcore::scene::{Scene, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -632,10 +632,12 @@ fn add_ui_interface(linker: &mut Linker<PluginState>) -> DexResult<()> {
                 // Title bar slots are for script plugins, whose permission
                 // for them the user is told about.
                 let scene = Scene::parse(&json).and_then(|scene| {
-                    if scene.slots.is_empty() {
+                    if scene.slots.is_empty() && scene.menu.is_none() {
                         Ok(scene)
                     } else {
-                        Err(DexError::plugin("Scene refused: slots are not available"))
+                        Err(DexError::plugin(
+                            "Scene refused: slots and menus are not available",
+                        ))
                     }
                 });
                 let refusal = match scene {
@@ -710,7 +712,7 @@ impl PluginInstance {
         if let Some(script) = &self.store.data().script {
             return match func_name {
                 GATEWAY_MESSAGE_EXPORT => script.has_subscriptions(),
-                UI_EVENT_EXPORT => script.has_slots(),
+                UI_EVENT_EXPORT => script.has_interface(),
                 _ => false,
             };
         }
@@ -921,21 +923,24 @@ impl PluginInstance {
         .await
     }
 
-    /// Tell a script which of its buttons was pressed.
+    /// Tell a script which of its buttons was pressed, or that its menu was
+    /// closed.
     async fn script_ui_event(&mut self, event_json: &str) -> DexResult<()> {
         let event: serde_json::Value = serde_json::from_str(event_json).unwrap_or_default();
         let number = event["button"].as_str().and_then(|b| b.parse::<u64>().ok());
-        let (Some(TITLE_BAR_SLOT), Some(button)) = (event["panel"].as_str(), number) else {
-            return Ok(());
+        let (name, data) = match (event["panel"].as_str(), number) {
+            (Some(TITLE_BAR_SLOT | MENU_PRESS), Some(button)) => {
+                ("press", serde_json::json!({ "button": button }))
+            }
+            (Some(MENU_CLOSED), Some(opened)) => {
+                ("menuClosed", serde_json::json!({ "opened": opened }))
+            }
+            _ => return Ok(()),
         };
-        let data = serde_json::json!({ "button": button }).to_string();
+        let data = data.to_string();
         let bytes = data.len();
-        self.call_sized::<(String, String), (String,)>(
-            "dispatch",
-            ("press".to_string(), data),
-            bytes,
-        )
-        .await?;
+        self.call_sized::<(String, String), (String,)>("dispatch", (name.to_string(), data), bytes)
+            .await?;
         Ok(())
     }
 

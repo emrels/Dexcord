@@ -105,6 +105,16 @@ impl Slots {
         })
     }
 
+    /// Where a plugin's button is, while it is on screen.
+    pub fn button(&self, plugin: &str, id: u64) -> Option<Rect> {
+        self.placed().find_map(|(placed, area)| match placed.item {
+            SlotItem::Button { id: other, .. } if other == id && placed.plugin == plugin => {
+                Some(area)
+            }
+            _ => None,
+        })
+    }
+
     /// The button a press at this point lands on.
     pub fn click(&self, x: f32, y: f32) -> Option<UiEvent> {
         self.placed().find_map(|(placed, area)| match placed.item {

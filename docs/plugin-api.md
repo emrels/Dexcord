@@ -43,6 +43,7 @@ export default plugin;
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion. `message` and `previousContent` are not filled yet |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar", render)` | `interface` | Buttons and text after the title bar's arrows. See below |
+| `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` writes is thrown away |
 
 **A button in the title bar**
@@ -62,6 +63,31 @@ export default (dx) => {
 ```
 
 `render` runs when `slot` is called and on `update()`, never per frame; `null` shows nothing. It may return a `button` (`label`, `onPress`), a `text`, or a `row` of them, side by side; other node types and other fields (`icon`, `tooltip`, `color`, `size`, `gap` and the like) are refused as not available yet. A button keeps its identity by its place in the slot, so a press made while the last drawing is still on screen reaches the button now in that place. Limits: 4 slots per plugin, 8 items per slot, 32 characters per label. All plugins together get 320 logical pixels; an item that does not fit is left out, in the order of plugin names. The items sit after the back and forward arrows, at the left of the title bar. Discord's layout makes the room; Dexcord draws the items and takes their presses. Without the native layer, on a Discord version that is not verified, or in full screen, nothing shows.
+
+**A menu**
+
+```js
+export default (dx) => {
+  let on = false;
+  dx.ui.slot("titleBar", () => ({
+    type: "button",
+    label: "Options",
+    onPress: (press) => {
+      const menu = dx.ui.menu(press, () => ({
+        type: "column",
+        gap: 8,
+        children: [
+          { type: "toggle", label: "Loud", on, onChange: (next) => { on = next; menu.update(); } },
+          { type: "divider" },
+          { type: "button", label: "Close", onPress: () => menu.close() },
+        ],
+      }));
+    },
+  }));
+};
+```
+
+A menu opens from the press of a title bar button and hangs under it, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
 
 Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `outgoing`, `storage` or `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
 

@@ -64,15 +64,18 @@ fn exchange() -> std::io::Result<()> {
             let panels = scene.panels.clone();
             let styles = scene.styles.clone();
             let slots = scene.slots.clone();
+            let menu = scene.menu.clone();
             let scene = Scene {
                 panels,
                 styles,
                 slots,
+                menu,
             };
             scene.check().is_ok()
         });
         overlay::set_scenes(scenes);
-        std::thread::sleep(INTERVAL);
+        // A press goes out at once.
+        overlay::wait_for_press(INTERVAL);
     }
 }
 

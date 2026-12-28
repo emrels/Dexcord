@@ -15,14 +15,8 @@ use std::time::Instant;
 /// need.
 pub(super) fn begin_slots(window: usize) {
     if let Some(mut state) = STATE.get().and_then(Mutex::try_lock) {
-        let State {
-            panels,
-            slots,
-            text,
-            ..
-        } = &mut *state;
-        scenes::refresh(panels, slots, text);
-        WIDTH.set(slots.width());
+        scenes::refresh(&mut state);
+        WIDTH.set(state.slots.width());
     }
     slot_layout::begin_frame(window, WIDTH.get());
 }
@@ -53,10 +47,12 @@ pub(super) fn paint_frame() {
     let moving = state.menu.tick(elapsed.min(longest));
     retheme::reached(state.menu.theme_change().unwrap_or(1.0));
 
+    scenes::refresh(&mut state);
     let State {
         menu,
         panels,
         slots,
+        popups,
         text,
         items_reachable,
         ..
@@ -69,7 +65,6 @@ pub(super) fn paint_frame() {
     menu.set_title_bar(bar.shown());
     menu.set_reachable(bar.reachable());
     *items_reachable = bar.items_reachable();
-    scenes::refresh(panels, slots, text);
     panels.set_viewport(width / scale, height / scale);
     // A frame that reuses the title bar lays nothing out: the room stays.
     if let Some(room) = ROOM.get() {
@@ -77,6 +72,10 @@ pub(super) fn paint_frame() {
     }
     slots.set_shown(bar.shown());
     ITEMS.set(slots.area());
+    let beside = popups
+        .anchor()
+        .and_then(|(plugin, button)| slots.button(plugin, button));
+    popups.arrange(beside, (width / scale, height / scale), text);
     let mut quads: Vec<Quad> = Vec::new();
     // The menu goes on top of the plugins' panels.
     panels.paint(text, &mut quads);
@@ -84,6 +83,16 @@ pub(super) fn paint_frame() {
     // Plugins' items are of the title bar, as the closed button is.
     slots.paint(text, &mut quads);
     let ours = quads.len();
+    // A plugin's menu is over everything but Dexcord's own. Without the bar it
+    // hangs from, as in full screen, it is closed: an unseen menu must not take
+    // input.
+    if !bar.shown() {
+        if let Some(closed) = popups.dismiss() {
+            scenes::press(closed);
+        }
+    }
+    popups.paint(text, &mut quads);
+    let popped = quads.len();
     menu.paint(text, &mut quads);
     // The closed button is an item of the title bar; an open menu is on top.
     let layer = bar.layer().filter(|_| menu.is_only_a_button());
@@ -96,6 +105,7 @@ pub(super) fn paint_frame() {
         LAYER.set(match index {
             _ if index < under => None,
             _ if index < ours => bar.layer(),
+            _ if index < popped => None,
             _ => layer,
         });
         let primitive: Primitive = quad.scaled(scale).to_primitive(mask);

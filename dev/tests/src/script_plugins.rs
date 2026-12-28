@@ -2,8 +2,8 @@
 //! (`dev/build-js.ps1`), what they are given and may do:
 //! `DEXCORD_JS_ENGINE=<path> cargo test -- --ignored script_`
 
-use dexcore::scene::SlotItem;
 use dexcore::scene::Target;
+use dexcore::scene::{Popup, PopupNode, SlotItem};
 use dexplugin::capability::Capability;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
@@ -387,4 +387,66 @@ async fn script_needs_a_permission_for_a_slot_and_says_what_is_missing() {
             .to_string();
         assert!(why.contains(expected), "{source}: {why}");
     }
+}
+
+async fn menu_event(plugin: &mut PluginInstance, panel: &str, number: u64) {
+    let event = format!(r#"{{"panel":"{panel}","button":"{number}"}}"#);
+    plugin.on_ui_event(&event).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_opens_a_menu_from_its_button_and_hears_it_used_and_closed() {
+    let source = r#"export default (dx) => {
+        let on = false;
+        dx.ui.slot("titleBar", () => ({ type: "button", label: "Menu", onPress: (press) => {
+            const menu = dx.ui.menu(press, () => ({
+                type: "column",
+                gap: 8,
+                children: [
+                    { type: "toggle", label: "Hide", on, onChange: (next) => { on = next; menu.update(); } },
+                    { type: "button", label: "Close", onPress: () => menu.close() },
+                ],
+            }));
+        } }));
+    };"#;
+    let mut plugin = start(r#""interface""#, source).await.unwrap();
+    let SlotItem::Button { id: opener, .. } = slots(&plugin)[0][0] else {
+        panic!("a button");
+    };
+    let menu = |plugin: &PluginInstance| plugin.scene().get().menu;
+    let parts = |popup: Popup| match popup.content {
+        PopupNode::Column { gap, children, .. } => {
+            assert_eq!(gap, Some(8.0));
+            match &children[..] {
+                [PopupNode::Toggle { id: toggle, on, .. }, PopupNode::Button { id: close, .. }] => {
+                    (*toggle, *on, *close)
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        other => panic!("{other:?}"),
+    };
+
+    press(&mut plugin, opener).await;
+    let shown = menu(&plugin).expect("open");
+    assert_eq!((shown.opened, shown.anchor), (1, opener));
+    let (toggle, on, _) = parts(shown);
+    assert!(!on);
+
+    menu_event(&mut plugin, "menu", toggle).await;
+    let (same, on, close) = parts(menu(&plugin).expect("still open"));
+    assert!(on && same == toggle);
+
+    menu_event(&mut plugin, "menu", close).await;
+    assert!(menu(&plugin).is_none());
+    assert!(plugin.has_export("on-ui-event"));
+
+    // Opened anew, then closed by the user; an older closing changes nothing.
+    press(&mut plugin, opener).await;
+    assert_eq!(menu(&plugin).expect("open").opened, 2);
+    menu_event(&mut plugin, "menuClosed", 1).await;
+    assert!(menu(&plugin).is_some());
+    menu_event(&mut plugin, "menuClosed", 2).await;
+    assert!(menu(&plugin).is_none());
 }

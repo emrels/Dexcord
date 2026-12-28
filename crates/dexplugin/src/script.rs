@@ -5,7 +5,7 @@
 //! script the fields of the event, and applies the answer itself.
 
 use crate::capability::Permission;
-use dexcore::scene::{Scene, Slot, SlotItem, StyleRule, Target};
+use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, StyleRule, Target};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,6 +31,7 @@ pub(crate) struct Script {
     rules: BTreeMap<u64, StyleRule>,
     /// What it has in the title bar, by the number of each slot.
     slots: BTreeMap<u64, Slot>,
+    menu: Option<Popup>,
 }
 
 /// A request from the script.
@@ -51,6 +52,14 @@ enum Request {
     SlotSet { id: u64, items: Vec<SlotItem> },
     #[serde(rename = "ui.remove")]
     SlotRemove { id: u64 },
+    #[serde(rename = "ui.menu")]
+    MenuSet {
+        opened: u64,
+        anchor: u64,
+        content: PopupNode,
+    },
+    #[serde(rename = "ui.menu.close")]
+    MenuClose {},
     #[serde(rename = "log")]
     Log { level: u32, text: String },
 }
@@ -83,6 +92,7 @@ impl Script {
             events: BTreeSet::new(),
             rules: BTreeMap::new(),
             slots: BTreeMap::new(),
+            menu: None,
         }
     }
 
@@ -99,8 +109,9 @@ impl Script {
         !self.events.is_empty()
     }
 
-    pub(crate) fn has_slots(&self) -> bool {
-        !self.slots.is_empty()
+    /// Whether it has anything that can be pressed or closed.
+    pub(crate) fn has_interface(&self) -> bool {
+        !self.slots.is_empty() || self.menu.is_some()
     }
 
     fn require(&self, permission: Permission) -> Result<(), String> {
@@ -186,6 +197,30 @@ impl Script {
                 self.slots.remove(&id);
                 Ok(Effect::Show(self.scene()))
             }
+            Request::MenuSet {
+                opened,
+                anchor,
+                content,
+            } => {
+                self.require(Permission::Interface)?;
+                let menu = Popup {
+                    opened,
+                    anchor,
+                    content,
+                };
+                let one = Scene {
+                    menu: Some(menu.clone()),
+                    ..Scene::default()
+                };
+                one.check().map_err(|e| e.to_string())?;
+                self.menu = Some(menu);
+                Ok(Effect::Show(self.scene()))
+            }
+            Request::MenuClose {} => {
+                self.require(Permission::Interface)?;
+                self.menu = None;
+                Ok(Effect::Show(self.scene()))
+            }
             Request::Log { level, text } => {
                 // Whatever a plugin that reads messages writes may hold one.
                 if self.permissions.contains(&Permission::Messages) {
@@ -200,6 +235,7 @@ impl Script {
         Scene {
             styles: self.rules.values().cloned().collect(),
             slots: self.slots.values().cloned().collect(),
+            menu: self.menu.clone(),
             ..Scene::default()
         }
     }

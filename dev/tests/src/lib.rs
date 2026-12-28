@@ -30,6 +30,8 @@ mod dexnative_motion;
 mod dexnative_rules;
 
 #[cfg(test)]
+mod dexnative_popup;
+#[cfg(test)]
 mod dexnative_scale;
 #[cfg(test)]
 mod dexnative_settings;
