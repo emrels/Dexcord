@@ -1063,3 +1063,50 @@ async fn script_has_a_button_at_the_message_box() {
     let userpanel = r#"export default (dx) => { dx.ui.slot("userPanel", () => null); };"#;
     assert!(start(r#""interface""#, userpanel).await.is_err());
 }
+
+/// The examples that come with the API definition run as they are written.
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_examples_of_the_api_definition_run() {
+    let keep = include_str!("../../../crates/dexplugin/api/examples/keep-deleted-messages.ts");
+    let mut plugin = start_typed(r#""messages", "appearance""#, keep)
+        .await
+        .unwrap();
+    plugin
+        .on_gateway_message("s2c", &delete("7"))
+        .await
+        .unwrap();
+    assert_eq!(marked(&plugin), [Target::Message("7".to_string())]);
+
+    let rewrite = include_str!("../../../crates/dexplugin/api/examples/rewrite-outgoing.ts");
+    let settings = "[settings.from]\ntype = \"string\"\ndefault = \"cat\"\n\
+                    [settings.to]\ntype = \"string\"\ndefault = \"dog\"\n";
+    let mut manifest = manifest(r#""outgoing""#, settings).unwrap();
+    manifest.main = Some("main.ts".to_string());
+    let mut interceptor = PluginProxyInterceptor::new();
+    interceptor.add_plugin(run(manifest, rewrite).await.unwrap());
+    let request = send("POST", CHANNEL, r#"{"content":"a cat"}"#);
+    let RestRequestAction::Modify(out) = interceptor.on_rest_request(request).await else {
+        panic!("the message is rewritten");
+    };
+    let body: serde_json::Value = serde_json::from_slice(&out.body).unwrap();
+    assert_eq!(body["content"], "a dog");
+
+    let menu = include_str!("../../../crates/dexplugin/api/examples/title-bar-menu.ts");
+    let mut plugin = start_typed(r#""interface", "appearance""#, menu)
+        .await
+        .unwrap();
+    let SlotItem::Button { id, .. } = slots(&plugin)[0][0] else {
+        panic!("a button");
+    };
+    press(&mut plugin, id).await;
+    let Popup { content, .. } = plugin.scene().get().menu.expect("a menu");
+    let PopupNode::Column { children, .. } = content else {
+        panic!("a column");
+    };
+    let PopupNode::Toggle { id, .. } = children[0] else {
+        panic!("a toggle");
+    };
+    menu_event(&mut plugin, "menu", id).await;
+    assert_eq!(plugin.scene().get().styles.len(), 2);
+}

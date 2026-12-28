@@ -94,7 +94,7 @@
 
   const openMenu = (press, render) => {
     const anchor = /^button:(\d+)$/.exec(press?.source);
-    if (anchor === null) throw new TypeError("a menu opens from a title bar button's press");
+    if (anchor === null) throw new TypeError("a menu opens from a slot button's press");
     if (typeof render !== "function") throw new TypeError("menu() needs a function");
     const opened = ++lastMenu;
     const numbers = [];

@@ -1,6 +1,6 @@
 # Dexcord Plugin API
 
-> **Two kinds of plugin run today.** New plugins should be [script plugins](#script-plugins) in TypeScript or JavaScript; only part of their API is implemented. The WebAssembly components the rest of this document describes are what the API started with and will be replaced.
+> **Two kinds of plugin run today.** New plugins should be [script plugins](#script-plugins) in TypeScript or JavaScript; their API is still small ([not there yet](#not-there-yet)). The WebAssembly components the rest of this document describes are what the API started with and will be replaced.
 
 ## Overview
 
@@ -51,13 +51,14 @@ With a build from source, build the engine once first (**Running one**, below). 
 
 | Member | Permission | Notes |
 |--------|------------|-------|
-| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion, except one the user makes in this Discord, which takes the message off the screen itself. `message` and `previousContent` are not filled yet |
+| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion, except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` or `outgoing` writes is thrown away |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
+| `dx.storage.get` / `set` / `delete` | `storage` | Values kept between runs. See below |
 
 **A message on its way out**
 
@@ -138,14 +139,24 @@ export default (dx) => {
 };
 ```
 
-A menu opens from the press of a slot button and hangs under it, or above it at the bottom of the window, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
+A menu opens from the press of a slot button and hangs under it, or above it at the bottom of the window, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
 
-Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `network` is refused.
+### Not there yet
+
+`dexcord.d.ts` declares only what works, so your editor marks the rest. These are planned:
+
+- The text of a deleted message, and of a message before its edit (the fields are absent).
+- `dx.icons.replace`: one of Discord's icons in place of another.
+- `dx.fetch`, with the `network` permission (a manifest that asks for it is refused): HTTPS to hosts listed in the manifest, without Discord's credentials, never to Discord's own hosts or webhooks, and not together with `messages` or `outgoing`.
+- A `userPanel` slot, in the panel with the user's name.
+- In menus: a text input and submenus. In slots and menus: icons, tooltips, text sizes and colours, and row backgrounds.
+
+Apart from the message fields, using one throws an error.
 
 **How it behaves**
 
 - A plugin never sees a Gateway frame or changes one. Dexcord reads the frame, calls the handlers with the fields of the event, and drops a deletion itself when one of them kept the message.
-- Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, so what it asked before that stands even if it fails later. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
+- Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, or when it throws, which only rejects its promise: what it asked before that stands. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
 - With several plugins, they are called in turn, in the order of their names: once one has kept a message, those after it are not told of that deletion; a message one has changed reaches the next as changed, and one it cancelled reaches no other.
 - Only the file named by `main` is read. It cannot `import` another, and it has no files, network, environment or timers.
 
@@ -573,7 +584,7 @@ The same scene can change how parts of Discord's own interface look:
 ```
 
 - **Targets**: `message` is one message by its id (as a string); `element` is every element of Discord's that has that name of its own. Names are Discord's, such as `msg`, `chat-item` or `nav-back`; there is no published list and an update may rename them. A name Discord puts together while running is matched only up to 23 bytes.
-- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins set the same thing on the same target, the one whose name sorts later wins; a `message` rule wins over an `element` rule.
+- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins colour the same target, the one whose name sorts later wins, and a target any rule hides stays hidden; a `message` rule wins over an `element` rule.
 - **Limits**: 256 rules per scene.
 - **Turning them off**: `Ctrl+Alt+Shift+P` turns every plugin's style rules off, and on again, until Discord is closed. Use it if a rule took away something you need, including Dexcord's own button; then disable the plugin in the menu, or with `dexcli plugin disable <name>`.
 - **Care with `hidden`**: it has been tried on a few elements only; hiding one that Discord draws in an unusual way may crash Discord.
