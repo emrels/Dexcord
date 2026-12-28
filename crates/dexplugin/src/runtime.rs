@@ -33,9 +33,10 @@ pub const DEFAULT_FUEL_LIMIT: u64 = 50_000_000;
 const FUEL_PER_BYTE: u64 = 500;
 /// Most fuel an event's size can add, so that a looping plugin still ends soon.
 const MAX_EXTRA_FUEL: u64 = 2_000_000_000;
-/// Extra fuel for every byte of a script's file when it is loaded: parsing it,
-/// and blanking TypeScript's types, takes about a quarter of this.
-const FUEL_PER_SCRIPT_BYTE: u64 = 5_000;
+/// Extra fuel for loading a script's file. It is not measured by the file's
+/// size: what QuickJS takes to parse one grows faster than that. A file that
+/// loops uses it all up in about half a second.
+const LOAD_FUEL: u64 = 5_000_000_000;
 
 /// Failed calls in a row after which a plugin is no longer restarted.
 const MAX_FAILURES: u32 = 3;
@@ -415,6 +416,29 @@ fn save_storage(store: &Store<PluginState>) {
     }
 }
 
+/// The JavaScript a script's TypeScript comes to.
+async fn strip_types(
+    store: &mut Store<PluginState>,
+    instance: &wasmtime::component::Instance,
+    name: &str,
+    source: String,
+) -> DexResult<String> {
+    let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
+    let strip = instance
+        .get_typed_func::<(String,), (Result<String, String>,)>(&mut *store, "strip")
+        .map_err(failed)?;
+    let (stripped,) = strip
+        .call_async(&mut *store, (source,))
+        .await
+        .map_err(failed)?;
+    strip.post_return_async(&mut *store).await.map_err(failed)?;
+    stripped.map_err(|why| {
+        // None of the file has run, so this holds only what is written in it.
+        let why = truncate_message(&why).escape_debug().to_string();
+        DexError::plugin(format!("Plugin '{name}' did not start: {why}"))
+    })
+}
+
 /// Run a script plugin's file, which registers its handlers and rules.
 async fn load_script(
     store: &mut Store<PluginState>,
@@ -424,16 +448,20 @@ async fn load_script(
     typed: bool,
 ) -> DexResult<()> {
     let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
-    let load = instance
-        .get_typed_func::<(String, bool), (String,)>(&mut *store, "load")
-        .map_err(failed)?;
-    let extra = (source.len() as u64)
-        .saturating_mul(FUEL_PER_SCRIPT_BYTE)
-        .min(MAX_EXTRA_FUEL);
     let left = store.get_fuel().map_err(failed)?;
-    store.set_fuel(left.saturating_add(extra)).map_err(failed)?;
+    store
+        .set_fuel(left.saturating_add(LOAD_FUEL))
+        .map_err(failed)?;
+    let source = if typed {
+        strip_types(store, instance, name, source).await?
+    } else {
+        source
+    };
+    let load = instance
+        .get_typed_func::<(String,), (String,)>(&mut *store, "load")
+        .map_err(failed)?;
     let (why,) = load
-        .call_async(&mut *store, (source, typed))
+        .call_async(&mut *store, (source,))
         .await
         .map_err(failed)?;
     load.post_return_async(&mut *store).await.map_err(failed)?;

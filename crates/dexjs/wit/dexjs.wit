@@ -10,9 +10,12 @@ world engine {
   /// Milliseconds since the Unix epoch.
   import now-millis: func() -> u64;
 
+  /// The JavaScript a TypeScript file comes to, or why it has none. Runs none
+  /// of the file.
+  export strip: func(source: string) -> result<string, string>;
   /// Run the plugin's file and its default export. Returns an empty string, or
-  /// why the plugin cannot run. A `typed` file is TypeScript.
-  export load: func(source: string, typed: bool) -> string;
+  /// why the plugin cannot run.
+  export load: func(source: string) -> string;
   /// Give an event to the handlers. `data` and the answer are JSON.
   export dispatch: func(event: string, data: string) -> string;
 }

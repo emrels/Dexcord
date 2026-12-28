@@ -29,13 +29,12 @@ thread_local! {
 struct Engine;
 
 impl Guest for Engine {
-    fn load(source: String, typed: bool) -> String {
-        let source = if typed {
-            typescript::strip(source)
-        } else {
-            Ok(source)
-        };
-        match source.and_then(start) {
+    fn strip(source: String) -> Result<String, String> {
+        typescript::strip(source)
+    }
+
+    fn load(source: String) -> String {
+        match start(source) {
             Ok(loaded) => {
                 LOADED.with(|slot| *slot.borrow_mut() = Some(loaded));
                 String::new()

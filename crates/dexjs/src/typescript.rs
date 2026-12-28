@@ -20,7 +20,8 @@ impl Emitter for First {
         found.get_or_insert_with(|| match db.span.primary_span() {
             Some(span) if !span.is_dummy() => {
                 let at = self.lines.lookup_char_pos(span.lo);
-                format!("line {}: {}", at.line, db.message())
+                let column = at.col.0 + 1;
+                format!("line {}, column {column}: {}", at.line, db.message())
             }
             _ => db.message(),
         });

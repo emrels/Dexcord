@@ -984,8 +984,11 @@ async fn script_in_typescript_says_the_line_of_what_is_wrong() {
             "export default (dx) => {\n  throw new Error(\"boom\");\n};",
             ":6:",
         ),
-        ("enum Colour { Red }\nexport default () => {};", "line 5:"),
-        ("export default () => {\n  let = ;\n};", "line 6:"),
+        (
+            "enum Colour { Red }\nexport default () => {};",
+            "line 5, column 1:",
+        ),
+        ("export default () => {\n  let = ;\n};", "line 6, column 9:"),
     ] {
         let error = start_typed("", &format!("{typed}{source}"))
             .await
@@ -996,30 +999,36 @@ async fn script_in_typescript_says_the_line_of_what_is_wrong() {
     }
 }
 
-/// Parsing takes fuel in proportion to the file, so a big one still loads.
-#[tokio::test]
-#[ignore = "needs DEXCORD_JS_ENGINE"]
-async fn script_in_a_large_typescript_file_still_loads() {
-    for functions in [10, 200, 2000] {
-        let mut source = String::new();
-        for i in 0..functions {
-            source += &format!(
-                "function f{i}(a: number, b: string): string {{\n    const c: number = a + {i};\n    return b + c;\n}}\n"
-            );
-        }
-        source += "export default (): void => {};";
-        let mut plugin = start_typed("", &source).await.unwrap();
-        println!(
-            "{} bytes: {} fuel left",
-            source.len(),
-            plugin.fuel_remaining().unwrap()
-        );
-    }
-}
-
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_of_the_new_typescript_plugin_runs() {
     let source = include_str!("../../../crates/dexcli/src/template/main.ts");
     start_typed(r#""interface""#, source).await.unwrap();
+}
+
+/// A mistake in the TypeScript is found before any of the file runs, so it is
+/// said even by a plugin whose own reasons are not shown.
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_in_typescript_says_what_is_wrong_even_if_it_may_keep_messages() {
+    let error = start_typed(
+        r#""messages", "storage""#,
+        "enum Colour { Red }\nexport default () => {};",
+    )
+    .await
+    .map(|_| ())
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("line 1, column"), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_in_a_large_file_still_loads() {
+    let mut source: String = (0..8000)
+        .map(|i| format!("const c{i} = \"some text {i}\";\n"))
+        .collect();
+    source += "export default () => {};";
+    start("", &source).await.unwrap();
+    start_typed("", &source).await.unwrap();
 }
