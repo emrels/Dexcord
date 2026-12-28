@@ -49,7 +49,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 
 | Member | Permission | Notes |
 |--------|------------|-------|
-| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion. `message` and `previousContent` are not filled yet |
+| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion, except one the user makes in this Discord, which takes the message off the screen itself. `message` and `previousContent` are not filled yet |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar", render)` | `interface` | Buttons and text after the title bar's arrows. See below |
