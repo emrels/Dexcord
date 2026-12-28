@@ -305,7 +305,8 @@ cargo run --bin dexcli -- launch --no-native --no-plugins
 cargo run --bin dexcli -- status
 cargo run --bin dexcli -- check
 
-# Plugin listing/info
+# Start a plugin, then plugin listing/info
+cargo run --bin dexcli -- plugin new <folder>
 cargo run --bin dexcli -- plugin list
 cargo run --bin dexcli -- plugin info <name>
 cargo run --bin dexcli -- plugin set <name> <key> <value>
