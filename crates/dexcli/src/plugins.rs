@@ -1,8 +1,8 @@
 //! Plugin discovery shared by the CLI commands.
 
-use dexcore::DexResult;
+use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
-use dexplugin::manifest::{LoadedPlugin, PluginManifest};
+use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest, API_DEFINITION};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -10,13 +10,44 @@ use std::path::Path;
 /// settings stay. Returns whether there was one.
 pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
     // It names a folder to delete: nothing outside the plugins' own.
-    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     let folder = data_dir.join("plugins").join(name);
-    if name.is_empty() || !name.chars().all(plain) || !folder.is_dir() {
+    if !is_plugin_name(name) || !folder.is_dir() {
         return Ok(false);
     }
     std::fs::remove_dir_all(folder)?;
     Ok(true)
+}
+
+/// Write a new script plugin into `folder`, which must not exist yet and whose
+/// name becomes the plugin's. Returns that name.
+pub fn new_plugin(folder: &Path) -> DexResult<String> {
+    let name = folder.file_name().and_then(|name| name.to_str());
+    let Some(name) = name.filter(|name| is_plugin_name(name)) else {
+        return Err(DexError::plugin(
+            "a plugin's folder is named with letters, digits, - and _",
+        ));
+    };
+    if folder.exists() {
+        return Err(DexError::plugin(format!(
+            "'{}' already exists",
+            folder.display()
+        )));
+    }
+    let manifest = format!(
+        "name = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"What this plugin does\"\n\
+         main = \"main.js\"\npermissions = [\"interface\"]\n"
+    );
+    std::fs::create_dir_all(folder)?;
+    for (file, content) in [
+        ("dexcord-plugin.toml", manifest.as_str()),
+        ("main.js", include_str!("template/main.js")),
+        // For an editor to check main.js with; neither is installed.
+        ("dexcord.d.ts", API_DEFINITION),
+        ("jsconfig.json", include_str!("template/jsconfig.json")),
+    ] {
+        std::fs::write(folder.join(file), content)?;
+    }
+    Ok(name.to_string())
 }
 
 /// What to warn the user of when a plugin's permissions add up to more than

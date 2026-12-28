@@ -123,6 +123,15 @@ enum SettingType {
     Boolean,
 }
 
+/// Whether `name` may name a plugin, whose folder and files are named for it.
+pub fn is_plugin_name(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    !name.is_empty() && name.chars().all(plain)
+}
+
+/// The definition of the API script plugins are written against.
+pub const API_DEFINITION: &str = include_str!("../api/dexcord.d.ts");
+
 /// Loaded plugin with metadata.
 #[derive(Debug, Clone)]
 pub struct LoadedPlugin {
@@ -231,9 +240,7 @@ impl PluginManifest {
                 message: "Plugin name cannot be empty".to_string(),
             });
         }
-        // It names the plugin's folder and files.
-        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-        if !self.name.chars().all(plain) {
+        if !is_plugin_name(&self.name) {
             return Err(DexError::plugin(format!(
                 "Plugin name '{}' may hold letters, digits, - and _",
                 self.name

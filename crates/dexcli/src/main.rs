@@ -2,8 +2,8 @@
 
 use clap::{Parser, Subcommand};
 use dexcli::{
-    configured_plugins, launch, log_updates, open_plugin_loader, permission_warning, persist_ca,
-    plugin_stamp, print_updates, run_launch, uninstall_plugin, watch_plugins,
+    configured_plugins, launch, log_updates, new_plugin, open_plugin_loader, permission_warning,
+    persist_ca, plugin_stamp, print_updates, run_launch, uninstall_plugin, watch_plugins,
 };
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
 use dexplugin::manifest::{resolve_code_path, PluginManifest};
@@ -110,6 +110,9 @@ enum PluginCommands {
 
     /// Disable a plugin
     Disable { name: String },
+
+    /// Start a new JavaScript plugin in a folder of its name
+    New { folder: PathBuf },
 
     /// Install a plugin from file or URL
     Install { source: String },
@@ -376,6 +379,14 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
             Ok(_) => println!("Disabled plugin '{}'", name),
             Err(e) => println!("Failed to disable plugin '{}': {}", name, e),
         },
+        PluginCommands::New { folder } => {
+            let name = new_plugin(&folder)?;
+            println!("Created plugin '{name}' in {}", folder.display());
+            println!(
+                "Install it with: dexcli plugin install \"{}\"",
+                folder.display()
+            );
+        }
         PluginCommands::Install { source } => {
             let source_path = PathBuf::from(&source);
             if !source_path.exists() {

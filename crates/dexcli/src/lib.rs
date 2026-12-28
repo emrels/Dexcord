@@ -15,7 +15,8 @@ pub use launch::{
     resolve_phoenix_executable, run_launch,
 };
 pub use plugins::{
-    configured_plugins, enabled_plugins, open_plugin_loader, permission_warning, uninstall_plugin,
+    configured_plugins, enabled_plugins, new_plugin, open_plugin_loader, permission_warning,
+    uninstall_plugin,
 };
 pub use reload::{plugin_stamp, watch_plugins};
 pub use updates::{

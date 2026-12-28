@@ -896,3 +896,31 @@ fn storing_and_reading_messages_is_warned_about() {
     let stores = manifest(r#""storage""#, "").unwrap();
     assert_eq!(stores.capabilities, [Capability::Storage]);
 }
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_of_a_new_plugin_shows_its_button_and_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("my-plugin");
+    dexcli::new_plugin(&folder).unwrap();
+    let plugin = LoadedPlugin {
+        manifest: PluginManifest::load_from_dir(&folder).unwrap(),
+        code: std::fs::read(folder.join("main.js")).unwrap(),
+        path: folder,
+        enabled: true,
+        instance_id: uuid::Uuid::new_v4(),
+    };
+    let mut running = PluginRuntime::new()
+        .unwrap()
+        .instantiate(&plugin)
+        .await
+        .unwrap();
+    let label = |running: &PluginInstance| match &slots(running)[0][0] {
+        SlotItem::Button { id, label } => (*id, label.clone()),
+        other => panic!("{other:?}"),
+    };
+    let (button, shown) = label(&running);
+    assert_eq!(shown, "Pressed 0");
+    press(&mut running, button).await;
+    assert_eq!(label(&running).1, "Pressed 1");
+}

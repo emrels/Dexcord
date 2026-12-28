@@ -36,6 +36,15 @@ const plugin = (dx) => {
 export default plugin;
 ```
 
+**Writing one**
+
+```bash
+dexcli plugin new my-plugin       # a folder with a manifest and a working main.js
+dexcli plugin install my-plugin   # a running proxy loads it within seconds
+```
+
+With a build from source, build the engine once first (**Running one**, below). The folder also gets `dexcord.d.ts` and `jsconfig.json`, with which an editor such as VS Code checks `main.js` against the API as you type; `tsc -p my-plugin/jsconfig.json` does the same. Its button shows in the title bar once Discord runs under `dexcli launch`. `install` copies the manifest and `main.js` only, and refuses a plugin that is installed: after a change run `dexcli plugin uninstall my-plugin` and install again, or edit the installed copy under `plugins/` in the data directory, which the proxy reloads.
+
 **What works today**
 
 | Member | Permission | Notes |
@@ -129,7 +138,7 @@ export default (dx) => {
 
 A menu opens from the press of a title bar button and hangs under it, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
 
-Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
+Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above and the `jsconfig.json` of `dexcli plugin new` let an editor check it), or compile with `tsc`.
 
 **How it behaves**
 
