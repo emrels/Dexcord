@@ -74,6 +74,18 @@ default = ""
 
 `dx.settings.get("from")` returns the user's value, or the default when there is none or it is not of the declared type, as after an update that changed the type; asking for an undeclared key throws. The user changes a setting with `dexcli plugin set <name> <key> <value>`, or, for a `boolean`, in Dexcord's menu; `dexcli plugin info <name>` shows the values. A plugin cannot change its own settings, and a change restarts it, so it reads them once when it starts.
 
+**Storage**
+
+With the `storage` permission a plugin keeps JSON values between runs:
+
+```js
+const runs = (dx.storage.get("runs") ?? 0) + 1;
+dx.storage.set("runs", runs);
+dx.storage.delete("old");
+```
+
+`get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin uninstall` deletes them with the folder, so a plugin updated by uninstalling and installing starts empty. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message.
+
 **A button in the title bar**
 
 ```js
@@ -117,12 +129,12 @@ export default (dx) => {
 
 A menu opens from the press of a title bar button and hangs under it, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
 
-Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `storage` or `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
+Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
 
 **How it behaves**
 
 - A plugin never sees a Gateway frame or changes one. Dexcord reads the frame, calls the handlers with the fields of the event, and drops a deletion itself when one of them kept the message.
-- Handlers are synchronous. One that throws keeps nothing; rules it had already added stay. An `async` handler counts as returned at its first `await`, so what it asked before that stands even if it fails later. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered, and after three failures in a row it stays stopped.
+- Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, so what it asked before that stands even if it fails later. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
 - With several plugins, they are called in turn, in the order of their names: once one has kept a message, those after it are not told of that deletion; a message one has changed reaches the next as changed, and one it cancelled reaches no other.
 - Only the file named by `main` is read. It cannot `import` another, and it has no files, network, environment or timers.
 
@@ -265,7 +277,7 @@ A repository that holds several plugins has one latest release, so their version
 | `gateway` | Read, modify, or suppress Gateway WebSocket frames | Proxy | Low | Host-backed; plugin proxies invoke `on-gateway-message` if present |
 | `rest` | Read or modify REST requests/responses | Proxy | Low | Host-backed; plugin proxies invoke REST exports if present |
 | `http` | External HTTP requests | Proxy | Low | WIT import registered; returns `{"error"}` because transport is not wired |
-| `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map |
+| `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map for component plugins, kept in a file for [script plugins](#script-plugins) |
 | `timers` | Clock access (`now-millis`) | Both | Low | WIT import registered |
 | `web-socket` | External WebSocket connections | Proxy | Medium | WIT import registered; returns `{"error"}` because transport is not wired |
 | `ui` | Draw its own panels and buttons over Discord, hide or colour parts of it | Any (drawn only with the native layer) | High | Implemented; see [Plugin UI](#plugin-ui) |

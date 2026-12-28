@@ -57,7 +57,7 @@ Plugin system infrastructure:
 - **Capability system**: Gates host imports and native capabilities; see [Capabilities](plugin-api.md#capabilities) for the table, runtime status and export-gating limitation
 - **Plugin loader**: Discovers, validates and loads WASM plugins
 - **Manifest**: `dexcord-plugin.toml` with metadata, capabilities and entry point; schema in [docs/plugin-api.md](plugin-api.md#manifest)
-- **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk. The proxy copies the stored values into each instance when it starts it, and restarts the plugins whose files changed; what a plugin writes, and all of `storage`, stays in memory
+- **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk. The proxy copies the stored values into each instance when it starts it, and restarts the plugins whose files changed; what a plugin writes through `settings`, and a component plugin's `storage`, stays in memory. A script plugin's storage (`dexplugin::storage`) is `storage.json` in each plugin's folder, written after a call that changed it (the watcher that reloads plugins ignores it); the interceptor holds it, so a restarted or replaced instance sees the same values
 - **Runtime**: Wasmtime Component Model for sandboxed execution
 - **Script plugins**: `crates/dexjs` is QuickJS built for `wasm32-wasip1` and made a component, `dexjs.wasm`, that every script plugin is an instance of. It imports only `host` (one JSON request, checked against the plugin's permissions) and `now-millis`; what the C library would ask of WASI is answered inside it, `random_get` by a two-line adapter. Dexcord turns Gateway frames into events (`dexplugin::script`), calls the engine with their fields, and applies `keep()` itself. For `messageSend` the proxy reads the channel and text out of a REST request that sends or edits a message (`dexproxy::outgoing`), writes a changed text back into it, and answers a cancelled one itself with an error. `dev/build-js.ps1` builds it with the WASI SDK, pinned by digest
 - **WIT contract**: `dexcord:plugin@0.1.0` in `crates/dexplugin/wit/dexcord-plugin.wit`; see [WIT Contract](plugin-api.md#wit-contract)
@@ -93,7 +93,7 @@ Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for r
 
 `dexcli install --native` copies `dexhost.dll` and a `.dexcord-native` marker file to the Discord directory and saves the Discord path to the config. It does not deploy `dwmapi.dll`, so nothing loads the DLL on a normal Discord start.
 
-`dexcli uninstall` removes `dexhost.dll` and the marker file and clears the saved Discord path. It does not remove the CA certificate or plugin data.
+`dexcli uninstall` removes `dexhost.dll` and the marker file and clears the saved Discord path. It does not remove the CA certificate or plugin data. `dexcli plugin uninstall` removes the plugin's folder and what it stored, not its settings.
 
 See [Manual Testing](contributing.md#manual-testing) for commands and [README Status](../README.md#status) for current limits.
 

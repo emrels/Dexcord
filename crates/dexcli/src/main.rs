@@ -2,8 +2,8 @@
 
 use clap::{Parser, Subcommand};
 use dexcli::{
-    configured_plugins, launch, log_updates, open_plugin_loader, persist_ca, plugin_stamp,
-    print_updates, run_launch, watch_plugins,
+    configured_plugins, launch, log_updates, open_plugin_loader, permission_warning, persist_ca,
+    plugin_stamp, print_updates, run_launch, uninstall_plugin, watch_plugins,
 };
 use dexcore::{init_logging, DexConfig, DexError, DexResult};
 use dexplugin::manifest::{resolve_code_path, PluginManifest};
@@ -317,7 +317,8 @@ async fn cmd_proxy(port: u16, bind: String, no_plugins: bool, config: &DexConfig
         let loaded_plugins = configured_plugins(&loader);
         info!("Loading {} enabled plugin(s)", loaded_plugins.len());
 
-        let interceptor = PluginProxyInterceptor::from_plugins(loaded_plugins).await?;
+        let interceptor = PluginProxyInterceptor::new().with_storage_on_disk();
+        interceptor.sync(loaded_plugins).await?;
         let interceptor = std::sync::Arc::new(interceptor);
         tokio::spawn(watch_plugins(
             dexcore::data_dir(),
@@ -437,15 +438,14 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
             std::fs::copy(&code_path, target_dir.join(code_name))?;
 
             println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
+            print_permissions(&manifest);
         }
         PluginCommands::Uninstall { name } => {
-            let target_dir = plugins_dir.join(&name);
-            if !target_dir.exists() {
+            if uninstall_plugin(&dexcore::data_dir(), &name)? {
+                println!("Uninstalled plugin '{}'", name);
+            } else {
                 println!("Plugin '{}' not found", name);
-                return Ok(());
             }
-            std::fs::remove_dir_all(&target_dir)?;
-            println!("Uninstalled plugin '{}'", name);
         }
         PluginCommands::Info { name } => {
             if let Some(plugin) = loader.get(&name) {
@@ -467,6 +467,7 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
                 );
                 println!("Entry:       {}", plugin.entry);
                 println!("Capabilities: {:?}", plugin.capabilities);
+                print_permissions(&plugin);
                 println!("Enabled:     {}", enabled);
                 let values = loader.runtime_settings(&name);
                 for field in loader.setting_fields(&name) {
@@ -486,6 +487,19 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
         PluginCommands::Updates => print_updates(loader.plugins()).await?,
     }
     Ok(())
+}
+
+/// What a script plugin asks for, and what that lets it do that may not be
+/// expected.
+fn print_permissions(manifest: &PluginManifest) {
+    if manifest.permissions.is_empty() {
+        return;
+    }
+    let names: Vec<_> = manifest.permissions.iter().map(|p| p.name()).collect();
+    println!("Permissions: {}", names.join(", "));
+    if let Some(warning) = permission_warning(manifest) {
+        println!("Warning:     {warning}");
+    }
 }
 
 async fn cmd_check(_discord_path: Option<PathBuf>, _config: &DexConfig) -> DexResult<()> {

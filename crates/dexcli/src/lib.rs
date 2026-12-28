@@ -14,7 +14,9 @@ pub use launch::{
     crash_report_env, proxy_authority, proxy_command_args, proxy_server_arg,
     resolve_phoenix_executable, run_launch,
 };
-pub use plugins::{configured_plugins, enabled_plugins, open_plugin_loader};
+pub use plugins::{
+    configured_plugins, enabled_plugins, open_plugin_loader, permission_warning, uninstall_plugin,
+};
 pub use reload::{plugin_stamp, watch_plugins};
 pub use updates::{
     check_updates, github_repository, log_updates, print_updates, UpdateStatus, GITHUB_API,

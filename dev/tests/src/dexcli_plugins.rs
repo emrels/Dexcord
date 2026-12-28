@@ -63,3 +63,46 @@ fn proxy_ca_is_persisted_unless_configured() {
     dexcli::persist_ca(&mut proxy, std::path::Path::new("elsewhere"));
     assert_eq!(proxy.ca_cert_path, Some("mine.der".into()));
 }
+
+#[test]
+fn uninstalling_a_plugin_deletes_what_it_stored_and_nothing_else() {
+    let data = tempfile::tempdir().unwrap();
+    let plugins = data.path().join("plugins");
+    let settings = data.path().join("plugin-settings");
+    for dir in [&plugins.join("demo"), &plugins.join("other"), &settings] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(plugins.join("demo").join("storage.json"), "{}").unwrap();
+    std::fs::write(settings.join("demo.json"), "{}").unwrap();
+
+    for name in ["..", "", "../plugin-settings", "missing"] {
+        assert!(
+            !dexcli::uninstall_plugin(data.path(), name).unwrap(),
+            "{name}"
+        );
+    }
+    assert!(plugins.join("demo").is_dir() && settings.join("demo.json").exists());
+
+    assert!(dexcli::uninstall_plugin(data.path(), "demo").unwrap());
+    assert!(!plugins.join("demo").exists());
+    assert!(plugins.join("other").is_dir() && settings.join("demo.json").exists());
+}
+
+#[test]
+fn a_plugin_writing_its_storage_is_not_a_change_to_it() {
+    let data = tempfile::tempdir().unwrap();
+    let plugin = data.path().join("plugins").join("demo");
+    let settings = data.path().join("plugin-settings");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(plugin.join("main.js"), "").unwrap();
+    let before = dexcli::plugin_stamp(data.path());
+    for file in ["storage.json", "storage.json.bak", "storage.tmp"] {
+        std::fs::write(plugin.join(file), "{}").unwrap();
+    }
+    assert_eq!(dexcli::plugin_stamp(data.path()), before);
+
+    // The settings of a plugin of that name are a change.
+    std::fs::write(settings.join("storage.json"), "{}").unwrap();
+    assert_ne!(dexcli::plugin_stamp(data.path()), before);
+}
