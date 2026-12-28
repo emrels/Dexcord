@@ -6,7 +6,7 @@
 use super::styles::name_of;
 use crate::builds::Build;
 use crate::ui::quad::Rect;
-use crate::ui::rules::{DISPLAY, STYLE_SIZE};
+use crate::ui::rules::{DISPLAY, ID_SIZE, STYLE_SIZE};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -45,7 +45,7 @@ const KEY: u64 = 0xd3c0_0000_0000_0001;
 const MOST_CHILDREN: usize = 16;
 /// Entries of the id stack kept inline, and the size of each.
 const INLINE: usize = 32;
-const ENTRY: usize = 40;
+const ENTRY: usize = ID_SIZE;
 const LONGEST_STACK: usize = 200;
 
 #[derive(Clone, Copy)]

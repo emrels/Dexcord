@@ -145,6 +145,12 @@ fn a_name_is_read_from_the_id_or_from_where_it_points() {
     let longest = id(2, 8, 23, &[b'a'; 23]);
     assert!(matches!(name_in_id(&longest), Some((Name::Inline(name), None)) if name.len() == 23));
 
+    // With a number, the name starts later and may end with the id.
+    let numbered = id(5, 16, 23, &[b'b'; 23]);
+    assert!(
+        matches!(name_in_id(&numbered), Some((Name::Inline(name), Some(0))) if name.len() == 23)
+    );
+
     // Static text, alone and with a number.
     for (kind, at, number) in [(2, 8, None), (5, 16, Some(42))] {
         let mut fixed = id(kind, at, 24, &[]);
