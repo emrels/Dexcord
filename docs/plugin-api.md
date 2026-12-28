@@ -1,6 +1,6 @@
 # Dexcord Plugin API
 
-> **Two kinds of plugin run today.** New plugins should be [script plugins](#script-plugins) in TypeScript or JavaScript; only part of their API is implemented. The WebAssembly components the rest of this document describes are what the API started with and will be replaced.
+> **Two kinds of plugin run today.** New plugins should be [script plugins](#script-plugins) in TypeScript or JavaScript; their API is still small ([not there yet](#not-there-yet)). The WebAssembly components the rest of this document describes are what the API started with and will be replaced.
 
 ## Overview
 
@@ -51,7 +51,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 
 | Member | Permission | Notes |
 |--------|------------|-------|
-| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion, except one the user makes in this Discord, which takes the message off the screen itself. `message` and `previousContent` are not filled yet |
+| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion, except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
@@ -138,9 +138,19 @@ export default (dx) => {
 };
 ```
 
-A menu opens from the press of a slot button and hangs under it, or above it at the bottom of the window, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
+A menu opens from the press of a slot button and hangs under it, or above it at the bottom of the window, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
 
-Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `network` is refused.
+### Not there yet
+
+`dexcord.d.ts` declares only what works, so your editor marks the rest. These are planned:
+
+- The text of a deleted message, and of a message before its edit (the fields are absent).
+- `dx.icons.replace`: one of Discord's icons in place of another.
+- `dx.fetch`, with the `network` permission (a manifest that asks for it is refused): HTTPS to hosts listed in the manifest, without Discord's credentials, never to Discord's own hosts or webhooks, and not together with `messages` or `outgoing`.
+- A `userPanel` slot, in the panel with the user's name.
+- In menus: a text input and submenus. In slots and menus: icons, tooltips, text sizes and colours, and row backgrounds.
+
+Apart from the message fields, using one throws an error.
 
 **How it behaves**
 
