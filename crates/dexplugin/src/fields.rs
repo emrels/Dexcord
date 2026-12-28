@@ -1,6 +1,7 @@
 //! A plugin's settings as a list of controls, and as the strings it reads.
 
 use crate::manifest::PluginManifest;
+use crate::settings::validate_against_schema;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 
@@ -33,7 +34,8 @@ pub struct SettingField {
 }
 
 /// The values in effect: the schema's property defaults, overridden by the
-/// manifest's `default_settings`, overridden by what is stored.
+/// manifest's `default_settings`, overridden by what is stored. For a script
+/// plugin a stored value that is not of its setting's type does not count.
 pub fn effective_values(manifest: &PluginManifest, stored: Option<Value>) -> Value {
     let mut values = Map::new();
     for (key, property) in properties(manifest).into_iter().flatten() {
@@ -43,7 +45,13 @@ pub fn effective_values(manifest: &PluginManifest, stored: Option<Value>) -> Val
     }
     for layer in [manifest.default_settings.clone(), stored] {
         if let Some(Value::Object(layer)) = layer {
-            values.extend(layer);
+            let usable = |(key, value): &(String, Value)| {
+                manifest.main.is_none()
+                    || properties(manifest)
+                        .and_then(|declared| declared.get(key))
+                        .is_none_or(|property| validate_against_schema(property, value).is_ok())
+            };
+            values.extend(layer.into_iter().filter(usable));
         }
     }
     Value::Object(values)

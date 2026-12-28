@@ -6,7 +6,7 @@
 
 use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
-use crate::script::{keeps, Effect, MessageEvent, Script};
+use crate::script::{keeps, typed_settings, Effect, MessageEvent, Script};
 use dexcore::scene::{Scene, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
@@ -211,7 +211,9 @@ impl PluginRuntime {
                     plugin.manifest.name
                 ))
             })?;
-            let script = Script::new(source, plugin.manifest.permissions.clone());
+            let values = typed_settings(&plugin.manifest, &settings);
+            let permissions = plugin.manifest.permissions.clone();
+            let script = Script::new(source, permissions, values);
             (
                 self.script_engine()?,
                 self.build_script_linker()?,
@@ -417,7 +419,7 @@ fn answer_script(state: &mut PluginState, request: &str) -> String {
     };
     let (answer, effect) = script.ask(request);
     match effect {
-        Effect::None => {}
+        Effect::None | Effect::Answer(_) => {}
         Effect::Show(scene) => state.scene.set(scene),
         Effect::Log { level, text } => log_line(level, &text),
     }

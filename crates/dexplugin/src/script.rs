@@ -5,10 +5,12 @@
 //! script the fields of the event, and applies the answer itself.
 
 use crate::capability::Permission;
+use crate::manifest::PluginManifest;
+use crate::settings::validate_against_schema;
 use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, StyleRule, Target};
 use serde::Deserialize;
-use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Most style rules of one plugin; past it the oldest goes.
 const MAX_RULES: usize = 256;
@@ -25,6 +27,8 @@ const DISCORD_EPOCH: u64 = 1_420_070_400_000;
 pub(crate) struct Script {
     pub(crate) source: String,
     permissions: Vec<Permission>,
+    /// Its settings, as the types its manifest declares.
+    settings: Map<String, Value>,
     /// Events it has a handler for.
     events: BTreeSet<String>,
     /// Its style rules by the number the engine gave each, oldest first.
@@ -60,6 +64,8 @@ enum Request {
     },
     #[serde(rename = "ui.menu.close")]
     MenuClose {},
+    #[serde(rename = "settings.get")]
+    SettingGet { key: String },
     #[serde(rename = "log")]
     Log { level: u32, text: String },
 }
@@ -76,6 +82,8 @@ struct Look {
 /// What a request comes to for the host.
 pub(crate) enum Effect {
     None,
+    /// The value asked for.
+    Answer(Value),
     /// What the plugin shows is now this.
     Show(Scene),
     Log {
@@ -85,10 +93,15 @@ pub(crate) enum Effect {
 }
 
 impl Script {
-    pub(crate) fn new(source: String, permissions: Vec<Permission>) -> Self {
+    pub(crate) fn new(
+        source: String,
+        permissions: Vec<Permission>,
+        settings: Map<String, Value>,
+    ) -> Self {
         Self {
             source,
             permissions,
+            settings,
             events: BTreeSet::new(),
             rules: BTreeMap::new(),
             slots: BTreeMap::new(),
@@ -98,7 +111,11 @@ impl Script {
 
     /// The same plugin with nothing done yet, for a restart.
     pub(crate) fn fresh(&self) -> Self {
-        Self::new(self.source.clone(), self.permissions.clone())
+        Self::new(
+            self.source.clone(),
+            self.permissions.clone(),
+            self.settings.clone(),
+        )
     }
 
     pub(crate) fn subscribes(&self, event: &str) -> bool {
@@ -135,6 +152,7 @@ impl Script {
                 .and_then(|request| self.take(request))
         };
         match answer {
+            Ok(Effect::Answer(value)) => (json!({ "value": value }).to_string(), Effect::None),
             Ok(effect) => (json!({}).to_string(), effect),
             Err(why) => (json!({ "error": why }).to_string(), Effect::None),
         }
@@ -147,7 +165,7 @@ impl Script {
                     "messageCreate" | "messageUpdate" | "messageDelete" => {
                         self.require(Permission::Messages)?;
                     }
-                    "messageSend" | "settingsChange" => {
+                    "messageSend" => {
                         return Err(format!("the event {event} is not available yet"));
                     }
                     _ => return Err(format!("unknown event \"{event}\"")),
@@ -221,6 +239,12 @@ impl Script {
                 self.menu = None;
                 Ok(Effect::Show(self.scene()))
             }
+            Request::SettingGet { key } => match self.settings.get(&key) {
+                Some(value) => Ok(Effect::Answer(value.clone())),
+                None => Err(format!(
+                    "no setting \"{key}\" is declared in dexcord-plugin.toml"
+                )),
+            },
             Request::Log { level, text } => {
                 // Whatever a plugin that reads messages writes may hold one.
                 if self.permissions.contains(&Permission::Messages) {
@@ -239,6 +263,34 @@ impl Script {
             ..Scene::default()
         }
     }
+}
+
+/// The declared settings of a script plugin with the values in `stored`, which
+/// holds them as text; one that is missing or not of its type has its default.
+pub(crate) fn typed_settings(
+    manifest: &PluginManifest,
+    stored: &HashMap<String, String>,
+) -> Map<String, Value> {
+    let properties = manifest
+        .settings_schema
+        .as_ref()
+        .and_then(|schema| schema["properties"].as_object());
+    let value = |key: &str, property: &Value| {
+        let stored = stored
+            .get(key)
+            .and_then(|text| match property["type"].as_str() {
+                Some("string") => Some(json!(text)),
+                _ => serde_json::from_str(text).ok(),
+            });
+        stored
+            .filter(|value| validate_against_schema(property, value).is_ok())
+            .unwrap_or_else(|| property["default"].clone())
+    };
+    properties
+        .into_iter()
+        .flatten()
+        .map(|(key, property)| (key.clone(), value(key, property)))
+        .collect()
 }
 
 /// Whether a script's answer to a deletion keeps the message.

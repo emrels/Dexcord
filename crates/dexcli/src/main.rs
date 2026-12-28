@@ -120,6 +120,15 @@ enum PluginCommands {
     /// Show plugin info
     Info { name: String },
 
+    /// Change one of a plugin's settings
+    Set {
+        name: String,
+        key: String,
+        /// May start with `-`, as a negative number does.
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+    },
+
     /// Ask GitHub whether installed plugins have newer releases
     Updates,
 }
@@ -459,8 +468,19 @@ async fn cmd_plugin(command: PluginCommands, _config: &DexConfig) -> DexResult<(
                 println!("Entry:       {}", plugin.entry);
                 println!("Capabilities: {:?}", plugin.capabilities);
                 println!("Enabled:     {}", enabled);
+                let values = loader.runtime_settings(&name);
+                for field in loader.setting_fields(&name) {
+                    let value = values.get(&field.key).map_or("", String::as_str);
+                    println!("Setting:     {} = {} ({})", field.key, value, field.label);
+                }
             } else {
                 println!("Plugin '{}' not found", name);
+            }
+        }
+        PluginCommands::Set { name, key, value } => {
+            match loader.set_setting_text(&name, &key, &value) {
+                Ok(()) => println!("Set '{key}' of plugin '{name}'"),
+                Err(e) => println!("Failed to set '{key}' of plugin '{name}': {e}"),
             }
         }
         PluginCommands::Updates => print_updates(loader.plugins()).await?,

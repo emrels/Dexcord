@@ -6,6 +6,17 @@ use dexplugin::fields::{plain, FieldKind};
 use dexplugin::loader::PluginLoader;
 use serde_json::Value;
 
+/// Most characters of a label or value the menu is given: it measures the whole
+/// of them in every frame.
+const SHOWN: usize = 100;
+
+fn shown(text: String) -> String {
+    match text.char_indices().nth(SHOWN) {
+        Some((end, _)) => text[..end].to_string(),
+        None => text,
+    }
+}
+
 /// The controls of a plugin's settings page.
 pub fn rows(loader: &PluginLoader, plugin: &str) -> Vec<Setting> {
     loader
@@ -13,7 +24,7 @@ pub fn rows(loader: &PluginLoader, plugin: &str) -> Vec<Setting> {
         .into_iter()
         .map(|field| Setting {
             key: field.key,
-            label: field.label,
+            label: shown(field.label),
             control: match field.kind {
                 FieldKind::Toggle(on) => Control::Toggle(on),
                 FieldKind::Choice { options, selected } => Control::Choice {
@@ -21,7 +32,7 @@ pub fn rows(loader: &PluginLoader, plugin: &str) -> Vec<Setting> {
                     selected,
                 },
                 FieldKind::Number { value, min, max } => Control::Number { value, min, max },
-                FieldKind::Fixed(value) => Control::Fixed(value),
+                FieldKind::Fixed(value) => Control::Fixed(shown(value)),
             },
         })
         .collect()

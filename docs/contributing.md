@@ -308,6 +308,7 @@ cargo run --bin dexcli -- check
 # Plugin listing/info
 cargo run --bin dexcli -- plugin list
 cargo run --bin dexcli -- plugin info <name>
+cargo run --bin dexcli -- plugin set <name> <key> <value>
 
 # Ask GitHub for newer plugin releases (contacts api.github.com)
 cargo run --bin dexcli -- plugin updates

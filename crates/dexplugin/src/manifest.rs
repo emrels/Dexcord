@@ -1,8 +1,11 @@
 //! Plugin manifest and metadata.
 
 use crate::capability::{Capability, Permission};
+use crate::settings::validate_against_schema;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -89,6 +92,37 @@ fn default_api_version() -> String {
     "0.1.0".to_string()
 }
 
+/// Most settings a script plugin may declare: they all have to fit on one page
+/// of Dexcord's menu.
+const MAX_SETTINGS: usize = 12;
+/// Longest title and text default of a setting, in characters.
+const MAX_TITLE: usize = 100;
+const MAX_DEFAULT: usize = 1000;
+
+/// The `[settings.<key>]` tables of a script plugin's manifest.
+#[derive(Deserialize)]
+struct Declared {
+    #[serde(default)]
+    settings: BTreeMap<String, DeclaredSetting>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeclaredSetting {
+    #[serde(rename = "type")]
+    kind: SettingType,
+    title: Option<String>,
+    default: toml::Value,
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum SettingType {
+    String,
+    Number,
+    Boolean,
+}
+
 /// Loaded plugin with metadata.
 #[derive(Debug, Clone)]
 pub struct LoadedPlugin {
@@ -113,6 +147,8 @@ impl PluginManifest {
         let content = std::fs::read_to_string(&manifest_path)?;
         let mut manifest: PluginManifest = toml::from_str(&content)?;
         manifest.take_permissions()?;
+        let declared: Declared = toml::from_str(&content)?;
+        manifest.declare_settings(declared.settings)?;
         Ok(manifest)
     }
 
@@ -144,6 +180,47 @@ impl PluginManifest {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Keep a script plugin's settings as the schema and defaults everything
+    /// else reads settings by.
+    fn declare_settings(&mut self, settings: BTreeMap<String, DeclaredSetting>) -> DexResult<()> {
+        let refuse = |why: String| Err(DexError::plugin(format!("Plugin '{}': {why}", self.name)));
+        if settings.is_empty() {
+            return Ok(());
+        }
+        if self.main.is_none() {
+            return refuse("[settings] tables are for a plugin with `main`".to_string());
+        }
+        if self.settings_schema.is_some() || self.default_settings.is_some() {
+            return refuse("declare settings in [settings] tables only".to_string());
+        }
+        if settings.len() > MAX_SETTINGS {
+            return refuse(format!("more than {MAX_SETTINGS} settings"));
+        }
+        let mut properties = Map::new();
+        for (key, setting) in settings {
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+            if key.is_empty() || !key.chars().all(plain) {
+                return refuse(format!(
+                    "the setting name \"{key}\" may hold letters, digits, - and _"
+                ));
+            }
+            let title = setting.title.unwrap_or_else(|| key.clone());
+            let default = serde_json::to_value(setting.default)?;
+            let text = default.as_str().map_or(0, |text| text.chars().count());
+            if title.chars().count() > MAX_TITLE || text > MAX_DEFAULT {
+                return refuse(format!("the title or default of \"{key}\" is too long"));
+            }
+            let property = json!({ "type": setting.kind, "title": title, "default": default });
+            if validate_against_schema(&property, &default).is_err() {
+                return refuse(format!("the default of \"{key}\" is not of its type"));
+            }
+            properties.insert(key, property);
+        }
+        let schema = json!({ "type": "object", "properties": Value::Object(properties) });
+        self.settings_schema = Some(schema);
         Ok(())
     }
 
