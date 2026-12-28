@@ -3,7 +3,7 @@
 //! `DEXCORD_JS_ENGINE=<path> cargo test -- --ignored script_`
 
 use dexcore::scene::Target;
-use dexcore::scene::{Popup, PopupNode, SlotItem};
+use dexcore::scene::{Popup, PopupNode, SlotItem, SlotPlace};
 use dexplugin::capability::Capability;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
@@ -378,7 +378,7 @@ async fn script_needs_a_permission_for_a_slot_and_says_what_is_missing() {
 
     for (source, expected) in [
         (
-            r#"export default (dx) => { dx.ui.slot("composer", () => null); };"#,
+            r#"export default (dx) => { dx.ui.slot("userPanel", () => null); };"#,
             "not available yet",
         ),
         (
@@ -1031,4 +1031,35 @@ async fn script_in_a_large_file_still_loads() {
     source += "export default () => {};";
     start("", &source).await.unwrap();
     start_typed("", &source).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_has_a_button_at_the_message_box() {
+    let source = r#"export default (dx) => {
+        let presses = 0;
+        const handle = dx.ui.slot("composer", () => ({
+            type: "button",
+            label: `${presses}`,
+            onPress: () => {
+                presses += 1;
+                handle.update();
+            },
+        }));
+    };"#;
+    let mut plugin = start(r#""interface""#, source).await.unwrap();
+    let [slot] = &plugin.scene().get().slots[..] else {
+        panic!("one slot");
+    };
+    assert_eq!(slot.place, SlotPlace::Composer);
+    let SlotItem::Button { id, .. } = slot.items[0] else {
+        panic!("a button");
+    };
+    let event = format!(r#"{{"plugin":"demo","panel":"composer","button":"{id}"}}"#);
+    plugin.on_ui_event(&event).await.unwrap();
+    let shown = plugin.scene().get().slots;
+    assert!(matches!(&shown[0].items[0], SlotItem::Button { label, .. } if label == "1"));
+
+    let userpanel = r#"export default (dx) => { dx.ui.slot("userPanel", () => null); };"#;
+    assert!(start(r#""interface""#, userpanel).await.is_err());
 }

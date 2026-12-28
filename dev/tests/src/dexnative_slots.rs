@@ -2,7 +2,7 @@
 //! and what a press lands on.
 
 use crate::dexnative_menu::painter;
-use dexcore::scene::{PluginScene, Scene, UiEvent};
+use dexcore::scene::{PluginScene, Scene, SlotPlace, UiEvent};
 use dexnative::ui::quad::Rect;
 use dexnative::ui::slots::Slots;
 
@@ -85,4 +85,82 @@ fn a_slot_cannot_crowd_the_title_bar() {
     ] {
         assert!(Scene::parse(&json).is_err(), "{json}");
     }
+}
+
+#[test]
+fn a_composer_slot_is_apart_from_the_title_bar_s() {
+    let json = r#"{"slots":[{"place":"composer","items":[{"type":"button","id":1,"label":"Box"}]},
+        {"items":[{"type":"button","id":2,"label":"Bar"}]}]}"#;
+    let scene = Scene::parse(json).unwrap();
+    let scenes = [PluginScene {
+        plugin: "demo".to_string(),
+        panels: Vec::new(),
+        styles: Vec::new(),
+        slots: scene.slots,
+        menu: None,
+    }];
+    let mut composer = Slots::new(SlotPlace::Composer);
+    composer.set_scenes(&scenes, &painter());
+    composer.set_shown(true);
+    let width = composer.width();
+    // Two message boxes, as with a thread open beside its channel.
+    composer.place_all([
+        (Rect::new(600.0, 708.0, width, 18.0), true),
+        (Rect::new(900.0, 708.0, width, 18.0), true),
+    ]);
+    for x in [610.0, 910.0] {
+        let press = UiEvent {
+            plugin: "demo".to_string(),
+            panel: "composer".to_string(),
+            button: "1".to_string(),
+        };
+        assert_eq!(composer.click(x, 705.0), Some(press), "{x}");
+    }
+    assert_eq!(composer.button("demo", 2), None);
+    // A menu hangs from the box that was pressed.
+    for x in [910.0, 610.0] {
+        composer.pressed_at(x, 705.0);
+        let at = composer.button("demo", 1).unwrap();
+        assert!(at.contains(x, 705.0), "{x}: {at:?}");
+    }
+    // As high as Discord's own buttons there.
+    assert_eq!(composer.button("demo", 1).unwrap().h, 32.0);
+
+    let mut bar = Slots::default();
+    bar.set_scenes(&scenes, &painter());
+    bar.set_shown(true);
+    bar.place(Some(Rect::new(600.0, 8.0, bar.width(), 16.0)));
+    assert_eq!(bar.click(610.0, 16.0).unwrap().button, "2");
+
+    assert!(Scene::parse(r#"{"slots":[{"place":"userPanel","items":[]}]}"#).is_err());
+}
+
+#[test]
+fn a_covered_button_takes_no_press_and_does_not_light_up() {
+    let mut slots = shown(BUTTON);
+    let width = slots.width();
+    slots.place(Some(Rect::new(600.0, 8.0, width, 16.0)));
+    let (mut text, mut plain, mut lit, mut covered) =
+        (painter(), Vec::new(), Vec::new(), Vec::new());
+    slots.paint(&mut text, &mut plain);
+    slots.pointer_moved(610.0, 16.0);
+    slots.paint(&mut text, &mut lit);
+    assert_ne!(lit[0].background, plain[0].background);
+
+    slots.set_reachable(false);
+    slots.paint(&mut text, &mut covered);
+    assert_eq!(covered[0].background, plain[0].background);
+    assert_eq!(slots.click(610.0, 16.0), None);
+    // The menu still knows where the button is.
+    assert!(slots.button("demo", 7).is_some());
+}
+
+#[test]
+fn a_title_bar_slot_is_written_as_an_older_host_reads_it() {
+    let scene =
+        Scene::parse(r#"{"slots":[{"items":[]},{"place":"composer","items":[]}]}"#).unwrap();
+    assert_eq!(
+        serde_json::to_string(&scene.slots).unwrap(),
+        r#"[{"items":[]},{"place":"composer","items":[]}]"#
+    );
 }

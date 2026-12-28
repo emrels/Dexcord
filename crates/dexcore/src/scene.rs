@@ -15,10 +15,12 @@ const MAX_PANELS: usize = 8;
 const MAX_STYLES: usize = 256;
 const MAX_SLOTS: usize = 4;
 const MAX_SLOT_ITEMS: usize = 8;
-/// Longest label in a slot: the title bar is narrow.
+/// Longest label in a slot: the places for them are narrow.
 const MAX_LABEL: usize = 32;
 /// What a press on a button of a slot is reported under, in place of a panel.
 pub const TITLE_BAR_SLOT: &str = "titleBar";
+/// The same for a button beside the message box.
+pub const COMPOSER_SLOT: &str = "composer";
 /// What a press inside a plugin's menu is reported under.
 pub const MENU_PRESS: &str = "menu";
 /// What a menu closed by the user is reported under, with its opening number
@@ -43,11 +45,39 @@ pub struct Scene {
     pub menu: Option<Popup>,
 }
 
-/// Room in Discord's title bar, after its back and forward arrows, holding
-/// items side by side.
+/// Where in Discord a slot is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SlotPlace {
+    /// Discord's title bar, after its back and forward arrows.
+    #[default]
+    #[serde(rename = "titleBar")]
+    TitleBar,
+    /// The message box, after its own buttons.
+    #[serde(rename = "composer")]
+    Composer,
+}
+
+impl SlotPlace {
+    fn is_title_bar(&self) -> bool {
+        *self == Self::TitleBar
+    }
+
+    /// What a press on a button there is reported under.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::TitleBar => TITLE_BAR_SLOT,
+            Self::Composer => COMPOSER_SLOT,
+        }
+    }
+}
+
+/// Room in one of Discord's rows, holding items side by side.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slot {
+    /// Left out for the title bar, which is all that an older host knows.
+    #[serde(default, skip_serializing_if = "SlotPlace::is_title_bar")]
+    pub place: SlotPlace,
     pub items: Vec<SlotItem>,
 }
 

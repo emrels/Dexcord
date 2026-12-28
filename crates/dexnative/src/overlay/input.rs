@@ -168,12 +168,16 @@ fn plugin_button(state: &State, x: f32, y: f32) -> Option<UiEvent> {
     if state.popups.captures(x, y) {
         return state.popups.click(x, y);
     }
-    let slot = state.slots.click(x, y).filter(|_| state.items_reachable);
+    let slot = state
+        .slots
+        .click(x, y)
+        .or_else(|| state.composer.click(x, y));
     state.panels.click(x, y).or(slot)
 }
 
 /// Tell a plugin what the user pressed.
-fn send(state: &mut State, pressed: UiEvent) {
+fn send(state: &mut State, pressed: UiEvent, (x, y): (f32, f32)) {
+    state.composer.pressed_at(x, y);
     state.popups.pressed(&pressed);
     press(pressed);
 }
@@ -274,7 +278,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
                     .map(|id| (pressed.plugin.clone(), id))
         });
         if let Some(pressed) = other.filter(|_| left) {
-            send(&mut state, pressed);
+            send(&mut state, pressed, (x, y));
         }
         state.pressed = left;
         state.swallowed = release;
@@ -295,7 +299,8 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             if !menu_open {
                 let panel = state.panels.pointer_moved(x, y);
                 let popup = state.popups.pointer_moved(x, y);
-                if state.slots.pointer_moved(x, y) || panel || popup {
+                let composer = state.composer.pointer_moved(x, y);
+                if state.slots.pointer_moved(x, y) || composer || panel || popup {
                     request_frame();
                 }
             }
@@ -316,7 +321,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             if let Some(pressed) = pressable {
-                send(&mut state, pressed);
+                send(&mut state, pressed, (x, y));
             }
             let action = state.menu.click(x, y);
             // Dexcord's own menu does not share the screen with a plugin's.

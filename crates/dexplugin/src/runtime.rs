@@ -9,7 +9,7 @@ use crate::manifest::{LoadedPlugin, PluginManifest};
 pub use crate::script::SendVerdict;
 use crate::script::{keeps, typed_settings, verdict, Effect, MessageEvent, Script};
 use crate::storage::PluginStorages;
-use dexcore::scene::{Scene, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
+use dexcore::scene::{Scene, COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -1037,7 +1037,7 @@ impl PluginInstance {
         let event: serde_json::Value = serde_json::from_str(event_json).unwrap_or_default();
         let number = event["button"].as_str().and_then(|b| b.parse::<u64>().ok());
         let (name, data) = match (event["panel"].as_str(), number) {
-            (Some(TITLE_BAR_SLOT | MENU_PRESS), Some(button)) => {
+            (Some(TITLE_BAR_SLOT | COMPOSER_SLOT | MENU_PRESS), Some(button)) => {
                 ("press", serde_json::json!({ "button": button }))
             }
             (Some(MENU_CLOSED), Some(opened)) => {

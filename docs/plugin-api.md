@@ -54,7 +54,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion, except one the user makes in this Discord, which takes the message off the screen itself. `message` and `previousContent` are not filled yet |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
-| `dx.ui.slot("titleBar", render)` | `interface` | Buttons and text after the title bar's arrows. See below |
+| `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` or `outgoing` writes is thrown away |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
@@ -97,7 +97,7 @@ dx.storage.delete("old");
 
 `get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin uninstall` deletes them with the folder, so a plugin updated by uninstalling and installing starts empty. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message.
 
-**A button in the title bar**
+**A button in the title bar or the message box**
 
 ```js
 export default (dx) => {
@@ -113,7 +113,7 @@ export default (dx) => {
 };
 ```
 
-`render` runs when `slot` is called and on `update()`, never per frame; `null` shows nothing. It may return a `button` (`label`, `onPress`), a `text`, or a `row` of them, side by side; other node types and other fields (`icon`, `tooltip`, `color`, `size`, `gap` and the like) are refused as not available yet. A button keeps its identity by its place in the slot, so a press made while the last drawing is still on screen reaches the button now in that place. Limits: 4 slots per plugin, 8 items per slot, 32 characters per label. All plugins together get 320 logical pixels; an item that does not fit is left out, in the order of plugin names. The items sit after the back and forward arrows, at the left of the title bar. Discord's layout makes the room; Dexcord draws the items and takes their presses. Without the native layer, on a Discord version that is not verified, or in full screen, nothing shows.
+`render` runs when `slot` is called and on `update()`, never per frame; `null` shows nothing. It may return a `button` (`label`, `onPress`), a `text`, or a `row` of them, side by side; other node types and other fields (`icon`, `tooltip`, `color`, `size`, `gap` and the like) are refused as not available yet. A button keeps its identity by its place in the slot, so a press made while the last drawing is still on screen reaches the button now in that place. Limits: 4 slots per plugin, 8 items per slot, 32 characters per label. In the title bar all plugins together get 320 logical pixels, at the message box 160; an item that does not fit is left out, in the order of plugin names. `titleBar` items sit after the back and forward arrows, at the left of the title bar. `composer` items sit after the emoji and other buttons of the message box, which gets narrower for them; with a thread open beside its channel both boxes have them (at most three boxes). Discord's layout makes the room; Dexcord draws the items and takes their presses. Without the native layer, on a Discord version that is not verified, or in full screen, nothing shows.
 
 **A menu**
 
@@ -138,7 +138,7 @@ export default (dx) => {
 };
 ```
 
-A menu opens from the press of a title bar button and hangs under it, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
+A menu opens from the press of a slot button and hangs under it, or above it at the bottom of the window, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
 
 Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `network` is refused.
 

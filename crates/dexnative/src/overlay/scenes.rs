@@ -30,6 +30,7 @@ pub(super) fn refresh(state: &mut State) {
     if let Some(mut latest) = LATEST.try_lock() {
         if std::mem::take(&mut latest.1) {
             state.slots.set_scenes(&latest.0, &state.text);
+            state.composer.set_scenes(&latest.0, &state.text);
             for closed in state.popups.set_scenes(&latest.0) {
                 press(closed);
             }

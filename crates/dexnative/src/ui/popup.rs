@@ -7,7 +7,7 @@ use super::quad::{Hsla, Quad, Rect};
 use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, TRACK, WHITE};
 use super::text::TextPainter;
 use dexcore::scene::{
-    PluginScene, Popup, PopupNode, UiEvent, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT,
+    PluginScene, Popup, PopupNode, UiEvent, COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT,
 };
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -40,6 +40,8 @@ const BESIDE: f32 = 12.0;
 #[derive(Debug)]
 struct Shown {
     plugin: String,
+    /// Its button is beside a message box.
+    at_box: bool,
     popup: Popup,
     /// Where its button was last seen.
     anchor: Option<Rect>,
@@ -55,20 +57,21 @@ pub struct Popups {
     /// The latest opening seen of each plugin that has one, so that a menu the
     /// user closed does not come back.
     seen: HashMap<String, u64>,
-    /// The last title bar button the user pressed, which alone may open a menu,
+    /// The last button of a slot the user pressed, which alone may open a menu,
     /// and only once: a plugin cannot put one in the way on its own.
-    asked: Option<(String, u64, Instant)>,
+    asked: Option<(String, u64, bool, Instant)>,
     pointer: (f32, f32),
 }
 
 impl Popups {
     /// Note that the user pressed a plugin's button.
     pub fn pressed(&mut self, press: &UiEvent) {
-        if press.panel != TITLE_BAR_SLOT {
+        if press.panel != TITLE_BAR_SLOT && press.panel != COMPOSER_SLOT {
             return;
         }
         if let Ok(button) = press.button.parse() {
-            self.asked = Some((press.plugin.clone(), button, Instant::now()));
+            let at_box = press.panel == COMPOSER_SLOT;
+            self.asked = Some((press.plugin.clone(), button, at_box, Instant::now()));
         }
     }
 
@@ -88,13 +91,13 @@ impl Popups {
             if self.seen.insert(scene.plugin.clone(), popup.opened) == Some(popup.opened) {
                 continue;
             }
-            let asked = self.asked.as_ref().is_some_and(|(plugin, button, at)| {
+            let asked = self.asked.as_ref().filter(|(plugin, button, _, at)| {
                 plugin == &scene.plugin && *button == popup.anchor && at.elapsed() < ASKED
             });
             // Its plugin is not told, or it could ask again from that.
-            if !asked {
+            let Some(&(_, _, at_box, _)) = asked else {
                 continue;
-            }
+            };
             self.asked = None;
             if let Some(old) = self.shown.take() {
                 if old.plugin != scene.plugin {
@@ -103,6 +106,7 @@ impl Popups {
             }
             self.shown = Some(Shown {
                 plugin: scene.plugin.clone(),
+                at_box,
                 popup: popup.clone(),
                 anchor: None,
                 area: Rect::default(),
@@ -128,6 +132,11 @@ impl Popups {
         Some((&shown.plugin, shown.popup.anchor))
     }
 
+    /// Whether the open menu hangs from a button beside a message box.
+    pub fn hangs_at_box(&self) -> bool {
+        self.shown.as_ref().is_some_and(|shown| shown.at_box)
+    }
+
     /// Lay the open menu out beside `anchor` in a window of `view` pixels.
     /// Without one it stays where its button was.
     pub fn arrange(&mut self, anchor: Option<Rect>, view: (f32, f32), text: &TextPainter) {
@@ -147,9 +156,15 @@ impl Popups {
             .min(view.0 - 2.0 * EDGE);
         let height = (content.1 + TAG + 2.0 * EDGE).min(view.1 - TITLE_BAR - EDGE);
         let x = anchor.x.min(view.0 - width - EDGE).max(EDGE);
-        let y = (anchor.y + anchor.h + DROP)
-            .min(view.1 - height)
-            .max(TITLE_BAR);
+        // Under its button, or over it where the window ends too soon, as at
+        // the message box.
+        let under = anchor.y + anchor.h + DROP;
+        let over = anchor.y - DROP - height;
+        let y = if under + height > view.1 && over >= TITLE_BAR {
+            over
+        } else {
+            under.min(view.1 - height).max(TITLE_BAR)
+        };
         shown.area = Rect::new(x, y, width.max(0.0), height.max(0.0));
         let inner = Rect::new(x + EDGE, y + TAG + EDGE, width - 2.0 * EDGE, content.1);
         place(&shown.popup.content, inner, text, &mut shown.items);

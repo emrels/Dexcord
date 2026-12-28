@@ -174,3 +174,15 @@ fn a_long_row_is_not_drawn_beyond_the_menu() {
     menus.paint(&mut text, &mut quads);
     assert!(quads.len() < 5_000, "{}", quads.len());
 }
+
+#[test]
+fn a_menu_of_a_button_at_the_message_box_opens_above_it() {
+    let mut menus = Popups::default();
+    menus.pressed(&event("demo", "composer", "1"));
+    menus.set_scenes(&[scene("demo", Some((1, CONTENT)))]);
+    let button = Rect::new(900.0, 650.0, 40.0, 32.0);
+    menus.arrange(Some(button), VIEW, &painter());
+    assert!(menus.is_open());
+    assert!(!menus.captures(910.0, 660.0), "not over its button");
+    assert!(menus.captures(910.0, 640.0));
+}
