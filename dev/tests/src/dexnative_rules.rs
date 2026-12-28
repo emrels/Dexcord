@@ -10,6 +10,7 @@ fn rules(plugins: &[(&str, &str)]) -> Rules {
             plugin: plugin.to_string(),
             panels: Vec::new(),
             styles: Scene::parse(json).unwrap().styles,
+            slots: Vec::new(),
         })
         .collect();
     Rules::new(&scenes)

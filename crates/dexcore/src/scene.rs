@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 pub const MAX_SCENE_BYTES: usize = 64 * 1024;
 const MAX_PANELS: usize = 8;
 const MAX_STYLES: usize = 256;
+const MAX_SLOTS: usize = 4;
+const MAX_SLOT_ITEMS: usize = 8;
+/// Longest label in a slot: the title bar is narrow.
+const MAX_LABEL: usize = 32;
+/// What a press on a button of a slot is reported under, in place of a panel.
+pub const TITLE_BAR_SLOT: &str = "titleBar";
 const MAX_ITEMS: usize = 256;
 const MAX_TEXT: usize = 200;
 /// Largest length or offset, in logical pixels.
@@ -21,6 +27,24 @@ pub struct Scene {
     pub panels: Vec<Panel>,
     #[serde(default)]
     pub styles: Vec<StyleRule>,
+    #[serde(default)]
+    pub slots: Vec<Slot>,
+}
+
+/// Room in Discord's title bar, after its back and forward arrows, holding
+/// items side by side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    pub items: Vec<SlotItem>,
+}
+
+/// Something in a slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SlotItem {
+    Button { id: u64, label: String },
+    Text { text: String },
 }
 
 /// What a style rule applies to.
@@ -151,6 +175,20 @@ impl Scene {
             }
             check_color(rule.background.as_deref())?;
         }
+        if scene.slots.len() > MAX_SLOTS {
+            return refuse("more than 4 slots");
+        }
+        for slot in &scene.slots {
+            if slot.items.len() > MAX_SLOT_ITEMS {
+                return refuse("more than 8 items in a slot");
+            }
+            for item in &slot.items {
+                let (SlotItem::Button { label: text, .. } | SlotItem::Text { text }) = item;
+                if text.chars().count() > MAX_LABEL {
+                    return refuse("a label in a slot is over 32 characters");
+                }
+            }
+        }
         if scene.panels.iter().map(|p| p.items.len()).sum::<usize>() > MAX_ITEMS {
             return refuse("more than 256 items");
         }
@@ -251,6 +289,8 @@ pub struct PluginScene {
     pub panels: Vec<Panel>,
     #[serde(default)]
     pub styles: Vec<StyleRule>,
+    #[serde(default)]
+    pub slots: Vec<Slot>,
 }
 
 /// A button the user pressed.

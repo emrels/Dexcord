@@ -12,6 +12,7 @@ pub mod quad;
 mod rows;
 pub mod rules;
 pub mod settings_page;
+pub mod slots;
 pub mod sound;
 mod style;
 pub mod text;

@@ -41,6 +41,17 @@ pub struct Build {
     /// Offset in `Interactivity`, the second argument of `compute_style`, of
     /// the element's own `Option<ElementId>`.
     pub element_id: usize,
+    /// `TaffyLayoutEngine::request_layout`, hooked to add a node of our own to
+    /// the row of the title bar's back and forward arrows.
+    pub request_layout: usize,
+    pub request_layout_prologue: [u8; 16],
+    /// `TaffyLayoutEngine::layout_bounds`, called to learn where it landed.
+    pub layout_bounds: usize,
+    pub layout_bounds_prologue: [u8; 16],
+    /// Offsets in `Window` of its layout engine and of the stack of ids around
+    /// the element being laid out.
+    pub layout_engine: usize,
+    pub id_stack: usize,
 }
 
 pub const VERIFIED_BUILDS: &[Build] = &[Build {
@@ -79,4 +90,16 @@ pub const VERIFIED_BUILDS: &[Build] = &[Build {
         0xd8,
     ],
     element_id: 0x3c8,
+    request_layout: 0x0cfa_7cb0,
+    request_layout_prologue: [
+        0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec,
+        0x88,
+    ],
+    layout_bounds: 0x0cfa_9c80,
+    layout_bounds_prologue: [
+        0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec, 0xd8, 0x00, 0x00, 0x00,
+        0x44,
+    ],
+    layout_engine: 0x2988,
+    id_stack: 0x3c60,
 }];

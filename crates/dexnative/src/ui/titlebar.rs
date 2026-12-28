@@ -28,6 +28,9 @@ pub struct TitleBar {
     /// The bar's buttons have been painted in this frame.
     found: bool,
     covered: bool,
+    /// Where plugins' items are, and whether something lies over them.
+    items: Rect,
+    items_covered: bool,
     /// The highest layer under the button so far; once one of the bar's
     /// buttons is filed, the layer the button belongs on.
     layer: u32,
@@ -43,6 +46,8 @@ impl TitleBar {
             button,
             found: false,
             covered: false,
+            items: Rect::default(),
+            items_covered: false,
             layer: 0,
             anchored: false,
         }
@@ -52,6 +57,17 @@ impl TitleBar {
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.scale = scale;
         self
+    }
+
+    /// Also watch what lies over `items`, where plugins' buttons are.
+    pub fn with_items(mut self, items: Rect) -> Self {
+        self.items = items;
+        self
+    }
+
+    /// Whether a press on a plugin's button would reach it.
+    pub fn items_reachable(&self) -> bool {
+        self.found && !self.items_covered
     }
 
     /// Whether the bar is there.
@@ -76,7 +92,8 @@ impl TitleBar {
         if kind == ICON {
             self.found |= self.is_bar_button(&field);
         } else if self.found {
-            self.covered |= self.covers(kind, &field, COVERING);
+            self.covered |= self.covers(self.button, kind, &field, COVERING);
+            self.items_covered |= self.covers(self.items, kind, &field, COVERING);
         }
     }
 
@@ -88,7 +105,7 @@ impl TitleBar {
         }
         if kind == ICON && self.is_bar_button(&field) {
             self.anchored = true;
-        } else if !self.covers(kind, &field, 0.0) {
+        } else if !self.covers(self.button, kind, &field, 0.0) {
             return;
         }
         // What was painted before the bar's buttons is the bar itself.
@@ -108,8 +125,8 @@ impl TitleBar {
     }
 
     /// Whether this is a quad at least `alpha` opaque, or an image, lying over
-    /// the button.
-    fn covers(&self, kind: u32, field: &impl Fn(usize) -> f32, alpha: f32) -> bool {
+    /// `place`.
+    fn covers(&self, place: Rect, kind: u32, field: &impl Fn(usize) -> f32, alpha: f32) -> bool {
         let rect = |at: usize| Rect::new(field(at), field(at + 4), field(at + 8), field(at + 12));
         match kind {
             QUAD => {
@@ -120,32 +137,31 @@ impl TitleBar {
                 } else {
                     field(0x44)
                 };
-                opacity >= alpha && self.over_button(rect(0x10), rect(0x20))
+                opacity >= alpha && self.over(place, rect(0x10), rect(0x20))
             }
-            IMAGE => self.over_button(rect(0x38), rect(0x48)),
+            IMAGE => self.over(place, rect(0x38), rect(0x48)),
             _ => false,
         }
     }
 
     /// Whether a primitive with these bounds and content mask reaches over
-    /// the button's place.
-    fn over_button(&self, bounds: Rect, mask: Rect) -> bool {
+    /// `place`.
+    fn over(&self, place: Rect, bounds: Rect, mask: Rect) -> bool {
         // A window's own masks never start outside it. One that does belongs
         // to a layer drawn with coordinates of its own, as in the chat of a
         // voice channel, and says nothing about the title bar.
         if mask.x < 0.0 || mask.y < 0.0 {
             return false;
         }
-        let button = self.button;
         let edge = EDGE * self.scale;
-        let left = bounds.x.max(mask.x).max(button.x + edge);
+        let left = bounds.x.max(mask.x).max(place.x + edge);
         let right = (bounds.x + bounds.w)
             .min(mask.x + mask.w)
-            .min(button.x + button.w - edge);
-        let top = bounds.y.max(mask.y).max(button.y + edge);
+            .min(place.x + place.w - edge);
+        let top = bounds.y.max(mask.y).max(place.y + edge);
         let bottom = (bounds.y + bounds.h)
             .min(mask.y + mask.h)
-            .min(button.y + button.h - edge);
+            .min(place.y + place.h - edge);
         left < right && top < bottom
     }
 }

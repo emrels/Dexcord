@@ -1,0 +1,109 @@
+//! What is asked of a frame before GPUI makes it, and what is added to it
+//! once it is made.
+
+use super::window::{client_size, scale};
+use super::{
+    retheme, scenes, slot_layout, InsertFn, State, EXTENT, INSERT, ITEMS, LAYER, MOVING, PAINTED,
+    ROOM, SCENE, STATE, TITLE_BAR, WIDTH,
+};
+use crate::ui::quad::{Primitive, Quad, Rect};
+use parking_lot::Mutex;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
+
+/// Ask the frame of `window` about to be drawn for the room plugins' items
+/// need.
+pub(super) fn begin_slots(window: usize) {
+    if let Some(mut state) = STATE.get().and_then(Mutex::try_lock) {
+        let State {
+            panels,
+            slots,
+            text,
+            ..
+        } = &mut *state;
+        scenes::refresh(panels, slots, text);
+        WIDTH.set(slots.width());
+    }
+    slot_layout::begin_frame(window, WIDTH.get());
+}
+
+/// Append the menu to the frame just drawn, if it is the main window's.
+pub(super) fn paint_frame() {
+    let scene = SCENE.load(Relaxed);
+    let Some((width, height)) = client_size() else {
+        return;
+    };
+    if scene == 0 || !EXTENT.get().fills(width) {
+        return;
+    }
+    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
+        return;
+    };
+
+    let now = Instant::now();
+    let elapsed = now.duration_since(state.last_frame).as_secs_f32();
+    state.last_frame = now;
+    // An animation that has just begun has not been running for however long
+    // ago the last frame was.
+    let longest = if MOVING.load(Relaxed) {
+        1.0 / 30.0
+    } else {
+        1.0 / 240.0
+    };
+    let moving = state.menu.tick(elapsed.min(longest));
+    retheme::reached(state.menu.theme_change().unwrap_or(1.0));
+
+    let State {
+        menu,
+        panels,
+        slots,
+        text,
+        items_reachable,
+        ..
+    } = &mut *state;
+    // The menu is laid out in logical pixels, like the rest of Discord.
+    let scale = scale();
+    text.set_scale(scale);
+    menu.set_viewport(width / scale, height / scale);
+    let bar = TITLE_BAR.get();
+    menu.set_title_bar(bar.shown());
+    menu.set_reachable(bar.reachable());
+    *items_reachable = bar.items_reachable();
+    scenes::refresh(panels, slots, text);
+    panels.set_viewport(width / scale, height / scale);
+    // A frame that reuses the title bar lays nothing out: the room stays.
+    if let Some(room) = ROOM.get() {
+        slots.place(room);
+    }
+    slots.set_shown(bar.shown());
+    ITEMS.set(slots.area());
+    let mut quads: Vec<Quad> = Vec::new();
+    // The menu goes on top of the plugins' panels.
+    panels.paint(text, &mut quads);
+    let under = quads.len();
+    // Plugins' items are of the title bar, as the closed button is.
+    slots.paint(text, &mut quads);
+    let ours = quads.len();
+    menu.paint(text, &mut quads);
+    // The closed button is an item of the title bar; an open menu is on top.
+    let layer = bar.layer().filter(|_| menu.is_only_a_button());
+    drop(state);
+
+    let mask = Rect::new(0.0, 0.0, width, height);
+    // SAFETY: published by `install`.
+    let insert: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
+    for (index, quad) in quads.iter().enumerate() {
+        LAYER.set(match index {
+            _ if index < under => None,
+            _ if index < ours => bar.layer(),
+            _ => layer,
+        });
+        let primitive: Primitive = quad.scaled(scale).to_primitive(mask);
+        // SAFETY: `scene` received primitives during this frame and the value
+        // has the verified quad layout.
+        unsafe { insert(scene, primitive.0.as_ptr()) };
+    }
+    LAYER.set(None);
+    PAINTED.store(true, Relaxed);
+    MOVING.store(moving, Relaxed);
+}

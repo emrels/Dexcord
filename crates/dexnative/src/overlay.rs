@@ -2,8 +2,10 @@
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
 mod input;
+mod paint;
 mod retheme;
 mod scenes;
+mod slot_layout;
 mod styles;
 mod window;
 
@@ -12,7 +14,8 @@ use crate::builds::Build;
 use crate::ui::frame::FrameExtent;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::panels::Panels;
-use crate::ui::quad::{Primitive, Quad, Rect};
+use crate::ui::quad::Rect;
+use crate::ui::slots::Slots;
 use crate::ui::text::TextPainter;
 use crate::ui::titlebar::TitleBar;
 use dexcore::{DexError, DexResult};
@@ -52,6 +55,9 @@ type DrawFn = unsafe extern "system-unwind" fn(
 struct State {
     menu: Menu,
     panels: Panels,
+    slots: Slots,
+    /// Nothing lay over plugins' title bar items in the last frame.
+    items_reachable: bool,
     text: TextPainter,
     on_action: ActionHandler,
     last_frame: Instant,
@@ -60,7 +66,7 @@ struct State {
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
-static DETOURS: OnceCell<[RawDetour; 5]> = OnceCell::new();
+static DETOURS: OnceCell<[RawDetour; 6]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static PUSH: AtomicUsize = AtomicUsize::new(0);
 static DRAW_ROOTS: AtomicUsize = AtomicUsize::new(0);
@@ -89,6 +95,13 @@ thread_local! {
     /// The layer to file what is being inserted under, in place of the one
     /// GPUI picked.
     static LAYER: Cell<Option<u32>> = const { Cell::new(None) };
+    /// Where the frame being drawn made room for plugins' items, if it laid
+    /// the title bar out.
+    static ROOM: Cell<Option<Option<Rect>>> = const { Cell::new(None) };
+    /// What plugins' items covered in the last frame, in logical pixels.
+    static ITEMS: Cell<Rect> = const { Cell::new(Rect::new(0.0, 0.0, 0.0, 0.0)) };
+    /// The width of that room, in logical pixels.
+    static WIDTH: Cell<f32> = const { Cell::new(0.0) };
 }
 
 fn failed(message: impl std::fmt::Display) -> DexError {
@@ -115,6 +128,8 @@ pub fn install(
     let window_draw = base + build.window_draw;
     let set_dirty = base + build.set_dirty;
     let compute_style = base + build.compute_style;
+    let request_layout = base + build.request_layout;
+    let layout_bounds = base + build.layout_bounds;
 
     for (address, expected) in [
         (draw_roots, build.draw_roots_prologue),
@@ -123,6 +138,8 @@ pub fn install(
         (window_draw, build.window_draw_prologue),
         (set_dirty, build.set_dirty_prologue),
         (compute_style, build.compute_style_prologue),
+        (request_layout, build.request_layout_prologue),
+        (layout_bounds, build.layout_bounds_prologue),
     ] {
         // SAFETY: the address lies in the code of the hash-verified executable.
         let actual = unsafe { std::slice::from_raw_parts(address as *const u8, expected.len()) };
@@ -136,6 +153,8 @@ pub fn install(
         .set(Mutex::new(State {
             menu,
             panels: Panels::default(),
+            slots: Slots::default(),
+            items_reachable: false,
             text,
             on_action: Box::new(on_action),
             last_frame: Instant::now(),
@@ -173,6 +192,16 @@ pub fn install(
         )
         .map_err(failed)?;
         styles::COMPUTE_STYLE.store(style_detour.trampoline() as *const () as usize, Relaxed);
+        let layout_detour = RawDetour::new(
+            request_layout as *const (),
+            slot_layout::on_request_layout as slot_layout::RequestFn as *const (),
+        )
+        .map_err(failed)?;
+        slot_layout::install(
+            build,
+            base,
+            layout_detour.trampoline() as *const () as usize,
+        );
         WINDOW_DRAW.store(window_detour.trampoline() as *const () as usize, Relaxed);
         INSERT.store(insert_detour.trampoline() as *const () as usize, Relaxed);
         PUSH.store(push_detour.trampoline() as *const () as usize, Relaxed);
@@ -183,6 +212,7 @@ pub fn install(
             roots_detour,
             window_detour,
             style_detour,
+            layout_detour,
         ]
     };
     DETOURS.get_or_init(|| detours);
@@ -279,7 +309,8 @@ unsafe extern "system-unwind" fn on_draw_roots(
         let scale = scale();
         SCALE.store(scale.to_bits(), Relaxed);
         let button = Menu::button_in(width / scale).scaled(scale);
-        TITLE_BAR.set(TitleBar::new(width, button).with_scale(scale));
+        let bar = TitleBar::new(width, button).with_scale(scale);
+        TITLE_BAR.set(bar.with_items(ITEMS.get().scaled(scale)));
     }
     // A panic of ours must not unwind into Discord.
     let _ = std::panic::catch_unwind(turn_theme);
@@ -289,8 +320,9 @@ unsafe extern "system-unwind" fn on_draw_roots(
     // SAFETY: forwards GPUI's own register and stack arguments.
     let result = unsafe { original(a, b, c, d, e, f, g, h) };
     PAINTING.store(false, Relaxed);
+    ROOM.set(std::panic::catch_unwind(slot_layout::take_room).unwrap_or_default());
     // A panic of ours must not unwind into Discord.
-    let _ = std::panic::catch_unwind(paint_frame);
+    let _ = std::panic::catch_unwind(paint::paint_frame);
     result
 }
 
@@ -310,6 +342,7 @@ unsafe extern "system-unwind" fn on_window_draw(
     let original: DrawFn = unsafe { std::mem::transmute(WINDOW_DRAW.load(Relaxed)) };
     // A panic of ours must not unwind into Discord.
     let _ = std::panic::catch_unwind(styles::begin_frame);
+    let _ = std::panic::catch_unwind(|| paint::begin_slots(window));
     // SAFETY: forwards GPUI's own register and stack arguments.
     let result = unsafe { original(window, b, c, d, e, f, g, h) };
     // Only now, after GPUI has cleared the flag for the finished frame. The
@@ -318,68 +351,6 @@ unsafe extern "system-unwind" fn on_window_draw(
         mark_dirty(window);
     }
     result
-}
-
-/// Append the menu to the frame just drawn, if it is the main window's.
-fn paint_frame() {
-    let scene = SCENE.load(Relaxed);
-    let Some((width, height)) = client_size() else {
-        return;
-    };
-    if scene == 0 || !EXTENT.get().fills(width) {
-        return;
-    }
-    let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
-        return;
-    };
-
-    let now = Instant::now();
-    let elapsed = now.duration_since(state.last_frame).as_secs_f32();
-    state.last_frame = now;
-    // An animation that has just begun has not been running for however long
-    // ago the last frame was.
-    let longest = if MOVING.load(Relaxed) {
-        1.0 / 30.0
-    } else {
-        1.0 / 240.0
-    };
-    let moving = state.menu.tick(elapsed.min(longest));
-    retheme::reached(state.menu.theme_change().unwrap_or(1.0));
-
-    let State {
-        menu, panels, text, ..
-    } = &mut *state;
-    // The menu is laid out in logical pixels, like the rest of Discord.
-    let scale = scale();
-    text.set_scale(scale);
-    menu.set_viewport(width / scale, height / scale);
-    let bar = TITLE_BAR.get();
-    menu.set_title_bar(bar.shown());
-    menu.set_reachable(bar.reachable());
-    scenes::refresh(panels);
-    panels.set_viewport(width / scale, height / scale);
-    let mut quads: Vec<Quad> = Vec::new();
-    // The menu goes on top of the plugins' panels.
-    panels.paint(text, &mut quads);
-    let under = quads.len();
-    menu.paint(text, &mut quads);
-    // The closed button is an item of the title bar; an open menu is on top.
-    let layer = bar.layer().filter(|_| menu.is_only_a_button());
-    drop(state);
-
-    let mask = Rect::new(0.0, 0.0, width, height);
-    // SAFETY: published by `install`.
-    let insert: InsertFn = unsafe { std::mem::transmute(INSERT.load(Relaxed)) };
-    for (index, quad) in quads.iter().enumerate() {
-        LAYER.set(layer.filter(|_| index >= under));
-        let primitive: Primitive = quad.scaled(scale).to_primitive(mask);
-        // SAFETY: `scene` received primitives during this frame and the value
-        // has the verified quad layout.
-        unsafe { insert(scene, primitive.0.as_ptr()) };
-    }
-    LAYER.set(None);
-    PAINTED.store(true, Relaxed);
-    MOVING.store(moving, Relaxed);
 }
 
 fn mark_dirty(window: usize) {

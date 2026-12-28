@@ -174,9 +174,14 @@ impl PluginProxyInterceptor {
                     plugin: slot.name.clone(),
                     panels: scene.panels,
                     styles: scene.styles,
+                    slots: scene.slots,
                 }
             })
-            .filter(|scene| !scene.panels.is_empty() || !scene.styles.is_empty())
+            .filter(|scene| {
+                !scene.panels.is_empty()
+                    || !scene.styles.is_empty()
+                    || scene.slots.iter().any(|slot| !slot.items.is_empty())
+            })
             .collect()
     }
 

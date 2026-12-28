@@ -34,6 +34,8 @@ mod dexnative_scale;
 #[cfg(test)]
 mod dexnative_settings;
 #[cfg(test)]
+mod dexnative_slots;
+#[cfg(test)]
 mod dexnative_sound;
 #[cfg(test)]
 mod dexnative_theme;
