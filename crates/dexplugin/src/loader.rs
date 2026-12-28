@@ -310,6 +310,26 @@ impl PluginLoader {
         settings.replace(&manifest, stored)
     }
 
+    /// [`Self::set_setting`] with the value as the user typed it: as it is for
+    /// a string setting, and as JSON for every other kind.
+    pub fn set_setting_text(&self, name: &str, key: &str, text: &str) -> DexResult<()> {
+        let manifest = self.get(name).ok_or_else(|| DexError::PluginNotFound {
+            name: name.to_string(),
+        })?;
+        let property = manifest
+            .settings_schema
+            .as_ref()
+            .and_then(|schema| schema["properties"].get(key))
+            .ok_or_else(|| DexError::plugin(format!("Plugin '{name}' has no setting '{key}'")))?;
+        let value = match property["type"].as_str() {
+            Some("string") => serde_json::Value::String(text.to_string()),
+            _ => serde_json::from_str(text).map_err(|_| {
+                DexError::plugin(format!("'{text}' is not a value of the setting '{key}'"))
+            })?,
+        };
+        self.set_setting(name, key, value)
+    }
+
     /// Get plugin settings manager.
     pub fn settings(&self) -> Arc<RwLock<PluginSettings>> {
         self.settings.clone()

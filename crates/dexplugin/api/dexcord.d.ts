@@ -2,8 +2,9 @@
 //
 // Implemented so far: `on` for messageCreate, messageUpdate and messageDelete
 // (with `keep`; `message` and `previousContent` are not filled), `style`,
-// `log`, `ui.slot("titleBar")` with `button` (label and onPress only), `text`
-// and `row`, and `ui.menu` with all nodes but `input` (no colours or sizes).
+// `log`, `settings`, `ui.slot("titleBar")` with `button` (label and onPress
+// only), `text` and `row`, and `ui.menu` with all nodes but `input` (no colours
+// or sizes).
 // Everything else throws "not available yet". Only `.js` files run.
 // docs/plugin-api.md says how to run a plugin.
 // A plugin is a folder holding `dexcord-plugin.toml` and readable TypeScript or
@@ -121,8 +122,6 @@ export interface Events {
    * Permission: `outgoing`.
    */
   messageSend: MessageDraft;
-  /** One of this plugin's settings changed. */
-  settingsChange: { key: string };
 }
 
 /**
@@ -283,7 +282,8 @@ export type Node =
 export interface Settings {
   /**
    * The value of a setting declared in the manifest, of its declared type.
-   * Asking for one that is not declared throws.
+   * Asking for one that is not declared throws. The user changes settings, a
+   * plugin cannot; a change restarts the plugin.
    */
   get<T extends string | number | boolean>(key: string): T;
 }

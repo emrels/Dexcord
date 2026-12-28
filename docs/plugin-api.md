@@ -45,6 +45,20 @@ export default plugin;
 | `dx.ui.slot("titleBar", render)` | `interface` | Buttons and text after the title bar's arrows. See below |
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` writes is thrown away |
+| `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
+
+**Settings**
+
+The manifest declares them, one table each, at most 12, with titles of 100 characters and text defaults of 1000:
+
+```toml
+[settings.from]
+type = "string"      # "string", "number" or "boolean"
+title = "Text to replace"
+default = ""
+```
+
+`dx.settings.get("from")` returns the user's value, or the default when there is none or it is not of the declared type, as after an update that changed the type; asking for an undeclared key throws. The user changes a setting with `dexcli plugin set <name> <key> <value>`, or, for a `boolean`, in Dexcord's menu; `dexcli plugin info <name>` shows the values. A plugin cannot change its own settings, and a change restarts it, so it reads them once when it starts.
 
 **A button in the title bar**
 
@@ -195,6 +209,8 @@ default = "value"
 
 ### Settings
 
+A script plugin declares its settings in `[settings]` tables (above); what follows about `settings_schema` is for component plugins, though storage and the menu work the same for both.
+
 Every property of `settings_schema` is one setting. Its value is the stored one, else the one in `default_settings`, else the property's own `default`. A plugin reads it with `settings.get`: strings as they are, everything else as JSON (`"true"`, `"3"`). Values are stored in `plugin-settings/<name>.json` in the data directory and read by the proxy when it starts and whenever they change.
 
 The in-client menu offers a settings page for a plugin with at least one property, labelled with the property's `title` (or its name):
@@ -204,7 +220,7 @@ The in-client menu offers a settings page for a plugin with at least one propert
 | `type = "boolean"` | switch |
 | `enum` | button that steps through the values |
 | `type = "integer"` with `minimum` and `maximum` | `-` / `+` |
-| anything else | shown, edited in the settings file |
+| anything else | shown, changed with `dexcli plugin set` or in the settings file |
 
 When the stored settings are older than `settings_version`, loading keeps the stored values, adds new defaults, drops keys a schema with `additionalProperties = false` no longer declares, and keeps the previous file as `<name>.json.bak`. If the result does not satisfy the schema, the file is left unchanged and an error is logged.
 

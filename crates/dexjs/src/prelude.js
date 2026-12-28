@@ -223,7 +223,7 @@
     log: Object.freeze({ info: log(INFO), warn: log(WARN), error: log(ERROR) }),
     icons: Object.freeze({ replace: missing("icons.replace") }),
     ui: Object.freeze({ slot, menu: openMenu }),
-    settings: Object.freeze({ get: missing("settings.get") }),
+    settings: Object.freeze({ get: (key) => ask("settings.get", { key: String(key) }) }),
     storage: Object.freeze({
       get: missing("storage.get"),
       set: missing("storage.set"),

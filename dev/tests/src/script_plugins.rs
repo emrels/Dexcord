@@ -450,3 +450,138 @@ async fn script_opens_a_menu_from_its_button_and_hears_it_used_and_closed() {
     menu_event(&mut plugin, "menuClosed", 2).await;
     assert!(menu(&plugin).is_none());
 }
+
+const SETTINGS: &str = r#"
+[settings.from]
+type = "string"
+title = "Text to replace"
+default = "a"
+
+[settings.loud]
+type = "boolean"
+default = false
+
+[settings.times]
+type = "number"
+default = 2
+"#;
+
+#[test]
+fn a_script_manifest_declares_typed_settings() {
+    let schema = manifest("", SETTINGS).unwrap().settings_schema.unwrap();
+    assert_eq!(schema["properties"]["from"]["title"], "Text to replace");
+    assert_eq!(schema["properties"]["times"]["default"], 2);
+
+    for bad in [
+        "[settings.x]\ntype = \"string\"\ndefault = 1",
+        "[settings.x]\ntype = \"boolean\"",
+        "[settings.x]\ntype = \"list\"\ndefault = []",
+        "[settings.\"a b\"]\ntype = \"string\"\ndefault = \"\"",
+        "[settings.x]\ntype = \"string\"\ndefault = \"\"\nsecret = true",
+    ] {
+        assert!(manifest("", bad).is_err(), "{bad}");
+    }
+}
+
+/// A loader with one installed script plugin that has `SETTINGS`.
+fn open(data: &std::path::Path) -> PluginLoader {
+    let loader = PluginLoader::new(data.join("plugins"), data.join("builtin-plugins"), false)
+        .unwrap()
+        .with_settings_dir(data.join("plugin-settings"));
+    loader.load_all().unwrap();
+    loader
+}
+
+fn installed() -> (tempfile::TempDir, PluginLoader) {
+    let data = tempfile::tempdir().unwrap();
+    let dir = data.path().join("plugins").join("demo");
+    std::fs::create_dir_all(&dir).unwrap();
+    let toml = format!(
+        "name = \"demo\"\nversion = \"1.0.0\"\ndescription = \"d\"\nmain = \"main.js\"\n{SETTINGS}"
+    );
+    std::fs::write(dir.join("dexcord-plugin.toml"), toml).unwrap();
+    std::fs::write(dir.join("main.js"), "export default () => {};").unwrap();
+    let loader = open(data.path());
+    (data, loader)
+}
+
+#[test]
+fn a_setting_is_changed_from_the_text_the_user_typed() {
+    let (_data, loader) = installed();
+    loader.set_setting_text("demo", "from", "true").unwrap();
+    loader.set_setting_text("demo", "loud", "true").unwrap();
+    loader.set_setting_text("demo", "times", "2.5").unwrap();
+    assert!(loader.set_setting_text("demo", "loud", "yes").is_err());
+    assert!(loader.set_setting_text("demo", "times", "\"3\"").is_err());
+    assert!(loader.set_setting_text("demo", "other", "1").is_err());
+
+    let values = loader.runtime_settings("demo");
+    assert_eq!(values["from"], "true");
+    assert_eq!(values["loud"], "true");
+    assert_eq!(values["times"], "2.5");
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_reads_its_settings_with_their_types() {
+    const READ: &str = r##"export default (dx) => {
+        const read = (key) => `${typeof dx.settings.get(key)} ${dx.settings.get(key)}`;
+        const got = [read("from"), read("loud"), read("times")].join(",");
+        if (got !== "string 1,boolean false,number 7") throw new Error(got);
+        dx.settings.get("other");
+    };"##;
+    let plugin = LoadedPlugin {
+        manifest: manifest("", SETTINGS).unwrap(),
+        path: std::env::temp_dir(),
+        code: READ.as_bytes().to_vec(),
+        enabled: true,
+        instance_id: uuid::Uuid::new_v4(),
+    };
+    // A stored value that is not of its type gives the default.
+    let stored = [("from", "1"), ("loud", "yes"), ("times", "7")]
+        .map(|(key, value)| (key.to_string(), value.to_string()));
+    let why = PluginRuntime::new()
+        .unwrap()
+        .instantiate_with_settings(&plugin, stored.into())
+        .await
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(why.contains("no setting") && why.contains("other"), "{why}");
+}
+
+#[test]
+fn an_update_that_changes_one_type_costs_no_other_setting() {
+    let (data, loader) = installed();
+    loader.set_setting_text("demo", "from", "mine").unwrap();
+    loader.set_setting_text("demo", "times", "3").unwrap();
+
+    // The plugin now wants text where it wanted a number.
+    let manifest = data.path().join("plugins/demo/dexcord-plugin.toml");
+    let updated = std::fs::read_to_string(&manifest).unwrap().replace(
+        "type = \"number\"\ndefault = 2",
+        "type = \"string\"\ndefault = \"two\"",
+    );
+    std::fs::write(&manifest, updated).unwrap();
+    let loader = open(data.path());
+
+    let values = loader.runtime_settings("demo");
+    assert_eq!(values["from"], "mine");
+    assert_eq!(values["times"], "two");
+    loader.set_setting_text("demo", "loud", "true").unwrap();
+    assert_eq!(loader.runtime_settings("demo")["from"], "mine");
+}
+
+#[test]
+fn a_manifest_cannot_fill_the_menu_with_settings() {
+    let many: String = (0..13)
+        .map(|n| format!("[settings.s{n}]\ntype = \"boolean\"\ndefault = true\n"))
+        .collect();
+    let long = format!(
+        "[settings.x]\ntype = \"string\"\ndefault = \"{}\"",
+        "x".repeat(1001)
+    );
+    for bad in [many, long] {
+        assert!(manifest("", &bad).is_err());
+    }
+}
