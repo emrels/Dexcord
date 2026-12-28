@@ -1,7 +1,7 @@
 //! What the menu takes of the mouse and keyboard, through the window procedure
 //! and the message queue.
 
-use super::scenes::{self, PRESSES};
+use super::scenes::{self, press};
 use super::window::{client_size, scale};
 use super::{request_frame, styles, State, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
 use crate::audio;
@@ -105,6 +105,18 @@ fn take_key(message: u32, key: usize) -> bool {
     let Some(mut state) = STATE.get().and_then(Mutex::try_lock) else {
         return false;
     };
+    // A plugin's menu only takes the key that closes it.
+    if message == WM_KEYDOWN
+        && key == usize::from(VK_ESCAPE.0)
+        && !state.menu.is_open()
+        && state.popups.is_open()
+    {
+        if let Some(closed) = state.popups.dismiss() {
+            press(closed);
+        }
+        request_frame();
+        return true;
+    }
     if !state.menu.takes_key(message, key) {
         return false;
     }
@@ -143,28 +155,27 @@ fn over_clickable(window: HWND) -> bool {
     let scale = scale();
     let (x, y) = (point.x as f32 / scale, point.y as f32 / scale);
     state.menu.set_viewport(width / scale, height / scale);
-    refresh(&mut state);
+    scenes::refresh(&mut state);
     state.panels.set_viewport(width / scale, height / scale);
     found
         && (state.menu.clickable(x, y)
             || (!state.menu.is_open() && plugin_button(&state, x, y).is_some()))
 }
 
-fn refresh(state: &mut State) {
-    let State {
-        panels,
-        slots,
-        text,
-        ..
-    } = state;
-    scenes::refresh(panels, slots, text);
-}
-
-/// The plugin button a press at this point lands on: of a panel, or of the
-/// title bar while nothing lies over the items there.
+/// The plugin button a press at this point lands on: of the open menu, of a
+/// panel, or of the title bar while nothing lies over the items there.
 fn plugin_button(state: &State, x: f32, y: f32) -> Option<UiEvent> {
+    if state.popups.captures(x, y) {
+        return state.popups.click(x, y);
+    }
     let slot = state.slots.click(x, y).filter(|_| state.items_reachable);
     state.panels.click(x, y).or(slot)
+}
+
+/// Tell a plugin what the user pressed.
+fn send(state: &mut State, pressed: UiEvent) {
+    state.popups.pressed(&pressed);
+    press(pressed);
 }
 
 fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Handled {
@@ -186,6 +197,16 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             | WM_NCHITTEST
     );
     let forward = Handled::Forward(lparam);
+    // Dragging the window by its title bar leaves a plugin's menu.
+    if message == WM_NCLBUTTONDOWN {
+        if let Some(mut state) = STATE.get().and_then(Mutex::try_lock) {
+            if let Some(closed) = state.popups.dismiss() {
+                press(closed);
+                request_frame();
+            }
+        }
+        return forward;
+    }
     if message == WM_SETCURSOR {
         // The low word says which part of the window the pointer is over.
         if lparam.0 as u32 & 0xffff == HTCLIENT && over_clickable(window) {
@@ -218,12 +239,53 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         return forward;
     };
     state.menu.set_viewport(width / scale, height / scale);
-    refresh(&mut state);
+    scenes::refresh(&mut state);
     state.panels.set_viewport(width / scale, height / scale);
+    if state.swallowed == Some(message) {
+        state.swallowed = None;
+        return Handled::Consumed(0);
+    }
+    let left = matches!(message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK);
+    let release = match message {
+        WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => Some(WM_RBUTTONUP),
+        WM_MBUTTONDOWN | WM_MBUTTONDBLCLK => Some(WM_MBUTTONUP),
+        _ => None,
+    };
+    // A press outside a plugin's menu closes it and goes no further, so that it
+    // does nothing unseen in Discord.
+    if (left || release.is_some())
+        && !state.menu.is_open()
+        && !state.menu.on_button(x, y)
+        && state.popups.is_open()
+        && !state.popups.captures(x, y)
+    {
+        let anchor = state.popups.anchor().map(|(p, id)| (p.to_string(), id));
+        if let Some(closed) = state.popups.dismiss() {
+            press(closed);
+        }
+        // Another plugin button is pressed all the same; the menu's own only
+        // closes it.
+        let other = plugin_button(&state, x, y).filter(|pressed| {
+            anchor
+                != pressed
+                    .button
+                    .parse()
+                    .ok()
+                    .map(|id| (pressed.plugin.clone(), id))
+        });
+        if let Some(pressed) = other.filter(|_| left) {
+            send(&mut state, pressed);
+        }
+        state.pressed = left;
+        state.swallowed = release;
+        request_frame();
+        return Handled::Consumed(0);
+    }
     // The open menu covers the panels.
     let open = state.menu.is_open() || state.menu.on_button(x, y);
     let pressable = plugin_button(&state, x, y).filter(|_| !open);
-    let on_panel = !open && (state.panels.captures(x, y) || pressable.is_some());
+    let on_panel = !open
+        && (state.popups.captures(x, y) || state.panels.captures(x, y) || pressable.is_some());
     let captured = on_panel || state.menu.captures(x, y);
 
     match message {
@@ -232,7 +294,8 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             let menu_open = state.menu.is_open();
             if !menu_open {
                 let panel = state.panels.pointer_moved(x, y);
-                if state.slots.pointer_moved(x, y) || panel {
+                let popup = state.popups.pointer_moved(x, y);
+                if state.slots.pointer_moved(x, y) || panel || popup {
                     request_frame();
                 }
             }
@@ -252,10 +315,16 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             return Handled::Consumed(HTCLIENT as isize)
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            if let Some(press) = pressable {
-                PRESSES.lock().push(press);
+            if let Some(pressed) = pressable {
+                send(&mut state, pressed);
             }
             let action = state.menu.click(x, y);
+            // Dexcord's own menu does not share the screen with a plugin's.
+            if state.menu.is_open() {
+                if let Some(closed) = state.popups.dismiss() {
+                    press(closed);
+                }
+            }
             if state.menu.take_chime() {
                 audio::play();
             }

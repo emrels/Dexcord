@@ -14,6 +14,7 @@ fn shown(json: &str) -> Slots {
         panels: Vec::new(),
         styles: Vec::new(),
         slots: scene.slots,
+        menu: None,
     }];
     slots.set_scenes(&scenes, &painter());
     slots.set_shown(true);

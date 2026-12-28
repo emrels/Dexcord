@@ -11,6 +11,7 @@ fn rules(plugins: &[(&str, &str)]) -> Rules {
             panels: Vec::new(),
             styles: Scene::parse(json).unwrap().styles,
             slots: Vec::new(),
+            menu: None,
         })
         .collect();
     Rules::new(&scenes)

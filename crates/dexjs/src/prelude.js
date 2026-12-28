@@ -16,6 +16,9 @@
   const slots = new Map();
   let lastSlot = 0;
   let lastButton = 0;
+  // The menu this plugin has open, if any.
+  let menu = null;
+  let lastMenu = 0;
 
   // The levels of Dexcord's log.
   const INFO = 2;
@@ -35,16 +38,96 @@
     button: ["type", "label", "onPress"],
   };
 
-  // A slot is one line: rows fold into it.
-  const flatten = (node, items, handlers) => {
-    if (node === null || node === undefined) return;
-    const fields = FIELDS[node.type];
-    if (fields === undefined) throw new Error(`the node "${node.type}" is not available yet`);
+  const MENU_FIELDS = {
+    column: ["type", "children", "gap", "padding"],
+    row: ["type", "children", "gap", "padding"],
+    text: ["type", "text"],
+    button: ["type", "label", "onPress"],
+    toggle: ["type", "label", "on", "onChange"],
+    divider: ["type"],
+  };
+
+  const check = (node, table) => {
+    const fields = table[node?.type];
+    if (fields === undefined) throw new Error(`the node "${node?.type}" is not available yet`);
     for (const [name, value] of Object.entries(node)) {
       if (value !== undefined && !fields.includes(name)) {
         throw new Error(`"${name}" of a ${node.type} is not available yet`);
       }
     }
+  };
+
+  // What Dexcord is told of a menu's node; the handlers stay here.
+  const build = (node, handlers) => {
+    check(node, MENU_FIELDS);
+    const type = node.type;
+    if (type === "row" || type === "column") {
+      const children = node.children
+        .filter((child) => child !== null && child !== undefined)
+        .map((child) => build(child, handlers));
+      return { type, gap: node.gap, padding: node.padding, children };
+    }
+    if (type === "text") return { type, text: String(node.text) };
+    if (type === "divider") return { type };
+    const handler = type === "button" ? node.onPress : node.onChange;
+    if (typeof handler !== "function") {
+      throw new TypeError(`a ${type} needs ${type === "button" ? "onPress" : "onChange"}`);
+    }
+    const told = { type, label: String(node.label ?? "") };
+    if (type === "toggle") {
+      const on = Boolean(node.on);
+      told.on = on;
+      handlers.push({ told, onPress: () => handler(!on) });
+    } else {
+      handlers.push({ told, onPress: handler });
+    }
+    return told;
+  };
+
+  const openMenu = (press, render) => {
+    const anchor = /^button:(\d+)$/.exec(press?.source);
+    if (anchor === null) throw new TypeError("a menu opens from a title bar button's press");
+    if (typeof render !== "function") throw new TypeError("menu() needs a function");
+    const opened = ++lastMenu;
+    const numbers = [];
+    const mine = { opened, buttons: new Map() };
+    const update = () => {
+      if (menu !== mine) return;
+      const handlers = [];
+      const content = build(render(), handlers);
+      // `render` may have closed this menu or opened another.
+      if (menu !== mine) return;
+      const buttons = new Map();
+      handlers.forEach(({ told, onPress }, place) => {
+        numbers[place] ??= ++lastButton;
+        told.id = numbers[place];
+        buttons.set(told.id, onPress);
+      });
+      ask("ui.menu", { opened, anchor: Number(anchor[1]), content });
+      mine.buttons = buttons;
+    };
+    const before = menu;
+    menu = mine;
+    try {
+      update();
+    } catch (error) {
+      menu = before;
+      throw error;
+    }
+    return {
+      update,
+      close() {
+        if (menu !== mine) return;
+        menu = null;
+        ask("ui.menu.close", {});
+      },
+    };
+  };
+
+  // A slot is one line: rows fold into it.
+  const flatten = (node, items, handlers) => {
+    if (node === null || node === undefined) return;
+    check(node, FIELDS);
     if (node.type === "row") {
       for (const child of node.children) flatten(child, items, handlers);
     } else if (node.type === "text") {
@@ -92,15 +175,24 @@
     };
   };
 
+  const call = (handler, source) => {
+    try {
+      handler(Object.freeze({ source }));
+    } catch (error) {
+      log(ERROR)(`a button's handler threw: ${error}`);
+    }
+  };
+
   const press = (button) => {
+    const inMenu = menu?.buttons.get(button);
+    if (inMenu !== undefined) {
+      call(inMenu, `menu:${button}`);
+      return;
+    }
     for (const buttons of slots.values()) {
       const handler = buttons.get(button);
       if (handler === undefined) continue;
-      try {
-        handler(Object.freeze({ source: `button:${button}` }));
-      } catch (error) {
-        log(ERROR)(`onPress threw: ${error}`);
-      }
+      call(handler, `button:${button}`);
       return;
     }
   };
@@ -130,7 +222,7 @@
     },
     log: Object.freeze({ info: log(INFO), warn: log(WARN), error: log(ERROR) }),
     icons: Object.freeze({ replace: missing("icons.replace") }),
-    ui: Object.freeze({ slot, menu: missing("ui.menu") }),
+    ui: Object.freeze({ slot, menu: openMenu }),
     settings: Object.freeze({ get: missing("settings.get") }),
     storage: Object.freeze({
       get: missing("storage.get"),
@@ -144,6 +236,13 @@
     const fields = JSON.parse(data);
     if (event === "press") {
       press(fields.button);
+      return "{}";
+    }
+    if (event === "menuClosed") {
+      if (menu?.opened === fields.opened) {
+        menu = null;
+        ask("ui.menu.close", {});
+      }
       return "{}";
     }
     let keep = false;

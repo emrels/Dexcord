@@ -8,6 +8,7 @@ mod motion;
 mod paint;
 pub mod palette;
 pub mod panels;
+pub mod popup;
 pub mod quad;
 mod rows;
 pub mod rules;

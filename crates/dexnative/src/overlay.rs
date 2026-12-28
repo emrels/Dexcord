@@ -14,6 +14,7 @@ use crate::builds::Build;
 use crate::ui::frame::FrameExtent;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::panels::Panels;
+use crate::ui::popup::Popups;
 use crate::ui::quad::Rect;
 use crate::ui::slots::Slots;
 use crate::ui::text::TextPainter;
@@ -34,7 +35,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub use retheme::set_theme;
-pub use scenes::{set_scenes, take_presses};
+pub use scenes::{set_scenes, take_presses, wait_for_press};
 pub use window::has_window;
 
 type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
@@ -56,6 +57,7 @@ struct State {
     menu: Menu,
     panels: Panels,
     slots: Slots,
+    popups: Popups,
     /// Nothing lay over plugins' title bar items in the last frame.
     items_reachable: bool,
     text: TextPainter,
@@ -63,6 +65,8 @@ struct State {
     last_frame: Instant,
     /// The menu took a left button press whose release is still to come.
     pressed: bool,
+    /// The release of another button whose press closed a plugin's menu.
+    swallowed: Option<u32>,
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
@@ -154,11 +158,13 @@ pub fn install(
             menu,
             panels: Panels::default(),
             slots: Slots::default(),
+            popups: Popups::default(),
             items_reachable: false,
             text,
             on_action: Box::new(on_action),
             last_frame: Instant::now(),
             pressed: false,
+            swallowed: None,
         }))
         .map_err(|_| failed("menu already installed"))?;
     WINDOW.store(window.0 as isize, Relaxed);

@@ -4,6 +4,11 @@
 use crate::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 
+mod popup;
+
+use popup::check_node;
+pub use popup::{Popup, PopupNode};
+
 /// Longest scene a plugin may hand over, in bytes.
 pub const MAX_SCENE_BYTES: usize = 64 * 1024;
 const MAX_PANELS: usize = 8;
@@ -14,6 +19,11 @@ const MAX_SLOT_ITEMS: usize = 8;
 const MAX_LABEL: usize = 32;
 /// What a press on a button of a slot is reported under, in place of a panel.
 pub const TITLE_BAR_SLOT: &str = "titleBar";
+/// What a press inside a plugin's menu is reported under.
+pub const MENU_PRESS: &str = "menu";
+/// What a menu closed by the user is reported under, with its opening number
+/// in place of a button.
+pub const MENU_CLOSED: &str = "menuClosed";
 const MAX_ITEMS: usize = 256;
 const MAX_TEXT: usize = 200;
 /// Largest length or offset, in logical pixels.
@@ -29,6 +39,8 @@ pub struct Scene {
     pub styles: Vec<StyleRule>,
     #[serde(default)]
     pub slots: Vec<Slot>,
+    #[serde(default)]
+    pub menu: Option<Popup>,
 }
 
 /// Room in Discord's title bar, after its back and forward arrows, holding
@@ -189,6 +201,9 @@ impl Scene {
                 }
             }
         }
+        if let Some(menu) = &scene.menu {
+            check_node(&menu.content, 1, &mut 0)?;
+        }
         if scene.panels.iter().map(|p| p.items.len()).sum::<usize>() > MAX_ITEMS {
             return refuse("more than 256 items");
         }
@@ -291,6 +306,8 @@ pub struct PluginScene {
     pub styles: Vec<StyleRule>,
     #[serde(default)]
     pub slots: Vec<Slot>,
+    #[serde(default)]
+    pub menu: Option<Popup>,
 }
 
 /// A button the user pressed.

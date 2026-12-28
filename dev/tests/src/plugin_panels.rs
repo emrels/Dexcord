@@ -19,6 +19,7 @@ fn scene(json: &str) -> Panels {
         panels: Scene::parse(json).unwrap().panels,
         styles: Vec::new(),
         slots: Vec::new(),
+        menu: None,
     }]);
     panels
 }

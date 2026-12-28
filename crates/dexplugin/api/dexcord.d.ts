@@ -2,9 +2,9 @@
 //
 // Implemented so far: `on` for messageCreate, messageUpdate and messageDelete
 // (with `keep`; `message` and `previousContent` are not filled), `style`,
-// `log`, and `ui.slot("titleBar")` with `button` (label and onPress only),
-// `text` and `row`. Everything else throws "not available yet". Only `.js`
-// files run.
+// `log`, `ui.slot("titleBar")` with `button` (label and onPress only), `text`
+// and `row`, and `ui.menu` with all nodes but `input` (no colours or sizes).
+// Everything else throws "not available yet". Only `.js` files run.
 // docs/plugin-api.md says how to run a plugin.
 // A plugin is a folder holding `dexcord-plugin.toml` and readable TypeScript or
 // JavaScript source. It runs in a sandbox outside Discord. It reacts to events
@@ -223,9 +223,11 @@ export interface Interface {
   slot(slot: Slot, render: () => Node | null): SlotHandle;
 
   /**
-   * Open a menu next to the button that was pressed. One menu is open at a
-   * time, across all plugins: opening one closes the other, as does pressing
-   * outside it or Escape. Permission: `interface`.
+   * Open a menu next to the button that was pressed. Call it from that press:
+   * a menu that no press of its button just asked for is not shown, and one
+   * press opens at most one. One menu is open at a time, across all plugins:
+   * opening one closes the other, as does pressing outside it or Escape.
+   * Permission: `interface`.
    */
   menu(anchor: PressEvent, render: () => Node): MenuHandle;
 }
@@ -264,8 +266,8 @@ export interface PressEvent {
 
 /**
  * What a slot or menu shows. Plain objects; there are no other kinds. Lengths
- * are logical pixels: `gap` is 4, `padding` 0 and text `size` 14 unless set.
- * `icon` is one of Discord's icon names, as in `Icons.replace`.
+ * are logical pixels: `gap` and `padding` are 0 unless set. `icon` is one of
+ * Discord's icon names, as in `Icons.replace`.
  */
 export type Node =
   | { type: "row" | "column"; gap?: number; padding?: number; background?: Color; children: Node[] }

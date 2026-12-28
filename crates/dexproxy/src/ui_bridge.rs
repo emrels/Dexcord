@@ -73,6 +73,9 @@ fn create(name: &str) -> DexResult<NamedPipeServer> {
     Ok(server?)
 }
 
+/// How long a reply waits for plugins to handle the presses it answers.
+const PRESS_WAIT: Duration = Duration::from_millis(50);
+
 async fn answer(
     server: &mut NamedPipeServer,
     interceptor: &Arc<PluginProxyInterceptor>,
@@ -89,10 +92,23 @@ async fn answer(
             return Ok(());
         }
         let request: UiRequest = serde_json::from_str(&line)?;
-        // Not awaited: a busy plugin must not hold up the others' panels.
-        for event in request.events {
-            let interceptor = interceptor.clone();
-            tokio::spawn(async move { interceptor.ui_event(&event).await });
+        let handled: Vec<_> = request
+            .events
+            .into_iter()
+            .map(|event| {
+                let interceptor = interceptor.clone();
+                tokio::spawn(async move { interceptor.ui_event(&event).await })
+            })
+            .collect();
+        // What a press changes usually fits in this reply. A busy plugin is
+        // not waited for, so it cannot hold up the others' panels.
+        if !handled.is_empty() {
+            let _ = tokio::time::timeout(PRESS_WAIT, async {
+                for event in handled {
+                    let _ = event.await;
+                }
+            })
+            .await;
         }
         let reply = UiReply {
             scenes: interceptor.scenes().await,
