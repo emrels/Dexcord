@@ -9,14 +9,14 @@
 use super::quad::Rect;
 
 const QUAD: u32 = 3;
-const ICON: u32 = 6;
-const IMAGE: u32 = 8;
+pub(super) const ICON: u32 = 6;
+pub(super) const IMAGE: u32 = 8;
 /// How far into the button something may reach without covering it.
 const EDGE: f32 = 4.0;
 /// Least alpha of a quad that hides what is under it, such as the backdrop of
 /// a dialog. Discord washes parts of the window more faintly than this without
 /// covering anything in the title bar.
-const COVERING: f32 = 0.4;
+pub(super) const COVERING: f32 = 0.4;
 
 /// Follows one frame, primitive by primitive, in the order they are painted.
 /// Everything is in device pixels; the sizes it looks for grow with the scale.
@@ -92,8 +92,8 @@ impl TitleBar {
         if kind == ICON {
             self.found |= self.is_bar_button(&field);
         } else if self.found {
-            self.covered |= self.covers(self.button, kind, &field, COVERING);
-            self.items_covered |= self.covers(self.items, kind, &field, COVERING);
+            self.covered |= covers(self.button, kind, &field, COVERING, self.scale);
+            self.items_covered |= covers(self.items, kind, &field, COVERING, self.scale);
         }
     }
 
@@ -105,7 +105,7 @@ impl TitleBar {
         }
         if kind == ICON && self.is_bar_button(&field) {
             self.anchored = true;
-        } else if !self.covers(self.button, kind, &field, 0.0) {
+        } else if !covers(self.button, kind, &field, 0.0, self.scale) {
             return;
         }
         // What was painted before the bar's buttons is the bar itself.
@@ -123,45 +123,51 @@ impl TitleBar {
             && icon.y + icon.h <= 32.0 * scale
             && (16.0 * scale..=20.0 * scale).contains(&icon.w)
     }
+}
 
-    /// Whether this is a quad at least `alpha` opaque, or an image, lying over
-    /// `place`.
-    fn covers(&self, place: Rect, kind: u32, field: &impl Fn(usize) -> f32, alpha: f32) -> bool {
-        let rect = |at: usize| Rect::new(field(at), field(at + 4), field(at + 8), field(at + 12));
-        match kind {
-            QUAD => {
-                // Solid background alpha, or that of either gradient stop.
-                let gradient = field(0x30).to_bits() != 0;
-                let opacity = if gradient {
-                    field(0x58).max(field(0x6c))
-                } else {
-                    field(0x44)
-                };
-                opacity >= alpha && self.over(place, rect(0x10), rect(0x20))
-            }
-            IMAGE => self.over(place, rect(0x38), rect(0x48)),
-            _ => false,
+/// Whether this is a quad at least `alpha` opaque, or an image, lying over
+/// `place`, all in device pixels of a window drawn at `scale`.
+pub(super) fn covers(
+    place: Rect,
+    kind: u32,
+    field: &impl Fn(usize) -> f32,
+    alpha: f32,
+    scale: f32,
+) -> bool {
+    let rect = |at: usize| Rect::new(field(at), field(at + 4), field(at + 8), field(at + 12));
+    match kind {
+        QUAD => {
+            // Solid background alpha, or that of either gradient stop.
+            let gradient = field(0x30).to_bits() != 0;
+            let opacity = if gradient {
+                field(0x58).max(field(0x6c))
+            } else {
+                field(0x44)
+            };
+            opacity >= alpha && over(place, rect(0x10), rect(0x20), scale)
         }
+        IMAGE => over(place, rect(0x38), rect(0x48), scale),
+        _ => false,
     }
+}
 
-    /// Whether a primitive with these bounds and content mask reaches over
-    /// `place`.
-    fn over(&self, place: Rect, bounds: Rect, mask: Rect) -> bool {
-        // A window's own masks never start outside it. One that does belongs
-        // to a layer drawn with coordinates of its own, as in the chat of a
-        // voice channel, and says nothing about the title bar.
-        if mask.x < 0.0 || mask.y < 0.0 {
-            return false;
-        }
-        let edge = EDGE * self.scale;
-        let left = bounds.x.max(mask.x).max(place.x + edge);
-        let right = (bounds.x + bounds.w)
-            .min(mask.x + mask.w)
-            .min(place.x + place.w - edge);
-        let top = bounds.y.max(mask.y).max(place.y + edge);
-        let bottom = (bounds.y + bounds.h)
-            .min(mask.y + mask.h)
-            .min(place.y + place.h - edge);
-        left < right && top < bottom
+/// Whether a primitive with these bounds and content mask reaches over
+/// `place`.
+fn over(place: Rect, bounds: Rect, mask: Rect, scale: f32) -> bool {
+    // A window's own masks never start outside it. One that does belongs to a
+    // layer drawn with coordinates of its own, as in the chat of a voice
+    // channel, and says nothing about what is under it.
+    if mask.x < 0.0 || mask.y < 0.0 {
+        return false;
     }
+    let edge = EDGE * scale;
+    let left = bounds.x.max(mask.x).max(place.x + edge);
+    let right = (bounds.x + bounds.w)
+        .min(mask.x + mask.w)
+        .min(place.x + place.w - edge);
+    let top = bounds.y.max(mask.y).max(place.y + edge);
+    let bottom = (bounds.y + bounds.h)
+        .min(mask.y + mask.h)
+        .min(place.y + place.h - edge);
+    left < right && top < bottom
 }

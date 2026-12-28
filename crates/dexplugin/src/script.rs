@@ -8,7 +8,7 @@ use crate::capability::Permission;
 use crate::manifest::PluginManifest;
 use crate::settings::validate_against_schema;
 use crate::storage::Storage;
-use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, StyleRule, Target};
+use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, SlotPlace, StyleRule, Target};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -38,7 +38,7 @@ pub(crate) struct Script {
     events: BTreeSet<String>,
     /// Its style rules by the number the engine gave each, oldest first.
     rules: BTreeMap<u64, StyleRule>,
-    /// What it has in the title bar, by the number of each slot.
+    /// What it has in Discord's rows, by the number of each slot.
     slots: BTreeMap<u64, Slot>,
     menu: Option<Popup>,
 }
@@ -58,7 +58,12 @@ enum Request {
     #[serde(rename = "style.remove")]
     StyleRemove { id: u64 },
     #[serde(rename = "ui.slot")]
-    SlotSet { id: u64, items: Vec<SlotItem> },
+    SlotSet {
+        id: u64,
+        #[serde(default)]
+        place: SlotPlace,
+        items: Vec<SlotItem>,
+    },
     #[serde(rename = "ui.remove")]
     SlotRemove { id: u64 },
     #[serde(rename = "ui.menu")]
@@ -212,12 +217,12 @@ impl Script {
                 self.rules.remove(&id);
                 Ok(Effect::Show(self.scene()))
             }
-            Request::SlotSet { id, items } => {
+            Request::SlotSet { id, place, items } => {
                 self.require(Permission::Interface)?;
                 if !self.slots.contains_key(&id) && self.slots.len() >= MAX_SLOTS {
                     return Err("a plugin has at most 4 slots".to_string());
                 }
-                let slot = Slot { items };
+                let slot = Slot { place, items };
                 let one = Scene {
                     slots: vec![slot.clone()],
                     ..Scene::default()

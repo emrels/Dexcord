@@ -11,6 +11,7 @@ mod window;
 
 use crate::audio;
 use crate::builds::Build;
+use crate::ui::composer::Composers;
 use crate::ui::frame::FrameExtent;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::panels::Panels;
@@ -19,13 +20,14 @@ use crate::ui::quad::Rect;
 use crate::ui::slots::Slots;
 use crate::ui::text::TextPainter;
 use crate::ui::titlebar::TitleBar;
+use dexcore::scene::SlotPlace;
 use dexcore::{DexError, DexResult};
 use input::window_proc;
 use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
 use retheme::{forward, turn_theme};
 use retour::RawDetour;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 use window::{client_size, main_window, scale};
@@ -57,6 +59,9 @@ struct State {
     menu: Menu,
     panels: Panels,
     slots: Slots,
+    /// Plugins' items at the message boxes, and where they can be pressed.
+    composer: Slots,
+    composer_reach: Vec<Rect>,
     popups: Popups,
     /// Nothing lay over plugins' title bar items in the last frame.
     items_reachable: bool,
@@ -70,7 +75,7 @@ struct State {
 }
 
 static STATE: OnceCell<Mutex<State>> = OnceCell::new();
-static DETOURS: OnceCell<[RawDetour; 6]> = OnceCell::new();
+static DETOURS: OnceCell<[RawDetour; 7]> = OnceCell::new();
 static INSERT: AtomicUsize = AtomicUsize::new(0);
 static PUSH: AtomicUsize = AtomicUsize::new(0);
 static DRAW_ROOTS: AtomicUsize = AtomicUsize::new(0);
@@ -96,6 +101,8 @@ thread_local! {
     static EXTENT: Cell<FrameExtent> = Cell::default();
     /// What the frame being painted shows of the title bar.
     static TITLE_BAR: Cell<TitleBar> = Cell::default();
+    /// The message boxes with room for plugins' items.
+    static COMPOSERS: RefCell<Composers> = RefCell::default();
     /// The layer to file what is being inserted under, in place of the one
     /// GPUI picked.
     static LAYER: Cell<Option<u32>> = const { Cell::new(None) };
@@ -106,6 +113,17 @@ thread_local! {
     static ITEMS: Cell<Rect> = const { Cell::new(Rect::new(0.0, 0.0, 0.0, 0.0)) };
     /// The width of that room, in logical pixels.
     static WIDTH: Cell<f32> = const { Cell::new(0.0) };
+    /// The width of the room asked for at each message box.
+    static COMPOSER_WIDTH: Cell<f32> = const { Cell::new(0.0) };
+}
+
+/// Note where a message box's row and the room in it are.
+fn place_composer(key: u64, row: Rect, room: Rect) {
+    COMPOSERS.with(|composers| {
+        if let Ok(mut composers) = composers.try_borrow_mut() {
+            composers.place(key, row, room);
+        }
+    });
 }
 
 fn failed(message: impl std::fmt::Display) -> DexError {
@@ -134,6 +152,7 @@ pub fn install(
     let compute_style = base + build.compute_style;
     let request_layout = base + build.request_layout;
     let layout_bounds = base + build.layout_bounds;
+    let window_bounds = base + build.window_layout_bounds;
 
     for (address, expected) in [
         (draw_roots, build.draw_roots_prologue),
@@ -144,6 +163,7 @@ pub fn install(
         (compute_style, build.compute_style_prologue),
         (request_layout, build.request_layout_prologue),
         (layout_bounds, build.layout_bounds_prologue),
+        (window_bounds, build.window_layout_bounds_prologue),
     ] {
         // SAFETY: the address lies in the code of the hash-verified executable.
         let actual = unsafe { std::slice::from_raw_parts(address as *const u8, expected.len()) };
@@ -158,6 +178,8 @@ pub fn install(
             menu,
             panels: Panels::default(),
             slots: Slots::default(),
+            composer: Slots::new(SlotPlace::Composer),
+            composer_reach: Vec::new(),
             popups: Popups::default(),
             items_reachable: false,
             text,
@@ -203,10 +225,16 @@ pub fn install(
             slot_layout::on_request_layout as slot_layout::RequestFn as *const (),
         )
         .map_err(failed)?;
+        let bounds_detour = RawDetour::new(
+            window_bounds as *const (),
+            slot_layout::on_window_layout_bounds as slot_layout::WindowBoundsFn as *const (),
+        )
+        .map_err(failed)?;
         slot_layout::install(
             build,
             base,
             layout_detour.trampoline() as *const () as usize,
+            bounds_detour.trampoline() as *const () as usize,
         );
         WINDOW_DRAW.store(window_detour.trampoline() as *const () as usize, Relaxed);
         INSERT.store(insert_detour.trampoline() as *const () as usize, Relaxed);
@@ -219,6 +247,7 @@ pub fn install(
             window_detour,
             style_detour,
             layout_detour,
+            bounds_detour,
         ]
     };
     DETOURS.get_or_init(|| detours);
@@ -274,6 +303,11 @@ unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -
         let mut bar = TITLE_BAR.get();
         bar.observe(kind, field);
         TITLE_BAR.set(bar);
+        COMPOSERS.with(|composers| {
+            if let Ok(mut composers) = composers.try_borrow_mut() {
+                composers.observe(kind, field);
+            }
+        });
     }
     // SAFETY: forwards GPUI's own arguments.
     unsafe { forward(scene, primitive) }
@@ -290,6 +324,11 @@ unsafe extern "system-unwind" fn on_push(scene: usize, primitive: *const u8, ord
         let mut bar = TITLE_BAR.get();
         bar.filed(kind, order, field);
         TITLE_BAR.set(bar);
+        COMPOSERS.with(|composers| {
+            if let Ok(mut composers) = composers.try_borrow_mut() {
+                composers.filed(kind, order, field);
+            }
+        });
     }
     let order = LAYER.get().unwrap_or(order);
     // SAFETY: published by `install` before the detour was enabled.
@@ -317,6 +356,11 @@ unsafe extern "system-unwind" fn on_draw_roots(
         let button = Menu::button_in(width / scale).scaled(scale);
         let bar = TitleBar::new(width, button).with_scale(scale);
         TITLE_BAR.set(bar.with_items(ITEMS.get().scaled(scale)));
+        COMPOSERS.with(|composers| {
+            if let Ok(mut composers) = composers.try_borrow_mut() {
+                composers.begin(scale);
+            }
+        });
     }
     // A panic of ours must not unwind into Discord.
     let _ = std::panic::catch_unwind(turn_theme);

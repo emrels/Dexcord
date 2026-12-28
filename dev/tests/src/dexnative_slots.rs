@@ -2,7 +2,7 @@
 //! and what a press lands on.
 
 use crate::dexnative_menu::painter;
-use dexcore::scene::{PluginScene, Scene, UiEvent};
+use dexcore::scene::{PluginScene, Scene, SlotPlace, UiEvent};
 use dexnative::ui::quad::Rect;
 use dexnative::ui::slots::Slots;
 
@@ -85,4 +85,46 @@ fn a_slot_cannot_crowd_the_title_bar() {
     ] {
         assert!(Scene::parse(&json).is_err(), "{json}");
     }
+}
+
+#[test]
+fn a_composer_slot_is_apart_from_the_title_bar_s() {
+    let json = r#"{"slots":[{"place":"composer","items":[{"type":"button","id":1,"label":"Box"}]},
+        {"items":[{"type":"button","id":2,"label":"Bar"}]}]}"#;
+    let scene = Scene::parse(json).unwrap();
+    let scenes = [PluginScene {
+        plugin: "demo".to_string(),
+        panels: Vec::new(),
+        styles: Vec::new(),
+        slots: scene.slots,
+        menu: None,
+    }];
+    let mut composer = Slots::new(SlotPlace::Composer);
+    composer.set_scenes(&scenes, &painter());
+    composer.set_shown(true);
+    let width = composer.width();
+    // Two message boxes, as with a thread open beside its channel.
+    composer.place_all([
+        Rect::new(600.0, 708.0, width, 18.0),
+        Rect::new(900.0, 708.0, width, 18.0),
+    ]);
+    for x in [610.0, 910.0] {
+        let press = UiEvent {
+            plugin: "demo".to_string(),
+            panel: "composer".to_string(),
+            button: "1".to_string(),
+        };
+        assert_eq!(composer.click(x, 705.0), Some(press), "{x}");
+    }
+    assert_eq!(composer.button("demo", 2), None);
+    // As high as Discord's own buttons there.
+    assert_eq!(composer.button("demo", 1).unwrap().h, 32.0);
+
+    let mut bar = Slots::default();
+    bar.set_scenes(&scenes, &painter());
+    bar.set_shown(true);
+    bar.place(Some(Rect::new(600.0, 8.0, bar.width(), 16.0)));
+    assert_eq!(bar.click(610.0, 16.0).unwrap().button, "2");
+
+    assert!(Scene::parse(r#"{"slots":[{"place":"userPanel","items":[]}]}"#).is_err());
 }

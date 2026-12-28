@@ -169,6 +169,8 @@ fn plugin_button(state: &State, x: f32, y: f32) -> Option<UiEvent> {
         return state.popups.click(x, y);
     }
     let slot = state.slots.click(x, y).filter(|_| state.items_reachable);
+    let reach = state.composer_reach.iter().any(|area| area.contains(x, y));
+    let slot = slot.or_else(|| state.composer.click(x, y).filter(|_| reach));
     state.panels.click(x, y).or(slot)
 }
 
@@ -295,7 +297,8 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             if !menu_open {
                 let panel = state.panels.pointer_moved(x, y);
                 let popup = state.popups.pointer_moved(x, y);
-                if state.slots.pointer_moved(x, y) || panel || popup {
+                let composer = state.composer.pointer_moved(x, y);
+                if state.slots.pointer_moved(x, y) || composer || panel || popup {
                     request_frame();
                 }
             }

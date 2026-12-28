@@ -48,6 +48,10 @@ pub struct Build {
     /// `TaffyLayoutEngine::layout_bounds`, called to learn where it landed.
     pub layout_bounds: usize,
     pub layout_bounds_prologue: [u8; 16],
+    /// `Window::layout_bounds`, hooked to learn where a message box's buttons
+    /// are in the window.
+    pub window_layout_bounds: usize,
+    pub window_layout_bounds_prologue: [u8; 16],
     /// Offsets in `Window` of its layout engine and of the stack of ids around
     /// the element being laid out.
     pub layout_engine: usize,
@@ -99,6 +103,11 @@ pub const VERIFIED_BUILDS: &[Build] = &[Build {
     layout_bounds_prologue: [
         0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec, 0xd8, 0x00, 0x00, 0x00,
         0x44,
+    ],
+    window_layout_bounds: 0x0b95_b6d0,
+    window_layout_bounds_prologue: [
+        0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xa0, 0x00, 0x00, 0x00, 0x44, 0x0f, 0x29, 0xa4, 0x24,
+        0x90,
     ],
     layout_engine: 0x2988,
     id_stack: 0x3c60,

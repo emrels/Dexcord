@@ -148,10 +148,12 @@
   };
 
   const slot = (name, render) => {
-    if (name === "composer" || name === "userPanel") {
+    if (name === "userPanel") {
       throw new Error(`the slot "${name}" is not available yet`);
     }
-    if (name !== "titleBar") throw new Error(`there is no slot "${name}"`);
+    if (name !== "titleBar" && name !== "composer") {
+      throw new Error(`there is no slot "${name}"`);
+    }
     if (typeof render !== "function") throw new TypeError("slot() needs a function");
     const id = ++lastSlot;
     let removed = false;
@@ -169,7 +171,7 @@
         items[at].id = numbers[place];
         buttons.set(numbers[place], onPress);
       });
-      ask("ui.slot", { id, items });
+      ask("ui.slot", { id, place: name, items });
       slots.set(id, buttons);
     };
     update();

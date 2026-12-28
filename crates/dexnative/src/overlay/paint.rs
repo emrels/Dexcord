@@ -3,8 +3,8 @@
 
 use super::window::{client_size, scale};
 use super::{
-    retheme, scenes, slot_layout, InsertFn, State, EXTENT, INSERT, ITEMS, LAYER, MOVING, PAINTED,
-    ROOM, SCENE, STATE, TITLE_BAR, WIDTH,
+    retheme, scenes, slot_layout, InsertFn, State, COMPOSERS, COMPOSER_WIDTH, EXTENT, INSERT,
+    ITEMS, LAYER, MOVING, PAINTED, ROOM, SCENE, STATE, TITLE_BAR, WIDTH,
 };
 use crate::ui::quad::{Primitive, Quad, Rect};
 use parking_lot::Mutex;
@@ -17,8 +17,13 @@ pub(super) fn begin_slots(window: usize) {
     if let Some(mut state) = STATE.get().and_then(Mutex::try_lock) {
         scenes::refresh(&mut state);
         WIDTH.set(state.slots.width());
+        COMPOSER_WIDTH.set(state.composer.width());
+        if state.composer.width() == 0.0 {
+            state.composer_reach.clear();
+            COMPOSERS.with(|composers| composers.borrow_mut().clear());
+        }
     }
-    slot_layout::begin_frame(window, WIDTH.get());
+    slot_layout::begin_frame(window, WIDTH.get(), COMPOSER_WIDTH.get());
 }
 
 /// Append the menu to the frame just drawn, if it is the main window's.
@@ -52,6 +57,8 @@ pub(super) fn paint_frame() {
         menu,
         panels,
         slots,
+        composer,
+        composer_reach,
         popups,
         text,
         items_reachable,
@@ -72,9 +79,22 @@ pub(super) fn paint_frame() {
     }
     slots.set_shown(bar.shown());
     ITEMS.set(slots.area());
-    let beside = popups
-        .anchor()
-        .and_then(|(plugin, button)| slots.button(plugin, button));
+    // Only the message boxes this frame showed have their items.
+    let boxes = COMPOSERS.with(|composers| composers.borrow_mut().finish().to_vec());
+    composer.place_all(boxes.iter().map(|shown| shown.room()));
+    composer.set_shown(true);
+    composer_reach.clear();
+    composer_reach.extend(
+        boxes
+            .iter()
+            .filter(|shown| shown.reachable())
+            .map(|shown| shown.area()),
+    );
+    let beside = popups.anchor().and_then(|(plugin, button)| {
+        slots
+            .button(plugin, button)
+            .or_else(|| composer.button(plugin, button))
+    });
     popups.arrange(beside, (width / scale, height / scale), text);
     let mut quads: Vec<Quad> = Vec::new();
     // The menu goes on top of the plugins' panels.
@@ -83,6 +103,14 @@ pub(super) fn paint_frame() {
     // Plugins' items are of the title bar, as the closed button is.
     slots.paint(text, &mut quads);
     let ours = quads.len();
+    // The items of each message box are on the layer of its own buttons; the
+    // ranges end where the next begins.
+    let mut beside_boxes = Vec::new();
+    for (index, shown) in boxes.iter().enumerate() {
+        composer.paint_room(index, text, &mut quads);
+        beside_boxes.push((quads.len(), shown.layer()));
+    }
+    let composed = quads.len();
     // A plugin's menu is over everything but Dexcord's own. Without the bar it
     // hangs from, as in full screen, it is closed: an unseen menu must not take
     // input.
@@ -105,6 +133,10 @@ pub(super) fn paint_frame() {
         LAYER.set(match index {
             _ if index < under => None,
             _ if index < ours => bar.layer(),
+            _ if index < composed => beside_boxes
+                .iter()
+                .find(|(end, _)| index < *end)
+                .and_then(|(_, layer)| *layer),
             _ if index < popped => None,
             _ => layer,
         });

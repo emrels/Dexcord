@@ -7,7 +7,7 @@ use super::quad::{Hsla, Quad, Rect};
 use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, TRACK, WHITE};
 use super::text::TextPainter;
 use dexcore::scene::{
-    PluginScene, Popup, PopupNode, UiEvent, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT,
+    PluginScene, Popup, PopupNode, UiEvent, COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT,
 };
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -55,7 +55,7 @@ pub struct Popups {
     /// The latest opening seen of each plugin that has one, so that a menu the
     /// user closed does not come back.
     seen: HashMap<String, u64>,
-    /// The last title bar button the user pressed, which alone may open a menu,
+    /// The last button of a slot the user pressed, which alone may open a menu,
     /// and only once: a plugin cannot put one in the way on its own.
     asked: Option<(String, u64, Instant)>,
     pointer: (f32, f32),
@@ -64,7 +64,7 @@ pub struct Popups {
 impl Popups {
     /// Note that the user pressed a plugin's button.
     pub fn pressed(&mut self, press: &UiEvent) {
-        if press.panel != TITLE_BAR_SLOT {
+        if press.panel != TITLE_BAR_SLOT && press.panel != COMPOSER_SLOT {
             return;
         }
         if let Ok(button) = press.button.parse() {
@@ -147,9 +147,15 @@ impl Popups {
             .min(view.0 - 2.0 * EDGE);
         let height = (content.1 + TAG + 2.0 * EDGE).min(view.1 - TITLE_BAR - EDGE);
         let x = anchor.x.min(view.0 - width - EDGE).max(EDGE);
-        let y = (anchor.y + anchor.h + DROP)
-            .min(view.1 - height)
-            .max(TITLE_BAR);
+        // Under its button, or over it where the window ends too soon, as at
+        // the message box.
+        let under = anchor.y + anchor.h + DROP;
+        let over = anchor.y - DROP - height;
+        let y = if under + height > view.1 && over >= TITLE_BAR {
+            over
+        } else {
+            under.min(view.1 - height).max(TITLE_BAR)
+        };
         shown.area = Rect::new(x, y, width.max(0.0), height.max(0.0));
         let inner = Rect::new(x + EDGE, y + TAG + EDGE, width - 2.0 * EDGE, content.1);
         place(&shown.popup.content, inner, text, &mut shown.items);
