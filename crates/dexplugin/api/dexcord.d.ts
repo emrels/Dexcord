@@ -3,7 +3,7 @@
 // Implemented so far: `on` for messageCreate, messageUpdate, messageDelete
 // (with `keep`; `message` and `previousContent` are not filled) and
 // messageSend, `style`,
-// `log`, `settings`, `ui.slot("titleBar")` with `button` (label and onPress
+// `log`, `settings`, `ui.slot` in the title bar and composer with `button` (label and onPress
 // only), `text` and `row`, `ui.menu` with all nodes but `input` (no colours
 // or sizes), and `storage`.
 // Everything else throws "not available yet". A `.ts` file runs with its types
@@ -240,17 +240,20 @@ export interface Interface {
 }
 
 /**
- * Where Dexcord can make room. Only `titleBar` works; the other two are
- * planned and may change.
+ * Where Dexcord can make room. `titleBar` and `composer` work; `userPanel` is
+ * planned and may change. A plugin has at most 4 slots of 8 items with labels
+ * of 32 characters.
  */
 export type Slot =
   /**
-   * In the title bar, after the back and forward arrows: one line 24 high. A
-   * plugin has at most 4 slots of 8 items with labels of 32 characters, and all
+   * In the title bar, after the back and forward arrows: one line 24 high. All
    * plugins share 320 of width.
    */
   | "titleBar"
-  /** Beside the message box. */
+  /**
+   * In the message box, after its own buttons: one line 32 high. All plugins
+   * share 160 of width, which the box gives up.
+   */
   | "composer"
   /** In the panel with the user's name, at the bottom left. */
   | "userPanel";
