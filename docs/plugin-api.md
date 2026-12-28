@@ -41,11 +41,25 @@ export default plugin;
 | Member | Permission | Notes |
 |--------|------------|-------|
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion. `message` and `previousContent` are not filled yet |
+| `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar", render)` | `interface` | Buttons and text after the title bar's arrows. See below |
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
-| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` writes is thrown away |
+| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` or `outgoing` writes is thrown away |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
+
+**A message on its way out**
+
+```js
+export default (dx) => {
+  dx.on("messageSend", (draft) => {
+    if (draft.content.includes("password")) draft.cancel();
+    else draft.content = draft.content.replace(":shrug:", "¯\\_(ツ)_/¯");
+  });
+};
+```
+
+The handler is called while Discord waits, for a new message, an edit and the first message of a new forum post, with `channelId`, `editing` and `content` (empty for attachments or a sticker alone). Setting `content` changes what is sent; `cancel()` sends nothing, and Discord shows the message as failed or does not save the edit. It sees nothing else of the request and cannot send anything by itself. **It can still leak**: it remembers what it has been shown and can put that, or a link carrying it, into a later message of yours, which the people of that channel read and Discord fetches for a preview. Give `outgoing` only to a plugin whose code you trust. It works without the native layer. A handler that throws or runs out of its budget changes nothing, and **the message goes out as it was**: do not rely on a plugin to keep something secret. A request whose body is not JSON is sent without asking.
 
 **Settings**
 
@@ -103,13 +117,13 @@ export default (dx) => {
 
 A menu opens from the press of a title bar button and hangs under it, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. `input`, colours, sizes and submenus are not available yet. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
 
-Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `outgoing`, `storage` or `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
+Everything else in `dexcord.d.ts` throws "not available yet", and a manifest that asks for `storage` or `network` is refused. TypeScript is not run yet: write `.js` (the JSDoc line above lets an editor check it), or compile with `tsc`.
 
 **How it behaves**
 
 - A plugin never sees a Gateway frame or changes one. Dexcord reads the frame, calls the handlers with the fields of the event, and drops a deletion itself when one of them kept the message.
 - Handlers are synchronous. One that throws keeps nothing; rules it had already added stay. An `async` handler counts as returned at its first `await`, so what it asked before that stands even if it fails later. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered, and after three failures in a row it stays stopped.
-- With several plugins, they are called in turn: once one has kept a message, those after it are not told of that deletion.
+- With several plugins, they are called in turn, in the order of their names: once one has kept a message, those after it are not told of that deletion; a message one has changed reaches the next as changed, and one it cancelled reaches no other.
 - Only the file named by `main` is read. It cannot `import` another, and it has no files, network, environment or timers.
 
 **Running one**: build the engine once with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs), then `dexcli plugin install plugins/dexcord-keep-deleted` and `dexcli plugin enable dexcord-keep-deleted`.

@@ -8,6 +8,7 @@ use dexplugin::capability::Capability;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
 use dexplugin::runtime::{PluginInstance, PluginRuntime, GATEWAY_MESSAGE_EXPORT};
+use dexproxy::{PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction};
 
 fn manifest(permissions: &str, rest: &str) -> dexcore::DexResult<PluginManifest> {
     let dir = tempfile::tempdir().unwrap();
@@ -584,4 +585,118 @@ fn a_manifest_cannot_fill_the_menu_with_settings() {
     for bad in [many, long] {
         assert!(manifest("", &bad).is_err());
     }
+}
+
+#[test]
+fn outgoing_asks_for_the_requests() {
+    let manifest = manifest(r#""outgoing""#, "").unwrap();
+    assert_eq!(manifest.capabilities, [Capability::Rest]);
+}
+
+const CHANNEL: &str = "/api/v9/channels/7/messages";
+
+fn send(method: &str, uri: &str, body: &str) -> RestRequest {
+    RestRequest {
+        method: method.into(),
+        uri: uri.into(),
+        host: "discord.com".into(),
+        headers: http::HeaderMap::new(),
+        body: body.as_bytes().to_vec(),
+    }
+}
+
+/// What goes out for `request` with a plugin of `source` running: the body, or
+/// `None` when the message is stopped.
+async fn sent(source: &str, request: RestRequest) -> Option<serde_json::Value> {
+    let mut interceptor = PluginProxyInterceptor::new();
+    interceptor.add_plugin(start(r#""outgoing""#, source).await.unwrap());
+    let original = request.body.clone();
+    let body = match interceptor.on_rest_request(request).await {
+        RestRequestAction::Pass => original,
+        RestRequestAction::Modify(request) => request.body,
+        RestRequestAction::Respond(answer) => {
+            assert_eq!(answer.status, 400);
+            return None;
+        }
+    };
+    serde_json::from_slice(&body).ok()
+}
+
+const SHOUT: &str = r#"export default (dx) => {
+    dx.on("messageSend", (draft) => {
+        if (draft.content.includes("secret")) draft.cancel();
+        draft.content = `${draft.editing ? "edit" : "new"} ${draft.channelId} ${draft.content}`;
+    });
+};"#;
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_changes_and_stops_what_the_user_sends() {
+    let body = r#"{"content":"hi","nonce":"1"}"#;
+    let new = sent(SHOUT, send("POST", CHANNEL, body)).await.unwrap();
+    assert_eq!(
+        new,
+        serde_json::json!({ "content": "new 7 hi", "nonce": "1" })
+    );
+
+    let one = format!("{CHANNEL}/8");
+    let edit = sent(SHOUT, send("PATCH", &one, body)).await.unwrap();
+    assert_eq!(edit["content"], "edit 7 hi");
+
+    let post = r#"{"name":"t","message":{"content":"hi"}}"#;
+    let post = sent(SHOUT, send("POST", "/api/v9/channels/7/threads", post));
+    assert_eq!(post.await.unwrap()["message"]["content"], "new 7 hi");
+
+    // A message of attachments alone is asked about too.
+    let files = r#"{"attachments":[{"id":"0"}]}"#;
+    let files = sent(SHOUT, send("POST", CHANNEL, files)).await.unwrap();
+    assert_eq!(files["content"], "new 7 ");
+
+    let secret = send("POST", CHANNEL, r#"{"content":"a secret"}"#);
+    assert_eq!(sent(SHOUT, secret).await, None);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_is_asked_only_about_messages_being_written() {
+    const NEVER: &str = r#"export default (dx) => {
+        dx.on("messageSend", (draft) => draft.cancel());
+    };"#;
+    let mut never = PluginProxyInterceptor::new();
+    never.add_plugin(start(r#""outgoing""#, NEVER).await.unwrap());
+    let body = r#"{"content":"hi"}"#;
+    let stopped = |action| matches!(action, RestRequestAction::Respond(_));
+    let message = send("POST", CHANNEL, body);
+    assert!(stopped(never.on_rest_request(message).await));
+    for (method, uri, body) in [
+        ("GET", CHANNEL.to_string(), body),
+        ("PUT", CHANNEL.to_string(), body),
+        ("POST", format!("{CHANNEL}/bulk-delete"), body),
+        ("POST", "/api/v9/channels/7/typing".to_string(), body),
+        ("POST", "/api/v9/channels/x/messages".to_string(), body),
+        ("PATCH", format!("{CHANNEL}/8"), r#"{"flags":4}"#),
+        ("POST", CHANNEL.to_string(), "--boundary"),
+    ] {
+        let action = never.on_rest_request(send(method, &uri, body)).await;
+        assert!(!stopped(action), "{method} {uri}");
+    }
+
+    // Half a character is replaced, not a reason to lose the change.
+    const CUT: &str = r#"export default (dx) => {
+        dx.on("messageSend", (draft) => { draft.content = "a \ud83d"; });
+    };"#;
+    let cut = sent(CUT, send("POST", CHANNEL, body)).await.unwrap();
+    assert_eq!(cut["content"], "a \u{fffd}");
+
+    // One that throws, or changes its mind too late, changes nothing.
+    const LATE: &str = r#"export default (dx) => {
+        dx.on("messageSend", (draft) => { draft.content = "gone"; throw new Error("no"); });
+        dx.on("messageSend", async (draft) => {
+            await 0;
+            draft.content = "late";
+            draft.cancel();
+        });
+    };"#;
+    let kept = sent(LATE, send("POST", CHANNEL, body)).await.unwrap();
+    assert_eq!(kept["content"], "hi");
 }

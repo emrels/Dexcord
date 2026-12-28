@@ -4,6 +4,7 @@ pub mod ca;
 mod compressed;
 pub mod gateway;
 pub mod intercept;
+mod outgoing;
 pub mod plugin_interceptor;
 mod plugin_view;
 pub mod proxy;

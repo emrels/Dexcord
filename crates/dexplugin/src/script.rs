@@ -122,8 +122,9 @@ impl Script {
         self.events.contains(event)
     }
 
-    pub(crate) fn has_subscriptions(&self) -> bool {
-        !self.events.is_empty()
+    /// Whether it wants to hear of messages the server tells of.
+    pub(crate) fn reads_messages(&self) -> bool {
+        self.events.iter().any(|event| event != "messageSend")
     }
 
     /// Whether it has anything that can be pressed or closed.
@@ -165,9 +166,7 @@ impl Script {
                     "messageCreate" | "messageUpdate" | "messageDelete" => {
                         self.require(Permission::Messages)?;
                     }
-                    "messageSend" => {
-                        return Err(format!("the event {event} is not available yet"));
-                    }
+                    "messageSend" => self.require(Permission::Outgoing)?,
                     _ => return Err(format!("unknown event \"{event}\"")),
                 }
                 self.events.insert(event);
@@ -247,7 +246,9 @@ impl Script {
             },
             Request::Log { level, text } => {
                 // Whatever a plugin that reads messages writes may hold one.
-                if self.permissions.contains(&Permission::Messages) {
+                let reads =
+                    |p: &Permission| matches!(p, Permission::Messages | Permission::Outgoing);
+                if self.permissions.iter().any(reads) {
                     return Ok(Effect::None);
                 }
                 Ok(Effect::Log { level, text })
@@ -291,6 +292,35 @@ pub(crate) fn typed_settings(
         .flatten()
         .map(|(key, property)| (key.clone(), value(key, property)))
         .collect()
+}
+
+/// What a plugin made of a message the user is sending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendVerdict {
+    Unchanged,
+    Changed(String),
+    Cancelled,
+}
+
+/// Read a script's answer to `messageSend`; `None` for one that cannot be read.
+pub(crate) fn verdict(answer: &str) -> Option<SendVerdict> {
+    #[derive(Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        cancel: bool,
+        content: Option<String>,
+    }
+    if answer.len() > MAX_MESSAGE {
+        return None;
+    }
+    Some(match serde_json::from_str::<Answer>(answer).ok()? {
+        Answer { cancel: true, .. } => SendVerdict::Cancelled,
+        Answer {
+            content: Some(content),
+            ..
+        } => SendVerdict::Changed(content),
+        _ => SendVerdict::Unchanged,
+    })
 }
 
 /// Whether a script's answer to a deletion keeps the message.
