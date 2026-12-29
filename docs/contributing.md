@@ -180,7 +180,8 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 │   ├── contributing.md
 │   ├── plugin-api.md
 │   ├── threat-model.md
-│   └── phoenix-validation.md
+│   ├── phoenix-validation.md
+│   └── images/             # Pictures the README shows
 ├── dev/
 │   ├── Cargo.toml
 │   ├── Cargo.lock

@@ -1,56 +1,209 @@
-# Dexcord
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dexcord-logo-dark-background.svg">
+    <img src="docs/images/dexcord-logo.svg" alt="Dexcord" width="460">
+  </picture>
+</p>
 
-> **⚠️ IMPORTANT: Modding Discord violates Discord's Terms of Service.**
-> Use a **secondary account** for testing. Your main account may be banned.
+<p align="center"><b>Plugins and themes for Discord's Phoenix client</b></p>
 
-A Vencord-like mod for Discord's official native Rust client **"Phoenix"** (GPUI-based). Users can install, enable, disable, and configure plugins that customize the client.
+<p align="center">
+  <a href="https://github.com/emrels/Dexcord/actions/workflows/ci.yml"><img src="https://github.com/emrels/Dexcord/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-555" alt="Platform: Windows x64">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#everyday-use">Use</a> ·
+  <a href="#plugins">Plugins</a> ·
+  <a href="#safety-and-privacy">Safety</a> ·
+  <a href="#compatibility-table">Supported versions</a> ·
+  <a href="#for-contributors">Contribute</a>
+</p>
+
+Dexcord adds plugins and themes to Discord's native Windows client, **Phoenix**. Plugins are written in TypeScript or JavaScript, run in a sandbox outside Discord and only do what their permissions allow.
+
+> [!WARNING]
+> Modding Discord violates Discord's Terms of Service. Use a **secondary account**; your main account may be banned.
+
+## What you get
+
+- **Plugins** that react to messages, change or stop what you send, hide or colour parts of Discord and add their own buttons and menus
+- **A menu inside Discord** to turn plugins on and off and change their settings
+- **Color themes**, your own included
+- **Safe modes**: run without the native layer, without plugins, or start Discord untouched
+
+<p align="center">
+  <img src="docs/images/menu.png" alt="The Dexcord menu with four plugins and a row of themes, beside the settings page of one plugin" width="100%">
+  <br>
+  <sub>The Dexcord menu and a plugin's settings page, drawn by Dexcord's own code outside Discord. In the client, text and colours can differ slightly.</sub>
+</p>
 
 ## Status
 
-Dexcord is early-stage. The proxy and plugin runtime work, and on one verified Discord build the native layer draws a management menu in the title bar.
+Dexcord is early-stage, and there is no download yet: you build it yourself.
 
-| Area | State | What that means |
-|------|-------|-----------------|
-| Proxy (`dexproxy`) | Works, validated on real Phoenix `2.0.101652` (2026-12-16) | HTTP CONNECT tunneling, SNI-based TLS interception, Gateway WebSocket and REST interception, metadata-only logging; while a `gateway` plugin runs, message events in the server's compressed stream can be read and kept |
-| Plugin runtime (`dexplugin`) | Works | Component Model runtime, capability-gated host imports, fuel limits, settings schema validation, trap isolation. Plugins are not given your token or password ([what they never see](docs/plugin-api.md#what-plugins-never-see)). `storage` is kept on disk for JavaScript plugins and in memory only for component plugins; `http` and `web-socket` calls return an error; `ui` plugins describe their own panels and buttons; `native` is not provided. [JavaScript plugins](docs/plugin-api.md#script-plugins) can react to new, edited and deleted messages, keep deleted ones, style them, change or stop the messages you send, add buttons to the title bar, open menus from them and keep values between runs; the rest of their API is not there yet |
-| CLI (`dexcli`) | Partial | `proxy`, `launch` and `plugin list`/`info`/`set`/`enable`/`disable` load installed plugins. `plugin new` starts a JavaScript or, with `--typescript`, a TypeScript plugin; `plugin install`/`uninstall` copy and delete files. `plugin updates` asks GitHub for newer plugin releases (at proxy start only with `plugins.check_updates = true`). `launch` turns off Discord's own crash and error reports (`privacy.block_crash_reports = false` in the config keeps them). `check` prints a fixed summary; `install --native` only copies `dexhost.dll`; neither `install` nor `uninstall` manages the CA |
-| Native layer (`dexnative`, `dexhost`) | Works on Phoenix `2.0.102170` only | A **Dexcord** button in the title bar launches an animated menu into the middle of the window, which folds back into the button when closed, with its own opening chime. The menu enables and disables plugins and changes their settings (a running proxy applies both within seconds; free text and lists are only shown). The button behaves like Discord's own title bar buttons: a dialog or the settings dim it and take its presses, and it is absent wherever the bar is; the open menu takes the keyboard and mouse. The pointer turns into a hand over what can be pressed. Drawn inside Discord's GPUI renderer. Every other build is refused and left untouched. The button and menu follow the monitor's display scaling (tested without Discord; not yet checked on a scaled screen). Plugins draw their own panels and buttons over Discord (verified on the real client, 2026-12-26), put buttons in its title bar and beside the message box (the latter checked in a direct message and with a thread beside its channel, 2026-12-29) and can hide or colour Discord's named elements and messages; `Ctrl+Alt+Shift+P` turns that off (on the real client a toolbar button was hidden and restored, and a message deleted from another device stayed on screen, on 2026-12-28; one deleted in this Discord still disappears) |
+| Part | State |
+|------|-------|
+| Network layer (proxy) | Works on your computer between Discord and its servers |
+| Plugins | Work; the API is still small ([what is not there yet](docs/plugin-api.md#not-there-yet)) |
+| Menu, plugin buttons, style rules, themes | Work on Phoenix `2.0.102170` only; other versions are left untouched |
+| Command line | Partial: the certificate is added and removed by hand, `check` prints a fixed summary, and `install` is not needed (it pins one Discord version folder in the config, which stops `launch` working after Discord updates) |
 
-The title bar menu also offers color themes; choosing one bounces Discord and the menu over to its colors. Your own go in `%APPDATA%\dexcord\Dexcord\data\themes\<name>.json`; hues and saturation run from 0 to 1 (surface saturation is capped at 0.45), `radius` is the corner radius of Discord's rounded boxes in pixels at 100% scaling (up to 32; square corners and circles are left alone), and `surface`, `accent` and `radius` are all optional:
+## Install
+
+### Prerequisites
+
+- Windows 10 or 11 (x64) with Discord Phoenix (stable, PTB or Canary) installed
+- [Rust](https://rustup.rs) and the Visual Studio C++ build tools ([setup notes](docs/contributing.md#getting-started))
+
+### 1. Build
+
+```powershell
+git clone https://github.com/emrels/Dexcord
+cd Dexcord
+cargo build --release --workspace
+```
+
+### 2. Build the plugin engine (once)
+
+Plugins run in a JavaScript engine that is built separately. The script downloads the WASI SDK (about 650 MB) the first time.
+
+```powershell
+cargo install wasm-tools --version 1.264.0 --locked
+powershell -ExecutionPolicy Bypass -File dev/build-js.ps1
+```
+
+### 3. Trust the certificate (once)
+
+To run plugins, Dexcord reads Discord's traffic on your computer, so Windows has to trust a certificate that Dexcord makes for you. Start the proxy once to create it, wait until it says it is listening, and press `Ctrl+C`:
+
+```powershell
+.\target\release\dexcli.exe proxy
+```
+
+Then add it for your Windows account; Windows asks you to confirm:
+
+```powershell
+Import-Certificate -FilePath "$env:APPDATA\dexcord\Dexcord\data\ca-cert.der" -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+> [!CAUTION]
+> This certificate can vouch for **any** website to your Windows account, and its key is a plain file in Dexcord's data folder: whoever copies that file can impersonate websites to you. [Remove the certificate](#removing-dexcord) when you stop using Dexcord. If you only want the menu and themes, skip this step and start with `launch --no-proxy`.
+
+### 4. Add a plugin and start
+
+```powershell
+.\target\release\dexcli.exe plugin install plugins/dexcord-keep-deleted
+.\target\release\dexcli.exe plugin enable dexcord-keep-deleted
+```
+
+Quit Discord completely (from the tray too), then:
+
+```powershell
+.\target\release\dexcli.exe launch
+```
+
+Discord opens with a **Dexcord** button in its title bar. Keep the terminal window open while you use it; `Ctrl+C` there stops both Dexcord and Discord.
+
+## Everyday use
+
+In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
+
+| To do this | Use |
+|------------|-----|
+| Open the menu | The **Dexcord** button in the title bar; `Esc` or a click outside closes it |
+| Turn a plugin on or off | Its switch in the menu, or `dexcli plugin enable <name>` / `disable <name>` |
+| Change a plugin's settings | `dexcli plugin set <name> <key> <value>`; on/off settings, choices and bounded numbers also with the `⋯` beside it in the menu |
+| See what is installed | `dexcli plugin list` and `dexcli plugin info <name>` |
+| Remove a plugin | `dexcli plugin uninstall <name>` |
+| Look for newer plugin releases | `dexcli plugin updates` (asks GitHub) |
+| Undo plugins' hiding and colouring | `Ctrl+Alt+Shift+P` |
+| Menu and themes only, no certificate | `dexcli launch --no-proxy` |
+| Plugins only, nothing inside Discord | `dexcli launch --no-native` |
+| No plugins | `dexcli launch --no-plugins` |
+| Discord without Dexcord | Start Discord the usual way |
+
+A running Dexcord applies plugin and setting changes within seconds. The menu reads its list when Discord starts, so it shows changes made from the command line after a restart.
+
+### Themes
+
+The menu offers color themes; choosing one carries Discord and the menu over to its colors. Your own go in `%APPDATA%\dexcord\Dexcord\data\themes\<name>.json`. Hues and saturation run from 0 to 1 (surface saturation is capped at 0.45), `radius` is the corner radius of Discord's rounded boxes in pixels at 100% scaling (up to 32; square corners and circles are left alone), and `surface`, `accent` and `radius` are all optional:
 
 ```json
 { "name": "Ocean", "surface": { "hue": 0.55, "saturation": 0.35 }, "accent": 0.5, "radius": 4 }
 ```
 
-`dexcli launch --no-proxy` starts Discord with only the title bar menu (no certificate needed, plugins do not run). `dexcli launch --no-native` runs only the proxy and plugins; plain `dexcli launch` does both. See [docs/threat-model.md](docs/threat-model.md#gaps-and-residual-risks-not-yet-implemented) for the known gaps and the [Compatibility Table](#compatibility-table) for tested versions.
+### If something does not work
 
-## Architecture Overview
+| What you see | Likely cause |
+|--------------|--------------|
+| Discord cannot connect | The certificate is not trusted, or Dexcord was closed while Discord kept running: quit Discord and start again. The same applies if Discord restarted itself after an interface crash |
+| No **Dexcord** button | Your Phoenix version is not [supported](#compatibility-table), or Discord was already running when you launched |
+| A plugin does nothing | It is switched off (some plugins start that way), the plugin engine (step 2) is missing, or the plugin failed: see the logs in `%APPDATA%\dexcord\Dexcord\data\logs\` |
 
-**Hybrid approach**: a local proxy layer (always available) plus an optional native injection layer, with a sandboxed WASM plugin runtime. See [docs/architecture.md](docs/architecture.md#system-components) for the architecture diagram, component details, data flow and update-resilience design.
+## Plugins
 
-## Prerequisites
+A plugin is a folder with a manifest and one readable `.ts` or `.js` file. Its manifest lists the permissions it needs; without any, it can only write to the log and read its settings.
 
-- Windows 10/11 (x64)
-- Discord Phoenix installed (Canary/PTB/Stable)
-- Rust toolchain and Visual Studio C++ build tools
-- `wasm32-unknown-unknown` target and `wasm-tools` (for building Component Model plugins, including the gateway validation fixture)
-- For JavaScript and TypeScript plugins: the `wasm32-wasip1` target, to build their engine with `dev/build-js.ps1` (it downloads the WASI SDK, about 650 MB, once)
+| Permission | What it allows |
+|------------|----------------|
+| `appearance` | Change how Discord looks |
+| `interface` | Add its own buttons and menus |
+| `messages` | Read all your messages, direct ones too, and keep deleted ones on screen |
+| `outgoing` | Read, change or stop messages before you send them |
+| `storage` | Keep data on your computer |
 
-See [Getting Started](docs/contributing.md#getting-started) for the full prerequisite list and Windows setup notes.
+> [!IMPORTANT]
+> Install only plugins whose code you trust. `plugin install` shows the permissions a plugin asks for but does not ask you first, so read its `dexcord-plugin.toml` before installing. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages` or `outgoing` could keep copies of messages.
 
-## Project Layout
+Most examples in [`plugins/`](plugins) are an older kind: Rust compiled to WebAssembly, which you [build yourself](docs/plugin-api.md#building). Their manifests list `capabilities` instead of permissions, `plugin install` does not show them, and one with `gateway` or `rest` can change the traffic between Discord and its servers. Do not install a `.wasm` plugin someone else built.
 
-Dexcord is organized into workspace crates under `crates/`, example plugins under `plugins/`, docs under `docs/`, the committed test harness under `dev/`, and CI workflows under `.github/`. See [Repository Layout Rules](docs/contributing.md#repository-layout-rules) in the contributing guide for the annotated layout and local-only directories.
+Write your own:
+
+```powershell
+.\target\release\dexcli.exe plugin new my-plugin
+.\target\release\dexcli.exe plugin install my-plugin
+```
+
+Add `--typescript` for TypeScript. The guide is [docs/plugin-api.md](docs/plugin-api.md), and every type is described in [`dexcord.d.ts`](crates/dexplugin/api/dexcord.d.ts).
+
+## Removing Dexcord
+
+1. Quit Discord and close Dexcord. Discord started the usual way is unchanged. If you ever ran `dexcli install`, run `dexcli uninstall` too.
+2. Remove the certificate:
+
+   ```powershell
+   Get-ChildItem Cert:\CurrentUser\Root | Where-Object Subject -like '*Dexcord Proxy CA*' | Remove-Item
+   ```
+
+3. Delete Dexcord's data: plugins, themes, settings and the certificate's key.
+
+   ```powershell
+   Remove-Item -Recurse -Force "$env:APPDATA\dexcord"
+   ```
+
+4. Delete the folder you cloned, and `%LOCALAPPDATA%\dexcord-build`, where the build script keeps the WASI SDK.
+
+## Safety and privacy
+
+- No telemetry. Dexcord does not store or log your token, password or message content, and plugins are never given your token or password ([what they never see](docs/plugin-api.md#what-plugins-never-see)).
+- A script plugin cannot send, react, join or click on its own. That is not guaranteed for [`.wasm` plugins](#plugins).
+- The proxy opens Discord's encrypted traffic on your computer (`discord.com`, `discord.gg`, `discordapp.com`, `discord.media`); other connections pass through unopened. Its local port asks for no password.
+- `launch` turns Discord's own crash and error reports off, because they record that the client was modified (`privacy.block_crash_reports = false` in the config keeps them). This does not make the modification undetectable.
+
+What is protected and what is not yet: [threat model](docs/threat-model.md#gaps-and-residual-risks-not-yet-implemented).
 
 ## Compatibility Table
 
-| Phoenix Version | Date Tested | Proxy Works | Native Works | Notes |
-|-----------------|-------------|-------------|--------------|-------|
-| 2.0.102170      | 2026-12-26  | ✅ Verified | ✅ Menu verified | `dexcli launch`: Gateway connection through the proxy with a trusted CurrentUser CA, title bar menu drawn and clickable, `dexcord-panel` window drawn, updated and clickable, `dexcord-message-editor` replaced text in a sent message, `dexcord-no-analytics` emptied `/science` uploads. 2026-12-28: new and edited messages read out of the compressed Gateway stream with the client working; keeping a deleted message was not tried then; later that day the JavaScript `dexcord-keep-deleted` kept deletions with the client working (seen in the proxy log; the red marking on screen not yet confirmed). A JavaScript plugin's button after the title bar arrows showed, answered presses and left again when disabled; its menu opened, switched a setting, and closed by its button, a press outside and `Esc` (2026-12-28). Later that day, with a test plugin: a setting changed in Dexcord's menu reached the plugin and its stored press count survived the restart; a sent message was changed, a send cancelled (Discord shows its "could not be delivered" notice) and an edit cancelled; the channel's pins button was hidden and `Ctrl+Alt+Shift+P` brought it back; a message deleted from a phone stayed on screen, one deleted in this client did not |
-| 2.0.101652      | 2026-12-16  | ✅ Verified | ❓ Untested | Proxy-only safe mode via `dexcli launch --no-native` + `--proxy-server`; CONNECT/Gateway/REST interception, Gateway frame metadata/modification/suppression, and cleanup/safe-mode recovery validated on a secondary account |
-| 2.0.101321      | 2026-12-14  | 🧪 Mock-tested | ❓ Untested | Network stack research done; proxy protocol paths covered by local mock tests, real account validation pending |
+| Phoenix Version | Date Tested | Proxy | Menu and in-client features |
+|-----------------|-------------|-------|-----------------------------|
+| 2.0.102170      | 2026-12-26  | ✅ Verified | ✅ Verified |
+| 2.0.101652      | 2026-12-16  | ✅ Verified | ❓ Untested |
+| 2.0.101321      | 2026-12-14  | 🧪 Mock-tested | ❓ Untested |
 
-*Update this table after each Phoenix update verification.*
+What was tried on each version is recorded in [docs/phoenix-validation.md](docs/phoenix-validation.md#results-by-client-version). *Update this table after each Phoenix update verification.*
 
 ## Constraints (Non-Negotiable)
 
@@ -62,6 +215,14 @@ Dexcord is organized into workspace crates under `crates/`, example plugins unde
 - A client update that breaks a hook **must** disable that hook safely.
 - The user **must always** be able to start the client without the mod (safe mode), even when the mod is broken.
 - Modding violates Discord's ToS. Test on a secondary account.
+
+## For contributors
+
+Dexcord is a local proxy, an optional native layer inside Discord and a sandboxed WebAssembly plugin runtime, written in Rust: see [docs/architecture.md](docs/architecture.md). The layout, code standards and workflow are in [docs/contributing.md](docs/contributing.md). Every change passes the quality gate:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\dev\check.ps1
+```
 
 ## License
 

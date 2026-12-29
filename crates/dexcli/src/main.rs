@@ -13,7 +13,7 @@ use tracing::{error, info};
 
 #[derive(Parser)]
 #[command(name = "dexcord")]
-#[command(about = "Dexcord - Vencord-like mod for Discord Phoenix")]
+#[command(about = "Dexcord - plugins and themes for Discord's Phoenix client")]
 #[command(version)]
 struct Cli {
     #[command(subcommand)]
