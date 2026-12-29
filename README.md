@@ -1,6 +1,11 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="Dexcord: plugins and themes for Discord's Phoenix client" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dexcord-logo-dark-background.svg">
+    <img src="docs/images/dexcord-logo.svg" alt="Dexcord" width="460">
+  </picture>
 </p>
+
+<p align="center"><b>Plugins and themes for Discord's Phoenix client</b></p>
 
 <p align="center">
   <a href="https://github.com/emrels/Dexcord/actions/workflows/ci.yml"><img src="https://github.com/emrels/Dexcord/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -44,7 +49,7 @@ Dexcord is early-stage, and there is no download yet: you build it yourself.
 | Network layer (proxy) | Works on your computer between Discord and its servers |
 | Plugins | Work; the API is still small ([what is not there yet](docs/plugin-api.md#not-there-yet)) |
 | Menu, plugin buttons, style rules, themes | Work on Phoenix `2.0.102170` only; other versions are left untouched |
-| Command line | Partial: the certificate is added and removed by hand, `check` prints a fixed summary, and `install` is not needed (it only copies a file nothing loads) |
+| Command line | Partial: the certificate is added and removed by hand, `check` prints a fixed summary, and `install` is not needed (it pins one Discord version folder in the config, which stops `launch` working after Discord updates) |
 
 ## Install
 
@@ -91,6 +96,7 @@ Import-Certificate -FilePath "$env:APPDATA\dexcord\Dexcord\data\ca-cert.der" -Ce
 
 ```powershell
 .\target\release\dexcli.exe plugin install plugins/dexcord-keep-deleted
+.\target\release\dexcli.exe plugin enable dexcord-keep-deleted
 ```
 
 Quit Discord completely (from the tray too), then:
@@ -109,7 +115,7 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 |------------|-----|
 | Open the menu | The **Dexcord** button in the title bar; `Esc` or a click outside closes it |
 | Turn a plugin on or off | Its switch in the menu, or `dexcli plugin enable <name>` / `disable <name>` |
-| Change a plugin's settings | The `⋯` beside it in the menu (text values are shown only), or `dexcli plugin set <name> <key> <value>` |
+| Change a plugin's settings | `dexcli plugin set <name> <key> <value>`; on/off settings, choices and bounded numbers also with the `⋯` beside it in the menu |
 | See what is installed | `dexcli plugin list` and `dexcli plugin info <name>` |
 | Remove a plugin | `dexcli plugin uninstall <name>` |
 | Look for newer plugin releases | `dexcli plugin updates` (asks GitHub) |
@@ -119,7 +125,7 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 | No plugins | `dexcli launch --no-plugins` |
 | Discord without Dexcord | Start Discord the usual way |
 
-A running Dexcord applies plugin and setting changes within seconds.
+A running Dexcord applies plugin and setting changes within seconds. The menu reads its list when Discord starts, so it shows changes made from the command line after a restart.
 
 ### Themes
 
@@ -135,7 +141,7 @@ The menu offers color themes; choosing one carries Discord and the menu over to 
 |--------------|--------------|
 | Discord cannot connect | The certificate is not trusted, or Dexcord was closed while Discord kept running: quit Discord and start again. The same applies if Discord restarted itself after an interface crash |
 | No **Dexcord** button | Your Phoenix version is not [supported](#compatibility-table), or Discord was already running when you launched |
-| A plugin does nothing | The plugin engine (step 2) is missing, or the plugin failed: see the logs in `%APPDATA%\dexcord\Dexcord\data\logs\` |
+| A plugin does nothing | It is switched off (some plugins start that way), the plugin engine (step 2) is missing, or the plugin failed: see the logs in `%APPDATA%\dexcord\Dexcord\data\logs\` |
 
 ## Plugins
 
@@ -150,7 +156,9 @@ A plugin is a folder with a manifest and one readable `.ts` or `.js` file. Its m
 | `storage` | Keep data on your computer |
 
 > [!IMPORTANT]
-> Install only plugins whose code you trust. `plugin install` shows what a plugin asks for but does not ask you first, so read its `dexcord-plugin.toml` before installing. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages` or `outgoing` could keep copies of messages.
+> Install only plugins whose code you trust. `plugin install` shows the permissions a plugin asks for but does not ask you first, so read its `dexcord-plugin.toml` before installing. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages` or `outgoing` could keep copies of messages.
+
+Most examples in [`plugins/`](plugins) are an older kind: Rust compiled to WebAssembly, which you [build yourself](docs/plugin-api.md#building). Their manifests list `capabilities` instead of permissions, `plugin install` does not show them, and one with `gateway` or `rest` can change the traffic between Discord and its servers. Do not install a `.wasm` plugin someone else built.
 
 Write your own:
 
@@ -163,7 +171,7 @@ Add `--typescript` for TypeScript. The guide is [docs/plugin-api.md](docs/plugin
 
 ## Removing Dexcord
 
-1. Quit Discord and close Dexcord. Discord started the usual way is unchanged.
+1. Quit Discord and close Dexcord. Discord started the usual way is unchanged. If you ever ran `dexcli install`, run `dexcli uninstall` too.
 2. Remove the certificate:
 
    ```powershell
@@ -176,12 +184,12 @@ Add `--typescript` for TypeScript. The guide is [docs/plugin-api.md](docs/plugin
    Remove-Item -Recurse -Force "$env:APPDATA\dexcord"
    ```
 
-4. Delete the folder you cloned.
+4. Delete the folder you cloned, and `%LOCALAPPDATA%\dexcord-build`, where the build script keeps the WASI SDK.
 
 ## Safety and privacy
 
 - No telemetry. Dexcord does not store or log your token, password or message content, and plugins are never given your token or password ([what they never see](docs/plugin-api.md#what-plugins-never-see)).
-- A plugin cannot send, react, join or click on its own.
+- A script plugin cannot send, react, join or click on its own. That is not guaranteed for [`.wasm` plugins](#plugins).
 - The proxy opens Discord's encrypted traffic on your computer (`discord.com`, `discord.gg`, `discordapp.com`, `discord.media`); other connections pass through unopened. Its local port asks for no password.
 - `launch` turns Discord's own crash and error reports off, because they record that the client was modified (`privacy.block_crash_reports = false` in the config keeps them). This does not make the modification undetectable.
 

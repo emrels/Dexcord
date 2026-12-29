@@ -235,6 +235,25 @@ fn dump_menu_frames() {
         control: Control::Toggle(true),
     })
     .into();
+    let mut editor = plugin(
+        "dexcord-message-editor",
+        "Replaces text in the messages you send",
+        false,
+    );
+    editor.settings = vec![Setting {
+        key: "rules".into(),
+        label: "Replacements".into(),
+        control: Control::Fixed(":shrug:".into()),
+    }];
+    let mut logger = plugin("dexcord-logger", "Logs gateway events for debugging", true);
+    logger.settings = vec![Setting {
+        key: "direction".into(),
+        label: "Frames to log".into(),
+        control: Control::Choice {
+            options: ["both", "c2s", "s2c"].map(String::from).to_vec(),
+            selected: 0,
+        },
+    }];
     let names = ["Default", "Midnight", "Forest", "Rose", "Amber"];
     let mut menu = menu_of(vec![
         plugin(
@@ -242,12 +261,8 @@ fn dump_menu_frames() {
             "Deleted messages stay on screen, marked in red",
             true,
         ),
-        plugin(
-            "dexcord-message-editor",
-            "Replaces text in the messages you send",
-            false,
-        ),
-        plugin("dexcord-logger", "Logs gateway events for debugging", true),
+        editor,
+        logger,
         settings,
     ])
     .with_themes(names.map(String::from).to_vec(), 0)
