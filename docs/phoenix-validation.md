@@ -350,6 +350,14 @@ Save notes in the temporary validation directory before deleting it, or in anoth
 
 Only after a passing run should the README compatibility table be updated. If any item fails or remains blocked, record the run as **blocked** with the reason.
 
+## Results by client version
+
+| Phoenix Version | Date Tested | Proxy Works | Native Works | Notes |
+|-----------------|-------------|-------------|--------------|-------|
+| 2.0.102170      | 2026-12-26  | ✅ Verified | ✅ Menu verified | `dexcli launch`: Gateway connection through the proxy with a trusted CurrentUser CA, title bar menu drawn and clickable, `dexcord-panel` window drawn, updated and clickable, `dexcord-message-editor` replaced text in a sent message, `dexcord-no-analytics` emptied `/science` uploads. 2026-12-28: new and edited messages read out of the compressed Gateway stream with the client working; keeping a deleted message was not tried then; later that day the JavaScript `dexcord-keep-deleted` kept deletions with the client working (seen in the proxy log; the red marking on screen not yet confirmed). A JavaScript plugin's button after the title bar arrows showed, answered presses and left again when disabled; its menu opened, switched a setting, and closed by its button, a press outside and `Esc` (2026-12-28). Later that day, with a test plugin: a setting changed in Dexcord's menu reached the plugin and its stored press count survived the restart; a sent message was changed, a send cancelled (Discord shows its "could not be delivered" notice) and an edit cancelled; the channel's pins button was hidden and `Ctrl+Alt+Shift+P` brought it back; a message deleted from a phone stayed on screen, one deleted in this client did not |
+| 2.0.101652      | 2026-12-16  | ✅ Verified | ❓ Untested | Proxy-only safe mode via `dexcli launch --no-native` + `--proxy-server`; CONNECT/Gateway/REST interception, Gateway frame metadata/modification/suppression, and cleanup/safe-mode recovery validated on a secondary account |
+| 2.0.101321      | 2026-12-14  | 🧪 Mock-tested | ❓ Untested | Network stack research done; proxy protocol paths covered by local mock tests, real account validation pending |
+
 ## Results: native menu
 
 | Date | Phoenix | Checked | Not checked |

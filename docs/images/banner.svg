@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="Dexcord: plugins and themes for Discord's Phoenix client">
+  <defs>
+    <linearGradient id="light" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#58aaf8"/>
+      <stop offset="0.35" stop-color="#748cff"/>
+      <stop offset="0.65" stop-color="#e06ae8"/>
+      <stop offset="1" stop-color="#ff7d73"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-50%" width="140%" height="200%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <clipPath id="card">
+      <rect width="1200" height="300" rx="28"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1200" height="300" fill="#111117"/>
+    <rect x="3" y="3" width="1194" height="294" rx="28" fill="none" stroke="url(#light)" stroke-width="22" opacity="0.55" filter="url(#soft)"/>
+  </g>
+  <rect x="1" y="1" width="1198" height="298" rx="27" fill="none" stroke="url(#light)" stroke-width="2"/>
+  <g font-family="'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif" text-anchor="middle">
+    <text x="600" y="162" font-size="104" font-weight="600" fill="#ffffff">Dexcord</text>
+    <rect x="492" y="184" width="216" height="6" rx="3" fill="url(#light)"/>
+    <text x="600" y="236" font-size="30" fill="#b4b4c4">Plugins and themes for Discord's Phoenix client</text>
+  </g>
+</svg>

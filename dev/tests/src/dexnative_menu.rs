@@ -220,17 +220,34 @@ fn palette_loops_and_follows_an_accent() {
 #[test]
 #[ignore = "manual preview helper"]
 fn dump_menu_frames() {
-    let mut settings = plugin("Panel", "A panel of its own on the right", true);
-    settings.settings = vec![Setting {
-        key: "compact".into(),
-        label: "Compact".into(),
+    let mut settings = plugin(
+        "dexcord-no-analytics",
+        "Empties Discord's analytics and metrics uploads",
+        true,
+    );
+    settings.settings = [
+        ("science", "Block usage analytics"),
+        ("metrics", "Block performance metrics"),
+    ]
+    .map(|(key, label)| Setting {
+        key: key.into(),
+        label: label.into(),
         control: Control::Toggle(true),
-    }];
+    })
+    .into();
     let names = ["Default", "Midnight", "Forest", "Rose", "Amber"];
     let mut menu = menu_of(vec![
-        plugin("Logger", "Logs gateway and REST metadata", true),
-        plugin("Message editor", "Completes text while typing", false),
-        plugin("No analytics", "Empties Discord's usage reports", true),
+        plugin(
+            "dexcord-keep-deleted",
+            "Deleted messages stay on screen, marked in red",
+            true,
+        ),
+        plugin(
+            "dexcord-message-editor",
+            "Replaces text in the messages you send",
+            false,
+        ),
+        plugin("dexcord-logger", "Logs gateway events for debugging", true),
         settings,
     ])
     .with_themes(names.map(String::from).to_vec(), 0)
