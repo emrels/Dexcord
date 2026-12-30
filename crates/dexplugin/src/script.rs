@@ -6,6 +6,7 @@
 
 mod messages;
 
+use crate::api;
 use crate::capability::Permission;
 use crate::manifest::PluginManifest;
 use crate::settings::validate_against_schema;
@@ -173,9 +174,7 @@ impl Script {
         let answer = if request.len() > MAX_MESSAGE {
             Err("a request is longer than 64 KiB".to_string())
         } else {
-            serde_json::from_str(request)
-                .map_err(|e| format!("not a request: {e}"))
-                .and_then(|request| self.take(request))
+            self.read(request).and_then(|request| self.take(request))
         };
         match answer {
             Ok(Effect::Answer(value)) => (json!({ "value": value }).to_string(), Effect::None),
@@ -184,21 +183,31 @@ impl Script {
         }
     }
 
+    /// The request in `text`, if the API has it and this plugin may make it.
+    fn read(&self, text: &str) -> Result<Request, String> {
+        let unread = |why: String| format!("not a request: {why}");
+        let value: Value = serde_json::from_str(text).map_err(|e| unread(e.to_string()))?;
+        let name = value["name"].as_str().unwrap_or_default();
+        let Some(listed) = api::request_named(name) else {
+            return Err(unread("there is no such request".to_string()));
+        };
+        if let Some(permission) = listed.permission {
+            self.require(permission)?;
+        }
+        serde_json::from_value(value).map_err(|e| unread(e.to_string()))
+    }
+
     fn take(&mut self, request: Request) -> Result<Effect, String> {
         match request {
             Request::Subscribe { event } => {
-                match event.as_str() {
-                    "messageCreate" | "messageUpdate" | "messageDelete" => {
-                        self.require(Permission::Messages)?;
-                    }
-                    "messageSend" => self.require(Permission::Outgoing)?,
-                    _ => return Err(format!("unknown event \"{event}\"")),
-                }
+                let Some(listed) = api::event_named(&event) else {
+                    return Err(format!("unknown event \"{event}\""));
+                };
+                self.require(listed.permission)?;
                 self.events.insert(event);
                 Ok(Effect::None)
             }
             Request::StyleAdd { id, target, style } => {
-                self.require(Permission::Appearance)?;
                 let rule = StyleRule {
                     target,
                     hidden: style.hidden,
@@ -216,12 +225,10 @@ impl Script {
                 Ok(Effect::Show(self.scene()))
             }
             Request::StyleRemove { id } => {
-                self.require(Permission::Appearance)?;
                 self.rules.remove(&id);
                 Ok(Effect::Show(self.scene()))
             }
             Request::SlotSet { id, place, items } => {
-                self.require(Permission::Interface)?;
                 if !self.slots.contains_key(&id) && self.slots.len() >= MAX_SLOTS {
                     return Err("a plugin has at most 4 slots".to_string());
                 }
@@ -235,7 +242,6 @@ impl Script {
                 Ok(Effect::Show(self.scene()))
             }
             Request::SlotRemove { id } => {
-                self.require(Permission::Interface)?;
                 self.slots.remove(&id);
                 Ok(Effect::Show(self.scene()))
             }
@@ -244,7 +250,6 @@ impl Script {
                 anchor,
                 content,
             } => {
-                self.require(Permission::Interface)?;
                 let menu = Popup {
                     opened,
                     anchor,
@@ -259,7 +264,6 @@ impl Script {
                 Ok(Effect::Show(self.scene()))
             }
             Request::MenuClose {} => {
-                self.require(Permission::Interface)?;
                 self.menu = None;
                 Ok(Effect::Show(self.scene()))
             }
@@ -270,16 +274,13 @@ impl Script {
                 )),
             },
             Request::StorageGet { key } => {
-                self.require(Permission::Storage)?;
                 Ok(self.storage.get(&key).map_or(Effect::None, Effect::Answer))
             }
             Request::StorageSet { key, value } => {
-                self.require(Permission::Storage)?;
                 self.storage.set(key, value)?;
                 Ok(Effect::None)
             }
             Request::StorageDelete { key } => {
-                self.require(Permission::Storage)?;
                 self.storage.delete(&key);
                 Ok(Effect::None)
             }
