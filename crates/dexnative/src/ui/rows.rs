@@ -29,7 +29,7 @@ impl Menu {
         self.paint_badge(row, badge, palette, alpha, text, out);
 
         let left = area.x + 60.0;
-        let configurable = !row.plugin.settings.is_empty();
+        let configurable = row.plugin.has_page();
         let wide = area.w - if configurable { 176.0 } else { 134.0 };
         let name = TEXT.fade(alpha);
         text.draw(

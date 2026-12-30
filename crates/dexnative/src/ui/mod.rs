@@ -10,6 +10,7 @@ mod motion;
 mod paint;
 pub mod palette;
 pub mod panels;
+pub mod permission_page;
 pub mod popup;
 pub mod quad;
 mod rows;

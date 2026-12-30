@@ -78,13 +78,15 @@ pub struct Consent {
     waited: f32,
     /// Plugins whose question was put off until Discord starts again.
     later: HashSet<String>,
+    /// A question the user opened from the menu, shown before the others.
+    reviewing: Option<ConsentRequest>,
 }
 
 impl Consent {
     /// Replace the questions waiting. One already showing goes on as it was
     /// unless it changed.
     pub fn ask(&mut self, requests: Vec<ConsentRequest>) {
-        let shown = self.pending.first().cloned();
+        let shown = self.asking().cloned();
         self.pending = requests;
         self.pending.retain(|r| !self.later.contains(&r.plugin));
         if let Some(shown) = &shown {
@@ -93,21 +95,35 @@ impl Consent {
                 self.pending.swap(0, at);
             }
         }
-        if self.pending.first() != shown.as_ref() {
+        if self.asking() != shown.as_ref() {
             self.start();
         }
     }
 
-    /// Ask again about a plugin, even one put off.
-    pub fn ask_now(&mut self, request: ConsentRequest) {
+    /// Let the user change what a plugin may do: the question, as they asked
+    /// to see it.
+    pub fn review(&mut self, request: ConsentRequest) {
         self.later.remove(&request.plugin);
         self.pending.retain(|r| r.plugin != request.plugin);
-        self.pending.insert(0, request);
+        self.reviewing = Some(request);
         self.start();
     }
 
+    /// Whether the shown question was opened by the user.
+    pub fn reviewing(&self) -> bool {
+        self.reviewing.is_some()
+    }
+
+    /// Drop a review of a plugin that is not there any more.
+    pub(super) fn keep_review_of(&mut self, there: impl Fn(&str) -> bool) {
+        if (self.reviewing.as_ref()).is_some_and(|r| !there(&r.plugin)) {
+            self.reviewing = None;
+            self.start();
+        }
+    }
+
     fn start(&mut self) {
-        let asked = self.pending.first().map(|r| r.asked.as_slice());
+        let asked = self.asking().map(|r| r.asked.as_slice());
         self.on = (asked.unwrap_or_default().iter())
             .map(|a| !a.optional || a.on)
             .collect();
@@ -116,7 +132,7 @@ impl Consent {
     }
 
     pub fn asking(&self) -> Option<&ConsentRequest> {
-        self.pending.first()
+        self.reviewing.as_ref().or(self.pending.first())
     }
 
     /// Whether something that would be allowed needs the wait and the tick.
@@ -146,9 +162,12 @@ impl Consent {
         true
     }
 
-    /// Put the shown question off until Discord starts again.
+    /// Leave the shown question: a review is closed, and another one is put
+    /// off until Discord starts again.
     pub fn put_off(&mut self) {
-        if !self.pending.is_empty() {
+        if self.reviewing.take().is_some() {
+            self.start();
+        } else if !self.pending.is_empty() {
             let request = self.pending.remove(0);
             self.later.insert(request.plugin);
             self.start();
@@ -258,7 +277,15 @@ impl Consent {
         if !allowed && !sheet.refuse.contains(x, y) {
             return None;
         }
-        let request = self.pending.remove(0);
+        let request = match self.reviewing.take() {
+            // Leaving a review changes nothing.
+            Some(_) if !allowed => {
+                self.start();
+                return None;
+            }
+            Some(request) => request,
+            None => self.pending.remove(0),
+        };
         let action = if allowed {
             let granted = (request.asked.iter().zip(&self.on))
                 .filter(|(_, on)| **on)
@@ -288,7 +315,7 @@ fn reason_lines(asked: &Asked) -> Vec<String> {
 
 /// `text` broken into lines of at most `most` characters, at spaces where
 /// there are any.
-fn wrap(text: &str, most: usize) -> Vec<String> {
+pub(super) fn wrap(text: &str, most: usize) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in text.split_whitespace() {
         let mut word: Vec<char> = word.chars().collect();

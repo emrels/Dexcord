@@ -22,6 +22,11 @@ impl PluginLoader {
         self.store_state(name, true)
     }
 
+    /// Change what an allowed plugin holds, leaving its switch as it is.
+    pub fn change(&self, name: &str, grant: Grant) -> DexResult<()> {
+        self.grants.set(name, Some(grant))
+    }
+
     /// Persist one switch. The file is read again first: another program may
     /// have changed it since, as the menu does while a question waits.
     pub(super) fn store_state(&self, name: &str, enabled: bool) -> DexResult<()> {

@@ -3,6 +3,7 @@
 use super::layout::{PADDING, ROW};
 use super::menu::{Menu, MenuAction};
 use super::palette::Palette;
+use super::permission_page::access_height;
 use super::quad::{Hsla, Quad, Rect};
 use super::style::{RAISED, TEXT, TEXT_DIM};
 use super::text::TextPainter;
@@ -88,6 +89,7 @@ impl Menu {
         };
         let settings = row.plugin.settings.iter().enumerate();
         self.back_rect().contains(x, y)
+            || self.clickable_permission(plugin, x, y)
             || settings
                 .into_iter()
                 .any(|(i, setting)| match setting.control {
@@ -109,7 +111,9 @@ impl Menu {
             return None;
         }
         let count = self.rows.get(plugin)?.plugin.settings.len();
-        let index = (0..count).find(|i| self.setting_rect(*i).contains(x, y))?;
+        let Some(index) = (0..count).find(|i| self.setting_rect(*i).contains(x, y)) else {
+            return self.click_permissions(plugin, x, y);
+        };
         let minus = self.minus_rect(index).contains(x, y);
         let plus = self.plus_rect(index).contains(x, y);
         let row = &mut self.rows[plugin];
@@ -162,6 +166,7 @@ impl Menu {
         };
         self.paint_back(alpha, out);
         self.paint_header(&row.plugin.name, note, panel, alpha, text, out);
+        self.paint_permissions(plugin, palette, alpha, text, out);
         for (index, setting) in row.plugin.settings.iter().enumerate() {
             let area = Self::row_rect(panel, index);
             let (x, y) = self.panel_pointer();
@@ -212,10 +217,11 @@ impl Menu {
         centered(label, chip, TEXT.fade(alpha), text, out);
     }
 
-    /// Height the panel needs to show the settings of every plugin.
+    /// Height the panel needs for every page it turns to.
     pub(super) fn pages_height(&self) -> f32 {
-        let longest = self.rows.iter().map(|r| r.plugin.settings.len()).max();
-        ROW * longest.unwrap_or(0) as f32
+        let pages = (self.rows.iter())
+            .map(|r| ROW * r.plugin.settings.len() as f32 + access_height(&r.plugin));
+        pages.fold(self.holders_height(), f32::max)
     }
 }
 

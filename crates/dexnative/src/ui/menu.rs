@@ -36,6 +36,16 @@ pub struct PluginRow {
     pub locked: bool,
     /// Settings the menu offers a page for; none without any.
     pub settings: Vec<Setting>,
+    /// What it asks to be allowed, `on` where an optional one is held; `None`
+    /// for a plugin that asks for nothing.
+    pub access: Option<ConsentRequest>,
+}
+
+impl PluginRow {
+    /// Whether it has a page of its own to open.
+    pub(super) fn has_page(&self) -> bool {
+        !self.settings.is_empty() || self.access.is_some()
+    }
 }
 
 /// Something the user asked for that the host has to carry out.
@@ -59,6 +69,16 @@ pub enum MenuAction {
     },
     /// The question was answered with no.
     Refuse {
+        plugin: String,
+    },
+    /// An optional permission was switched on the plugin's page.
+    SetPermission {
+        plugin: String,
+        permission: String,
+        held: bool,
+    },
+    /// Take back everything the plugin was allowed.
+    Revoke {
         plugin: String,
     },
 }
@@ -121,6 +141,8 @@ pub struct Menu {
     pub(super) view: (f32, f32),
     /// The plugin whose settings show instead of the list.
     pub(super) page: Option<usize>,
+    /// Whether the list of who holds which permission shows instead.
+    pub(super) overview: bool,
     pub(super) pointer: (f32, f32),
     /// Opening time, which runs [`PACE`] times as fast as the clock.
     pub(super) age: f32,
@@ -150,6 +172,7 @@ impl Menu {
             accents: Vec::new(),
             view: (1280.0, 720.0),
             page: None,
+            overview: false,
             pointer: (-1.0, -1.0),
             age: 0.0,
             flow: 0.0,
@@ -182,6 +205,9 @@ impl Menu {
             )
             .collect();
         self.page = shown.and_then(|name| self.rows.iter().position(|r| r.plugin.name == name));
+        let rows = &self.rows;
+        self.consent
+            .keep_review_of(|name| rows.iter().any(|r| r.plugin.name == name));
     }
 
     /// Ask the user about these plugins' permissions, the first now.
@@ -253,7 +279,13 @@ impl Menu {
 
     pub(super) fn turn_to(&mut self, page: Option<usize>) {
         self.page = page;
+        self.overview = false;
         self.turned = 0.0;
+    }
+
+    pub(super) fn turn_to_holders(&mut self) {
+        self.turn_to(None);
+        self.overview = true;
     }
 
     pub fn close(&mut self) {
@@ -275,6 +307,7 @@ impl Menu {
         };
         self.opened = true;
         self.page = None;
+        self.overview = false;
         self.chime = true;
     }
 

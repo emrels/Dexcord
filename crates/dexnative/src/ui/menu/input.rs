@@ -27,7 +27,7 @@ impl Menu {
         self.idle = 0.0;
         if self.consent.asking().is_some() {
             self.consent.put_off();
-        } else if self.page.is_some() {
+        } else if self.page.is_some() || self.overview {
             self.turn_to(None);
         } else {
             self.close();
@@ -47,7 +47,7 @@ impl Menu {
         self.button_hover.target = f32::from(u8::from(over_button));
         let panel = self.panel_rect();
         let (x, y) = self.panel_pointer();
-        let open = self.is_open() && self.page.is_none();
+        let open = self.is_open() && self.page.is_none() && !self.overview;
         for (index, row) in self.rows.iter_mut().enumerate() {
             let over = open && Self::row_rect(panel, index).contains(x, y);
             row.hover.target = f32::from(u8::from(over));
@@ -73,7 +73,11 @@ impl Menu {
         if let Some(plugin) = self.page {
             return self.clickable_on_page(plugin, x, y);
         }
-        (0..self.themes.len()).any(|i| self.chip_rect(panel, i).contains(x, y))
+        if self.overview {
+            return self.back_rect().contains(x, y);
+        }
+        (self.offers_holders() && self.holders_button_rect().contains(x, y))
+            || (0..self.themes.len()).any(|i| self.chip_rect(panel, i).contains(x, y))
             || (0..self.rows.len()).any(|i| Self::row_rect(panel, i).contains(x, y))
     }
 
@@ -104,6 +108,16 @@ impl Menu {
         if let Some(plugin) = self.page {
             return self.click_page(plugin, x, y);
         }
+        if self.overview {
+            if self.back_rect().contains(x, y) {
+                self.turn_to(None);
+            }
+            return None;
+        }
+        if self.offers_holders() && self.holders_button_rect().contains(x, y) {
+            self.turn_to_holders();
+            return None;
+        }
         let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
         if let Some(index) = chip {
             if index == self.theme {
@@ -115,12 +129,16 @@ impl Menu {
             return Some(MenuAction::SetTheme(index));
         }
         let index = (0..self.rows.len()).find(|i| Self::row_rect(panel, *i).contains(x, y))?;
-        if !self.rows[index].plugin.settings.is_empty() && self.options_rect(index).contains(x, y) {
+        if self.rows[index].plugin.has_page() && self.options_rect(index).contains(x, y) {
             self.turn_to(Some(index));
             return None;
         }
         let row = &mut self.rows[index];
+        // One that is not allowed is asked about instead.
         if row.plugin.locked {
+            if let Some(access) = row.plugin.access.clone() {
+                self.consent.review(access);
+            }
             return None;
         }
         row.plugin.enabled = !row.plugin.enabled;

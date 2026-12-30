@@ -55,6 +55,7 @@ impl Consent {
         let heading = format!("Allow {}?", request.plugin);
         text.draw(&heading, (left, card.y + 36.0), 20.0, wide, TEXT, out);
         let note = match self.pending.len() {
+            _ if self.reviewing() => "Choose what this plugin may do.".to_string(),
             1 => "A Dexcord question. The plugin does not run until you allow it.".to_string(),
             count => format!("A Dexcord question, the first of {count}. Esc decides later."),
         };
@@ -110,15 +111,12 @@ impl Consent {
             text.draw(label, at, 13.0, row.w - 28.0, TEXT, out);
         }
 
-        button(
-            sheet.refuse,
-            "Don't allow",
-            RAISED,
-            true,
-            pointer,
-            text,
-            out,
-        );
+        let no = if self.reviewing() {
+            "Cancel"
+        } else {
+            "Don't allow"
+        };
+        button(sheet.refuse, no, RAISED, true, pointer, text, out);
         let label = match self.wait_left().ceil() as u32 {
             // The short wait on a plain request is not counted out loud.
             seconds if seconds > 0 && self.sensitive() => format!("Allow ({seconds})"),

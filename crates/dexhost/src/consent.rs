@@ -1,6 +1,6 @@
 //! The questions the menu asks about plugins' permissions, and the answers.
 
-use dexcore::DexResult;
+use dexcore::{DexError, DexResult};
 use dexnative::ui::consent::{Asked, ConsentRequest};
 use dexplugin::capability::{Capability, Permission, RiskLevel};
 use dexplugin::grant::Grant;
@@ -76,6 +76,26 @@ pub fn grant(manifest: &PluginManifest, granted: &[String]) -> Grant {
             ..Grant::default()
         },
     }
+}
+
+/// Give or take back one optional permission of a plugin that is allowed.
+pub fn set_permission(
+    loader: &PluginLoader,
+    plugin: &str,
+    name: &str,
+    held: bool,
+) -> DexResult<()> {
+    let entry = PERMISSIONS.iter().find(|entry| entry.name == name);
+    let (Some(entry), Some(mut grant)) = (entry, loader.granted(plugin)) else {
+        return Err(DexError::plugin("nothing to change"));
+    };
+    let wanted = entry.permission;
+    if held {
+        grant.permissions.push(wanted);
+    } else {
+        grant.permissions.retain(|given| !given.overlaps(wanted));
+    }
+    loader.change(plugin, grant)
 }
 
 /// The plugin folders under `data_dir`, read afresh.

@@ -1,6 +1,6 @@
 //! The question about a plugin's permissions: what it takes to say yes.
 
-use crate::dexnative_menu::{menu, paint, painter, run, HEIGHT, WIDTH};
+use crate::dexnative_menu::{menu, menu_of, open, paint, painter, plugin, run, HEIGHT, WIDTH};
 use dexnative::ui::consent::{Asked, ConsentRequest};
 use dexnative::ui::menu::{Menu, MenuAction, TITLE_BAR};
 use dexnative::ui::quad::Rect;
@@ -163,12 +163,132 @@ fn a_long_word_stays_inside_the_card() {
     assert!(block.h > 80.0, "the reason is on several lines");
 }
 
-/// Write one frame of the question for `dev/tools/preview.py`.
+/// A menu open on one plugin that reads messages and may also store.
+fn with_access(locked: bool) -> Menu {
+    let mut row = plugin("keeper", "Keeps", !locked);
+    row.locked = locked;
+    row.access = Some(request(
+        "keeper",
+        vec![
+            asked("messages.read", false, true),
+            asked("interface", true, false),
+            asked("messages.keep", true, true),
+        ],
+    ));
+    let mut menu = menu_of(vec![row, plugin("plain", "Asks nothing", true)]);
+    open(&mut menu);
+    menu
+}
+
+/// Press the middle of a part of the panel.
+fn press_panel(menu: &mut Menu, part: Rect) -> Option<MenuAction> {
+    let fit = menu.fit();
+    menu.click((part.x + part.w / 2.0) * fit, (part.y + part.h / 2.0) * fit)
+}
+
+fn page_of_keeper(locked: bool) -> Menu {
+    let mut menu = with_access(locked);
+    let more = menu.options_rect(0);
+    press_panel(&mut menu, more);
+    assert_eq!(menu.page(), Some(0));
+    run(&mut menu, 1.0);
+    menu
+}
+
+#[test]
+fn a_permission_is_taken_back_at_once_and_a_sensitive_one_given_by_answering() {
+    let mut menu = page_of_keeper(false);
+    let (interface, keep) = (menu.permission_rect(0, 1), menu.permission_rect(0, 2));
+    // A needed one has no switch.
+    let needed = menu.permission_rect(0, 0);
+    assert_eq!(press_panel(&mut menu, needed), None);
+    let set = |held| {
+        Some(MenuAction::SetPermission {
+            plugin: "keeper".into(),
+            permission: "interface".into(),
+            held,
+        })
+    };
+    assert_eq!(press_panel(&mut menu, interface), set(true));
+    assert_eq!(press_panel(&mut menu, interface), set(false));
+
+    assert_eq!(press_panel(&mut menu, keep), None);
+    assert!(menu.consent().reviewing() && menu.consent().sensitive());
+    assert!(menu.consent().wait_left() > 4.9);
+    // Another file changing does not take the question away.
+    menu.ask(Vec::new());
+    assert!(menu.consent().reviewing());
+    let cancel = menu.consent().sheet((WIDTH, HEIGHT)).unwrap().refuse;
+    assert_eq!(press(&mut menu, cancel), None);
+    assert!(menu.consent().asking().is_none() && menu.is_open());
+}
+
+#[test]
+fn the_button_under_the_permissions_takes_all_back_or_asks() {
+    let mut menu = page_of_keeper(false);
+    let button = menu.access_button_rect(0);
+    assert_eq!(
+        press_panel(&mut menu, button),
+        Some(MenuAction::Revoke {
+            plugin: "keeper".into()
+        })
+    );
+    // Now it holds nothing, and the same button asks.
+    assert!(menu.holders().is_empty());
+    assert_eq!(press_panel(&mut menu, button), None);
+    assert_eq!(menu.consent().asking().unwrap().plugin, "keeper");
+}
+
+#[test]
+fn a_locked_row_asks_instead_of_switching() {
+    let mut menu = with_access(true);
+    let panel = menu.panel_rect();
+    let row = Rect::new(panel.x + 30.0, panel.y + 90.0, 40.0, 30.0);
+    assert_eq!(press_panel(&mut menu, row), None);
+    run(&mut menu, 6.0);
+    assert!(menu.consent().reviewing());
+    let tick = menu.consent().sheet((WIDTH, HEIGHT)).unwrap().tick.unwrap();
+    press(&mut menu, tick);
+    assert_eq!(allow(&mut menu), allowed("keeper", &["messages.read"]));
+}
+
+#[test]
+fn every_permission_is_listed_with_who_holds_it() {
+    let mut menu = with_access(false);
+    let holders = menu.holders();
+    assert_eq!(holders.len(), 1);
+    assert_eq!(holders[0].name, "messages.read");
+    assert_eq!(holders[0].plugins, ["keeper"]);
+
+    let button = menu.holders_button_rect();
+    press_panel(&mut menu, button);
+    assert!(menu.showing_holders());
+    let mut text = painter();
+    assert!(!paint(&menu, &mut text).is_empty());
+    menu.escape();
+    assert!(!menu.showing_holders() && menu.is_open());
+}
+
+/// The frame of `menu` as `dev/tools/preview.py` reads it.
+fn dump(menu: &Menu) {
+    let mut text = painter();
+    let quads = paint(menu, &mut text);
+    let mut bytes = (quads.len() as u32).to_le_bytes().to_vec();
+    for quad in quads {
+        bytes.extend(quad.to_primitive(Rect::new(0.0, 0.0, WIDTH, HEIGHT)).0);
+    }
+    std::fs::write(std::env::var("DEXCORD_MENU_DUMP").unwrap(), bytes).unwrap();
+}
+
+/// Write one frame of the question, a plugin's page or the list of holders,
+/// as `DEXCORD_MENU_VIEW` says (`page`, `holders`, or else the question).
 #[test]
 #[ignore = "manual preview helper"]
 fn dump_consent_frame() {
+    let view = std::env::var("DEXCORD_MENU_VIEW").unwrap_or_default();
     let mut reads = asked("messages.read", false, true);
-    reads.tells = "It can read all your messages, direct ones too.".into();
+    reads.tells =
+        "It can read all your messages, direct ones too, and keep deleted ones on screen.".into();
     reads.reason = "To keep deleted messages on screen".into();
     let mut looks = asked("appearance", false, false);
     looks.tells = "It can change how Discord looks.".into();
@@ -179,13 +299,20 @@ fn dump_consent_frame() {
     let mut request = request("dexcord-keep-deleted", vec![reads, looks, stores]);
     request.warnings = vec!["It could keep copies of your messages on this computer.".into()];
 
-    let mut menu = asking(vec![request]);
+    let mut menu = if view.is_empty() {
+        asking(vec![request])
+    } else {
+        let mut row = plugin("dexcord-keep-deleted", "Keeps deleted messages", true);
+        row.access = Some(request);
+        let mut menu = menu_of(vec![row, plugin("plain", "Asks nothing", true)]);
+        open(&mut menu);
+        let part = match view.as_str() {
+            "page" => menu.options_rect(0),
+            _ => menu.holders_button_rect(),
+        };
+        press_panel(&mut menu, part);
+        menu
+    };
     run(&mut menu, 2.0);
-    let mut text = painter();
-    let quads = paint(&menu, &mut text);
-    let mut bytes = (quads.len() as u32).to_le_bytes().to_vec();
-    for quad in quads {
-        bytes.extend(quad.to_primitive(Rect::new(0.0, 0.0, WIDTH, HEIGHT)).0);
-    }
-    std::fs::write(std::env::var("DEXCORD_MENU_DUMP").unwrap(), bytes).unwrap();
+    dump(&menu);
 }

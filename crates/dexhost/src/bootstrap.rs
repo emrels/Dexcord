@@ -75,12 +75,14 @@ fn rows(loader: &PluginLoader) -> Vec<PluginRow> {
     (manifests.into_iter())
         .map(|manifest| {
             let locked = loader.accepted(&manifest.name).is_none();
+            let access = consent::request(&manifest, loader.granted(&manifest.name).as_ref());
             PluginRow {
                 enabled: loader.is_enabled(&manifest.name),
                 locked,
                 settings: settings::rows(loader, &manifest.name),
+                access: Some(access).filter(|access| !access.asked.is_empty()),
                 description: match locked {
-                    true => "Off: not allowed yet".to_string(),
+                    true => "Off: not allowed yet, press to review".to_string(),
                     false => manifest.description,
                 },
                 name: manifest.name,
@@ -108,9 +110,18 @@ fn install(
             let manifest = loader.get(plugin).ok_or("no such plugin")?;
             Ok(loader.give(plugin, consent::grant(&manifest, granted))?)
         }),
-        MenuAction::Refuse { plugin } => answer(&data, plugin, |loader| {
-            loader.revoke(plugin)?;
-            Ok(())
+        MenuAction::Refuse { plugin } | MenuAction::Revoke { plugin } => {
+            answer(&data, plugin, |loader| {
+                loader.revoke(plugin)?;
+                Ok(())
+            })
+        }
+        MenuAction::SetPermission {
+            plugin,
+            permission,
+            held,
+        } => answer(&data, plugin, |loader| {
+            Ok(consent::set_permission(loader, plugin, permission, *held)?)
         }),
         MenuAction::SetEnabled { name, enabled } => answer(&data, name, |loader| {
             if *enabled {
