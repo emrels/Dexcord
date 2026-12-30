@@ -17,7 +17,7 @@ pub use launch::{
 };
 pub use plugin_install::{install_lines, install_plugin, uninstall_plugin};
 pub use plugins::{
-    configured_plugins, enabled_plugins, new_plugin, open_plugin_loader, permission_warning,
+    configured_plugins, enabled_plugins, new_plugin, open_plugin_loader, permission_lines,
 };
 pub use reload::{plugin_stamp, watch_plugins};
 pub use updates::{

@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 use dexcli::{
-    install_lines, install_plugin, new_plugin, open_plugin_loader, permission_warning,
-    print_updates, uninstall_plugin,
+    install_lines, install_plugin, new_plugin, open_plugin_loader, permission_lines, print_updates,
+    uninstall_plugin,
 };
 use dexcore::DexResult;
 use dexplugin::manifest::{printable, PluginManifest};
@@ -168,15 +168,9 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
     Ok(())
 }
 
-/// What a script plugin asks for, and what that lets it do that may not be
-/// expected.
+/// What a script plugin asks for, and what that lets it do.
 fn print_permissions(manifest: &PluginManifest) {
-    if manifest.permissions.is_empty() {
-        return;
-    }
-    let names: Vec<_> = manifest.permissions.iter().map(|p| p.name()).collect();
-    println!("Permissions: {}", names.join(", "));
-    if let Some(warning) = permission_warning(manifest) {
-        println!("Warning:     {warning}");
+    for line in permission_lines(manifest) {
+        println!("{line}");
     }
 }

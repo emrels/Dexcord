@@ -68,6 +68,8 @@ mod message_editor_plugin;
 #[cfg(test)]
 mod no_analytics_plugin;
 #[cfg(test)]
+mod permission;
+#[cfg(test)]
 mod plugin_panels;
 #[cfg(test)]
 mod plugin_privacy;

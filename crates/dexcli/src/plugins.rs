@@ -1,8 +1,10 @@
 //! Plugin discovery shared by the CLI commands.
 
 use dexcore::{DexError, DexResult};
+use dexplugin::capability::RiskLevel;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest, API_DEFINITION};
+use dexplugin::permission::{self, PERMISSIONS};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -53,12 +55,29 @@ pub fn new_plugin(folder: &Path, typed: bool) -> DexResult<String> {
     Ok(name.to_string())
 }
 
-/// What to warn the user of when a plugin's permissions add up to more than
-/// each says alone.
-pub fn permission_warning(manifest: &PluginManifest) -> Option<&'static str> {
-    manifest
-        .may_keep_messages()
-        .then_some("this plugin can read messages and could keep copies of them on this computer")
+/// What `plugin install` and `plugin info` say of what a script plugin asks
+/// for: each permission with its risk, the riskiest first, then the warnings.
+pub fn permission_lines(manifest: &PluginManifest) -> Vec<String> {
+    let asked = PERMISSIONS
+        .iter()
+        .filter(|entry| manifest.permissions.contains(&entry.permission));
+    let mut lines: Vec<String> = asked
+        .map(|entry| {
+            let risk = match entry.risk {
+                RiskLevel::Low => "low",
+                RiskLevel::Medium => "medium",
+                RiskLevel::High => "high",
+                RiskLevel::Critical => "critical",
+            };
+            format!(
+                "Permission:  {} ({risk}): this plugin can {}",
+                entry.name, entry.tells
+            )
+        })
+        .collect();
+    let warned = permission::warnings(&manifest.permissions);
+    lines.extend(warned.into_iter().map(|why| format!("Warning:     {why}")));
+    lines
 }
 
 /// Open the plugin directories under `data_dir` and load every installed plugin.

@@ -41,9 +41,9 @@ const fn needs(name: &'static str, permission: Permission) -> Request {
 }
 
 pub const EVENTS: &[Event] = &[
-    event("messageCreate", Permission::Messages),
-    event("messageUpdate", Permission::Messages),
-    event("messageDelete", Permission::Messages),
+    event("messageCreate", Permission::MessagesRead),
+    event("messageUpdate", Permission::MessagesRead),
+    event("messageDelete", Permission::MessagesRead),
     event("messageSend", Permission::Outgoing),
 ];
 

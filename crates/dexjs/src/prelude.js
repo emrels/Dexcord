@@ -304,9 +304,10 @@
       // asked for before returning.
       let asked = false;
       let open = true;
-      const given = { ...fields };
+      const { mayKeep, ...given } = fields;
       if (event === "messageDelete") {
         given.keep = () => {
+          if (!mayKeep) throw new Error('this needs the permission "messages.keep" in dexcord-plugin.toml');
           if (open) asked = true;
         };
       }

@@ -51,14 +51,30 @@ With a build from source, build the engine once first (**Running one**, below). 
 
 | Member | Permission | Notes |
 |--------|------------|-------|
-| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages` | `keep()` on a deletion, except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
+| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep`; it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
-| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages` or `outgoing` writes is thrown away |
+| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read` or `outgoing` writes is thrown away |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
 | `dx.storage.get` / `set` / `delete` | `storage` | Values kept between runs. See below |
+
+**Permissions**
+
+A permission is an area or one action in it: `messages` is `messages.read` and `messages.keep` together. `dexcli plugin install` and `plugin info` list what a plugin asks for with its risk, the riskiest first.
+
+| Permission | Risk | The plugin can |
+|------------|------|----------------|
+| `outgoing` | critical | read, change or stop the messages you send, and put what it has seen into them |
+| `messages` | high | what the next two say |
+| `messages.read` | high | read all your messages, direct ones too |
+| `messages.keep` | high | keep deleted messages on screen |
+| `appearance` | low | change how Discord looks |
+| `interface` | low | add its own buttons and menus |
+| `storage` | low | keep data on this computer |
+
+Two combinations are warned of: `storage` with `messages.read` or `outgoing` (it could keep copies of messages), and `appearance` with `interface` (it could imitate Discord's warnings). Nothing asks you to accept them yet.
 
 **A message on its way out**
 

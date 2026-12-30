@@ -47,8 +47,13 @@ impl PluginInstance {
         let Some(event) = event else {
             return Ok(payload.to_string());
         };
+        let may_keep = (self.store.data().script.as_ref()).is_some_and(|script| script.may_keep());
         let mut kept = Vec::new();
-        for (id, data) in event.data() {
+        for (id, mut data) in event.data() {
+            // The engine refuses `keep()` without it; only this decides.
+            if event.name == "messageDelete" {
+                data["mayKeep"] = may_keep.into();
+            }
             let data = data.to_string();
             let bytes = data.len();
             let answer = self
@@ -60,7 +65,7 @@ impl PluginInstance {
                 .await;
             match answer {
                 Ok((answer,)) => {
-                    if event.name == "messageDelete" && keeps(&answer) {
+                    if event.name == "messageDelete" && may_keep && keeps(&answer) {
                         kept.push(id);
                     }
                 }

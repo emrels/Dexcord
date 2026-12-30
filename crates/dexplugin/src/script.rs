@@ -9,6 +9,7 @@ mod messages;
 use crate::api;
 use crate::capability::Permission;
 use crate::manifest::PluginManifest;
+use crate::permission;
 use crate::settings::validate_against_schema;
 use crate::storage::Storage;
 use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, SlotPlace, StyleRule, Target};
@@ -144,6 +145,11 @@ impl Script {
         )
     }
 
+    /// Whether it may keep deleted messages on screen.
+    pub(crate) fn may_keep(&self) -> bool {
+        permission::allows(&self.permissions, Permission::MessagesKeep)
+    }
+
     pub(crate) fn subscribes(&self, event: &str) -> bool {
         self.events.contains(event)
     }
@@ -159,7 +165,7 @@ impl Script {
     }
 
     fn require(&self, permission: Permission) -> Result<(), String> {
-        if self.permissions.contains(&permission) {
+        if permission::allows(&self.permissions, permission) {
             Ok(())
         } else {
             Err(format!(
@@ -286,9 +292,7 @@ impl Script {
             }
             Request::Log { level, text } => {
                 // Whatever a plugin that reads messages writes may hold one.
-                let reads =
-                    |p: &Permission| matches!(p, Permission::Messages | Permission::Outgoing);
-                if self.permissions.iter().any(reads) {
+                if permission::sees_messages(&self.permissions) {
                     return Ok(Effect::None);
                 }
                 Ok(Effect::Log { level, text })
