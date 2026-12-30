@@ -16,6 +16,13 @@ fn install(data_dir: &Path, name: &str) {
     )
     .unwrap();
     std::fs::write(dir.join("plugin.wasm"), b"").unwrap();
+    accept(data_dir, name);
+}
+
+/// Accept everything the installed plugin `name` asks for.
+pub(crate) fn accept(data_dir: &Path, name: &str) {
+    let loader = open_plugin_loader(data_dir).unwrap();
+    loader.accept(&loader.get(name).unwrap(), &[]).unwrap();
 }
 
 fn names(loader: &dexplugin::loader::PluginLoader) -> Vec<String> {

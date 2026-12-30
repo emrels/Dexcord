@@ -1,6 +1,7 @@
 //! Dexcord CLI library surface for testable command helpers.
 
 mod ca;
+mod consent;
 mod injector;
 pub mod launch;
 mod plugin_install;
@@ -9,6 +10,7 @@ mod reload;
 mod updates;
 
 pub use ca::persist_ca;
+pub use consent::ask_consent;
 pub use injector::{inject_dll, is_dll_loaded, wait_for_process};
 pub use injector::{tie_to_this_process, ChildGuard};
 pub use launch::{
@@ -18,6 +20,7 @@ pub use launch::{
 pub use plugin_install::{install_lines, install_plugin, uninstall_plugin};
 pub use plugins::{
     configured_plugins, enabled_plugins, new_plugin, open_plugin_loader, permission_lines,
+    state_word,
 };
 pub use reload::{plugin_stamp, watch_plugins};
 pub use updates::{

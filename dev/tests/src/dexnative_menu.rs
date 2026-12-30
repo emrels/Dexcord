@@ -15,6 +15,7 @@ pub(crate) fn plugin(name: &str, description: &str, enabled: bool) -> PluginRow 
         description: description.into(),
         enabled,
         settings: Vec::new(),
+        locked: false,
     }
 }
 
@@ -94,6 +95,17 @@ fn clicking_a_row_toggles_the_plugin() {
             enabled: false
         })
     );
+}
+
+#[test]
+fn a_locked_switch_does_nothing() {
+    let mut locked = plugin("logger", "Off", false);
+    locked.locked = true;
+    let mut menu = menu_of(vec![locked]);
+    open(&mut menu);
+    let panel = menu.panel_rect();
+
+    assert_eq!(menu.click(panel.x + 40.0, panel.y + 130.0), None);
 }
 
 #[test]

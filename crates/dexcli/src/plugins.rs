@@ -101,20 +101,36 @@ pub fn open_plugin_loader(data_dir: &Path) -> DexResult<PluginLoader> {
     Ok(loader)
 }
 
-/// Loaded plugins the user has left enabled, ordered by name.
+/// Plugins that are to run: switched on and accepted, ordered by name.
 pub fn enabled_plugins(loader: &PluginLoader) -> Vec<LoadedPlugin> {
     let mut plugins: Vec<LoadedPlugin> = loader
         .plugins()
         .iter()
-        .filter(|manifest| loader.is_enabled(&manifest.name))
-        .filter_map(|manifest| loader.get_loaded(&manifest.name))
+        .filter_map(|manifest| loader.runnable(&manifest.name))
         .collect();
     plugins.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
     plugins
 }
 
+/// The word `plugin list` and `status` use for a plugin.
+pub fn state_word(loader: &PluginLoader, name: &str) -> &'static str {
+    if loader.accepted(name).is_none() {
+        "not accepted"
+    } else if loader.is_enabled(name) {
+        "enabled"
+    } else {
+        "disabled"
+    }
+}
+
 /// The enabled plugins, each with the settings it is to read.
 pub fn configured_plugins(loader: &PluginLoader) -> Vec<(LoadedPlugin, HashMap<String, String>)> {
+    for manifest in loader.plugins() {
+        if loader.accepted(&manifest.name).is_none() {
+            let name = &manifest.name;
+            tracing::info!("Plugin {name} is off until accepted: dexcli plugin accept {name}");
+        }
+    }
     enabled_plugins(loader)
         .into_iter()
         .map(|plugin| {

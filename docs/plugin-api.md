@@ -50,7 +50,7 @@ dexcli plugin new --typescript my-plugin
 dexcli plugin install my-plugin   # a running proxy loads it within seconds
 ```
 
-With a build from source, build the engine once first (**Running one**, below). The folder also gets `dexcord.d.ts` and `jsconfig.json`, with which an editor such as VS Code checks `main.js` against the API as you type; `tsc -p my-plugin/jsconfig.json` does the same. Its button shows in the title bar once Discord runs under `dexcli launch`. `install` copies the manifest and `main.js` only, and refuses a plugin that is installed: after a change run `dexcli plugin uninstall my-plugin` and install again, or edit the installed copy under `plugins/` in the data directory, which the proxy reloads.
+With a build from source, build the engine once first (**Running one**, below). The folder also gets `dexcord.d.ts` and `jsconfig.json`, with which an editor such as VS Code checks `main.js` against the API as you type; `tsc -p my-plugin/jsconfig.json` does the same. Its button shows in the title bar once Discord runs under `dexcli launch`. `install` asks you to accept what it needs, copies the manifest and `main.js` only, and refuses a plugin that is installed: after a change run `dexcli plugin uninstall my-plugin` and install again, or edit the installed copy under `plugins/` in the data directory, which the proxy reloads.
 
 **What works today**
 
@@ -80,9 +80,11 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `interface` | low | add its own buttons and menus |
 | `storage` | low | keep data on this computer |
 
-Two combinations are warned of: `storage` with `messages.read` or `outgoing` (it could keep copies of messages), and `appearance` with `interface` (it could imitate Discord's warnings). Nothing asks you to accept them yet.
+Two combinations are warned of: `storage` with `messages.read` or `outgoing` (it could keep copies of messages), and `appearance` with `interface` (it could imitate Discord's warnings).
 
-A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions` (which may overlap neither with them nor with each other, as `messages` does with `messages.read`), and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. Refusing an optional permission is not offered yet: today a plugin holds everything it lists, and `dx.permissions.has` is how it will tell.
+A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions` (which may overlap neither with them nor with each other, as `messages` does with `messages.read`), and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. The user may refuse an optional one, and `dx.permissions.has` tells what the plugin holds.
+
+**Accepting.** No plugin runs, whatever `enabled_by_default` says, until the user accepts what it asks for: `install` asks at once, and `dexcli plugin accept <name>` asks again. A critical permission and each optional one are asked on their own, and anything but `y` is a no. `dexcli plugin revoke <name>` takes it back. A manifest changed to require more than was accepted stops the plugin until it is accepted again; a new optional permission is left out until then. What was accepted is kept in `plugin-grants.json` beside the plugins' folders, which no plugin can write. A compiled component is accepted by its `capabilities` the same way. Dexcord's menu shows a plugin that is not accepted with a switch that does nothing; it cannot ask yet.
 
 ```toml
 permissions = ["messages.read"]
@@ -195,7 +197,7 @@ Apart from the message fields, using one throws an error.
 
 **TypeScript**: a `main` ending in `.ts` runs as it is, with no build step. The engine blanks the types out inside the sandbox, so an error names the line and column of your own file (a mistake in the TypeScript is logged even for a plugin whose other reasons are hidden). Nothing is type-checked there; your editor does that with the `tsconfig.json` of `plugin new --typescript`. Only syntax that is nothing but a type can be used: `enum`, `namespace` with values and constructor parameter properties are refused, and an import of types is written `import type { … }`, not `import { type … }`.
 
-**Running one**: build the engine once with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs), then `dexcli plugin install plugins/dexcord-keep-deleted` and `dexcli plugin enable dexcord-keep-deleted`.
+**Running one**: build the engine once with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs), then `dexcli plugin install plugins/dexcord-keep-deleted` and accept what it asks for.
 
 ## Current Status
 
@@ -262,7 +264,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `wasm_file` | No | — | Optional explicit component file name, in the plugin's folder; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
 | `min_api_version` | No | `"0.1.0"` | Inclusive lower bound (`api >= min`) |
 | `max_api_version` | No | — | Optional exclusive upper bound (`api < max`) |
-| `enabled_by_default` | No | `true` | Auto-enable on install |
+| `enabled_by_default` | No | `true` | Whether it is switched on; no plugin runs before the user accepts it |
 | `settings_schema` | No | — | JSON Schema subset as a TOML table/inline table |
 | `settings_version` | No | `1` | Raise when stored settings must be migrated; see below |
 | `default_settings` | No | — | Optional defaults table |

@@ -100,10 +100,11 @@ $pluginDir = Join-Path $dataDir 'plugins\dexcord-gateway-test'
 New-Item -ItemType Directory -Force $pluginDir | Out-Null
 Copy-Item 'plugins\dexcord-gateway-test\dexcord-plugin.toml' $pluginDir -Force
 Copy-Item "$outDir\dexcord_gateway_test.component.wasm" (Join-Path $pluginDir 'plugin.wasm') -Force
+.\target\debug\dexcli.exe plugin accept dexcord-gateway-test
 .\target\debug\dexcli.exe plugin info dexcord-gateway-test
 ```
 
-Expected: `Name: dexcord-gateway-test`, `Capabilities: [Gateway]`, `Enabled: true`, and `Entry: dexcord_gateway_test::init`.
+`accept` asks twice; answer `y`. Expected from `info`: `Name: dexcord-gateway-test`, `Capabilities: [Gateway]`, `State: enabled`, and `Entry: dexcord_gateway_test::init`.
 
 For the minimal proxy-only check, skip this plugin installation (or remove the plugin directory and use `--no-plugins`). Never leave the fixture plugin installed outside a validation run.
 

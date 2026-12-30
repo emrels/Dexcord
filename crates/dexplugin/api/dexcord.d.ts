@@ -283,8 +283,8 @@ export type MenuNode =
 
 export interface Permissions {
   /**
-   * Whether the plugin holds this permission: an optional one may have been
-   * refused. A name that is no permission throws.
+   * Whether the plugin holds this permission: the user may refuse an optional
+   * one when accepting the plugin. A name that is no permission throws.
    */
   has(permission: PermissionName): boolean;
 }

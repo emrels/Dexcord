@@ -2,10 +2,11 @@
 
 use clap::Subcommand;
 use dexcli::{
-    install_lines, install_plugin, new_plugin, open_plugin_loader, permission_lines, print_updates,
-    uninstall_plugin,
+    ask_consent, install_lines, install_plugin, new_plugin, open_plugin_loader, permission_lines,
+    print_updates, state_word, uninstall_plugin,
 };
 use dexcore::DexResult;
+use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{printable, PluginManifest};
 use std::path::PathBuf;
 
@@ -13,6 +14,12 @@ use std::path::PathBuf;
 pub(crate) enum PluginCommands {
     /// List installed plugins
     List,
+
+    /// Accept what a plugin asks for, and switch it on
+    Accept { name: String },
+
+    /// Take back what was accepted of a plugin: it stops
+    Revoke { name: String },
 
     /// Enable a plugin
     Enable { name: String },
@@ -62,16 +69,25 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             } else {
                 println!("Installed plugins:");
                 for plugin in plugins {
-                    let enabled = if loader.is_enabled(&plugin.name) {
-                        "enabled"
-                    } else {
-                        "disabled"
-                    };
                     println!(
                         "  {} v{} [{}] - {}",
-                        plugin.name, plugin.version, enabled, plugin.description
+                        plugin.name,
+                        plugin.version,
+                        state_word(&loader, &plugin.name),
+                        plugin.description
                     );
                 }
+            }
+        }
+        PluginCommands::Accept { name } => match loader.get(&name) {
+            Some(manifest) => accept(&loader, &manifest)?,
+            None => println!("Plugin '{name}' not found"),
+        },
+        PluginCommands::Revoke { name } => {
+            if loader.revoke(&name)? {
+                println!("Plugin '{name}' is off until accepted again");
+            } else {
+                println!("Nothing was accepted of plugin '{name}'");
             }
         }
         PluginCommands::Enable { name } => match loader.enable(&name) {
@@ -104,7 +120,7 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             match install_plugin(&dexcore::data_dir(), &source_path) {
                 Ok(manifest) => {
                     println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
-                    print_permissions(&manifest);
+                    accept(&loader, &manifest)?;
                 }
                 Err(e) => println!("Not installed: {e}"),
             }
@@ -118,11 +134,6 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
         }
         PluginCommands::Info { name } => {
             if let Some(plugin) = loader.get(&name) {
-                let enabled = if loader.is_enabled(&name) {
-                    "enabled"
-                } else {
-                    "disabled"
-                };
                 println!("Name:        {}", plugin.name);
                 println!("Version:     {}", plugin.version);
                 println!("Description: {}", plugin.description);
@@ -137,7 +148,14 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 println!("Entry:       {}", plugin.entry);
                 println!("Capabilities: {:?}", plugin.capabilities);
                 print_permissions(&plugin);
-                println!("Enabled:     {}", enabled);
+                println!("State:       {}", state_word(&loader, &name));
+                if let Some(running) = loader.accepted(&name) {
+                    for refused in (plugin.optional_permissions.iter())
+                        .filter(|p| !running.optional_permissions.contains(p))
+                    {
+                        println!("Refused:     {}", refused.name());
+                    }
+                }
                 if let Some(loaded) = loader.get_loaded(&name) {
                     for line in install_lines(&dexcore::data_dir(), &loaded)? {
                         println!("{line}");
@@ -164,6 +182,22 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             }
         }
         PluginCommands::Updates => print_updates(loader.plugins()).await?,
+    }
+    Ok(())
+}
+
+/// Show what `manifest` asks for, and keep what the user says to it.
+fn accept(loader: &PluginLoader, manifest: &PluginManifest) -> DexResult<()> {
+    let name = &manifest.name;
+    let mut answers = std::io::stdin().lock();
+    match ask_consent(manifest, &mut answers, &mut std::io::stdout())? {
+        Some(refused) => {
+            loader.accept(manifest, &refused)?;
+            println!("Accepted: plugin '{name}' is on");
+        }
+        None => {
+            println!("Nothing changed. `dexcli plugin accept {name}` asks again");
+        }
     }
     Ok(())
 }

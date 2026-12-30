@@ -10,6 +10,8 @@ mod capability;
 #[cfg(test)]
 mod config;
 #[cfg(test)]
+mod consent;
+#[cfg(test)]
 mod data_dir;
 #[cfg(test)]
 mod dexcli_launch;

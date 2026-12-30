@@ -31,6 +31,8 @@ pub struct PluginRow {
     pub name: String,
     pub description: String,
     pub enabled: bool,
+    /// Its switch does nothing: the user has not accepted what it asks for.
+    pub locked: bool,
     /// Settings the menu offers a page for; none without any.
     pub settings: Vec<Setting>,
 }
