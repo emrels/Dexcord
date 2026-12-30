@@ -8,7 +8,7 @@ use crate::intercept::{
 use crate::outgoing::{self, Draft};
 use crate::plugin_view;
 use base64::Engine as _;
-use dexplugin::runtime::SendVerdict;
+use dexplugin::runtime::{without_kept, SendVerdict};
 use tracing::{debug, error};
 
 impl ProxyInterceptor for PluginProxyInterceptor {
@@ -41,6 +41,9 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 }
             }
 
+            // Every script is told of every deletion, also of what one before
+            // it keeps; what any of them keeps is taken out at the end.
+            let mut kept = Vec::new();
             for plugin_lock in plugins {
                 let mut plugin = plugin_lock.lock().await;
 
@@ -71,6 +74,17 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                         return InterceptAction::Modify(current_frame);
                     }
                 };
+
+                if plugin.is_script() {
+                    match plugin.kept_of(direction, &payload).await {
+                        Ok(ids) => kept.extend(ids),
+                        Err(e) => error!(
+                            plugin = %plugin.manifest_name(),
+                            "Plugin error in on-gateway-message: {}", e
+                        ),
+                    }
+                    continue;
+                }
 
                 match plugin.on_gateway_message(direction, &payload).await {
                     Ok(result) => {
@@ -144,6 +158,17 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                         );
                         // Continue with other plugins
                     }
+                }
+            }
+
+            if let tokio_tungstenite::tungstenite::Message::Text(text) = &current_frame {
+                if !kept.is_empty() {
+                    let rest = without_kept(text, &kept);
+                    if rest.is_empty() {
+                        debug!("Plugins kept what a frame deletes");
+                        return InterceptAction::Suppress;
+                    }
+                    current_frame = tokio_tungstenite::tungstenite::Message::Text(rest);
                 }
             }
 

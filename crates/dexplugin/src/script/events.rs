@@ -40,13 +40,31 @@ impl GatewayEvent {
     pub(crate) fn keeps(&self) -> bool {
         matches!(self.event.source, Source::Gateway { keeps: true, .. })
     }
+}
 
-    /// The frame without what is in `kept`, of an event that keeps: `None`
-    /// when it has nothing left to say.
-    pub(crate) fn without(mut self, kept: &[String]) -> Option<String> {
-        let ids = self.frame["d"]["ids"].as_array_mut()?;
-        ids.retain(|id| !id.as_str().is_some_and(|id| kept.iter().any(|k| k == id)));
-        (!ids.is_empty()).then(|| self.frame.to_string())
+/// `payload`, a frame telling of deletions, without the messages of `kept`;
+/// empty when it has nothing left to say.
+pub fn without_kept(payload: &str, kept: &[String]) -> String {
+    let is_kept = |id: &Value| id.as_str().is_some_and(|id| kept.iter().any(|k| k == id));
+    let frame = (!kept.is_empty()).then(|| serde_json::from_str::<Value>(payload));
+    let Some(Ok(mut frame)) = frame else {
+        return payload.to_string();
+    };
+    let Some(data) = frame.get_mut("d") else {
+        return payload.to_string();
+    };
+    if data.get("id").is_some_and(is_kept) {
+        return String::new();
+    }
+    let Some(ids) = data.get_mut("ids").and_then(Value::as_array_mut) else {
+        return payload.to_string();
+    };
+    let told = ids.len();
+    ids.retain(|id| !is_kept(id));
+    match ids.len() {
+        0 => String::new(),
+        left if left == told => payload.to_string(),
+        _ => frame.to_string(),
     }
 }
 

@@ -3,7 +3,7 @@
 use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
 use super::{GATEWAY_MESSAGE_EXPORT, REST_REQUEST_EXPORT, REST_RESPONSE_EXPORT, UI_EVENT_EXPORT};
-use crate::script::{keeps, refused_keep, verdict, GatewayEvent, SendVerdict};
+use crate::script::{keeps, refused_keep, verdict, without_kept, GatewayEvent, SendVerdict};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::DexResult;
 use tokio::time::Instant;
@@ -18,8 +18,11 @@ impl PluginInstance {
         direction: &str,
         payload: &str,
     ) -> DexResult<String> {
-        if self.store.data().script.is_some() {
-            return self.script_gateway_message(direction, payload).await;
+        if self.is_script() {
+            // It can only keep a deleted message; every other frame goes on as
+            // it is.
+            let kept = self.kept_of(direction, payload).await?;
+            return Ok(without_kept(payload, &kept));
         }
         let (out,) = self
             .call_sized::<(String, String), (String,)>(
@@ -31,19 +34,20 @@ impl PluginInstance {
         Ok(out)
     }
 
-    /// Give a script plugin the events in a frame. It can only keep a deleted
-    /// message; every other frame goes on as it is.
-    async fn script_gateway_message(
-        &mut self,
-        direction: &str,
-        payload: &str,
-    ) -> DexResult<String> {
+    /// Whether the plugin is a script rather than a component.
+    pub fn is_script(&self) -> bool {
+        self.store.data().script.is_some()
+    }
+
+    /// Give a script plugin the events in a frame; returns the ids of the
+    /// messages it keeps.
+    pub async fn kept_of(&mut self, direction: &str, payload: &str) -> DexResult<Vec<String>> {
         let script = self.store.data().script.as_ref();
         let event = script
             .filter(|_| direction == "s2c")
             .and_then(|script| GatewayEvent::parse(payload, |name| script.subscribes(name)));
         let Some(event) = event else {
-            return Ok(payload.to_string());
+            return Ok(Vec::new());
         };
         let may_keep = (self.store.data().script.as_ref()).is_some_and(|script| script.may_keep());
         let mut kept = Vec::new();
@@ -80,10 +84,7 @@ impl PluginInstance {
                 }
             }
         }
-        if kept.is_empty() {
-            return Ok(payload.to_string());
-        }
-        Ok(event.without(&kept).unwrap_or_default())
+        Ok(kept)
     }
 
     /// Whether this is a script that is asked about messages being sent.

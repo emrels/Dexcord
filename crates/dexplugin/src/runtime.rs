@@ -11,8 +11,8 @@ mod script_host;
 
 use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
-pub use crate::script::SendVerdict;
 use crate::script::{typed_settings, Script};
+pub use crate::script::{without_kept, SendVerdict};
 use crate::storage::PluginStorages;
 use dexcore::scene::Scene;
 use dexcore::{DexError, DexResult};

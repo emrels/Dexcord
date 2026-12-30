@@ -20,6 +20,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use timers::Timers;
 
+pub use events::without_kept;
 pub(crate) use events::GatewayEvent;
 pub use messages::SendVerdict;
 pub(crate) use messages::{keeps, refused_keep, verdict};
