@@ -87,6 +87,7 @@ async fn interceptor(capability: Capability, wat: &str) -> PluginProxyIntercepto
             name: "probe".into(),
             version: "0.1.0".into(),
             description: "test".into(),
+            about: Default::default(),
             author: None,
             repository: None,
             capabilities: vec![capability],

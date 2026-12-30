@@ -141,3 +141,98 @@ fn builtin_plugin_manifests_parse_and_validate() {
         serde_json::json!("string")
     );
 }
+
+fn described(rest: &str) -> dexcore::DexResult<PluginManifest> {
+    let dir = tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("dexcord-plugin.toml"),
+        format!("name = \"about\"\nversion = \"1.0.0\"\ndescription = \"Test\"\n{rest}"),
+    )
+    .unwrap();
+    let manifest = PluginManifest::load_from_dir(dir.path())?;
+    manifest.validate()?;
+    Ok(manifest)
+}
+
+#[test]
+fn a_manifest_describes_its_plugin() {
+    let manifest = described(
+        r#"
+title = "About Me"
+long_description = """
+Two
+lines."""
+authors = [{ name = "Someone", url = "https://example.com" }, { name = "Else" }]
+license = "GPL-3.0-only"
+homepage = "https://example.com/about"
+tags = ["chat", "look-2"]
+changelog = "1.0.0\n- first"
+min_dexcord_version = "0.1.0"
+
+[metadata]
+emoji = "wave"
+limits = { most = 3 }
+"#,
+    )
+    .unwrap();
+    let about = &manifest.about;
+    assert_eq!(about.title.as_deref(), Some("About Me"));
+    assert_eq!(about.long_description.as_deref(), Some("Two\nlines."));
+    assert_eq!(about.authors.len(), 2);
+    assert_eq!(about.authors[1].url, None);
+    assert_eq!(about.tags, ["chat", "look-2"]);
+    assert_eq!(about.metadata["limits"]["most"], 3);
+    assert!(manifest.is_compatible("0.1.0"));
+    // Describing a plugin gives it nothing.
+    assert!(manifest.capabilities.is_empty() && manifest.permissions.is_empty());
+}
+
+#[test]
+fn a_plugin_for_a_newer_dexcord_is_incompatible() {
+    let manifest = described("min_dexcord_version = \"99.0.0\"").unwrap();
+    assert!(!manifest.is_compatible("0.1.0"));
+}
+
+#[test]
+fn a_manifest_with_hostile_texts_is_refused() {
+    let long = "a".repeat(9000);
+    let many = ["\"a\""; 9].join(", ");
+    let cases = [
+        // An escape sequence and a turned reading direction.
+        "title = \"\\u001b[2J\"".to_string(),
+        "author = \"gnp\\u202e.exe\"".to_string(),
+        "license = \"MIT\\nPermissions: none\"".to_string(),
+        "changelog = \"\\u001b]0;x\\u0007\"".to_string(),
+        "authors = [{ name = \"a\\rb\" }]".to_string(),
+        "authors = [{ name = \"a\", mail = \"a@example.com\" }]".to_string(),
+        format!("authors = [{}]", ["{ name = \"a\" }"; 9].join(", ")),
+        "homepage = \"file:///c:/\"".to_string(),
+        "repository = \"javascript:alert(1)\"".to_string(),
+        "tags = [\"Chat\"]".to_string(),
+        "tags = [\"\"]".to_string(),
+        format!("tags = [{many}]"),
+        format!("title = \"{long}\""),
+        format!("long_description = \"{long}\""),
+        "min_dexcord_version = \"new\"".to_string(),
+        format!("[metadata]\nbig = \"{long}\""),
+        "[metadata]\nwhen = 2026-12-30".to_string(),
+        "[metadata]\nwhen = [{ at = 10:00:00 }]".to_string(),
+    ];
+    for case in cases {
+        let shown: String = case.chars().take(80).collect();
+        assert!(described(&case).is_err(), "{shown}");
+    }
+}
+
+#[test]
+fn a_refused_name_is_not_printed_as_it_is() {
+    let dir = tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("dexcord-plugin.toml"),
+        "name = \"\\u001b[2J\"\nversion = \"1.0.0\"\ndescription = \"Test\"\n",
+    )
+    .unwrap();
+    let manifest = PluginManifest::load_from_dir(dir.path()).unwrap();
+    let why = manifest.validate().unwrap_err().to_string();
+    assert!(!why.contains('\u{1b}'), "{why:?}");
+}

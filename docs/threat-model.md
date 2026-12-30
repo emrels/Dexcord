@@ -54,7 +54,7 @@ Discord Phoenix  <──TLS──>  Dexcord Proxy (separate process)  <──TLS
 - **Trap isolation**: Guest traps and errors are converted into `DexError::Plugin`; a failing plugin is logged and skipped while remaining plugins/connections proceed. No panic unwinds into the host from guest execution.
 - **No secret logging convention**: Plugin API documentation and WIT comments prohibit logging tokens or message content.
 - **Settings schema validation**: `settings_schema` is restricted to the JSON Schema subset documented in [docs/plugin-api.md](plugin-api.md#manifest).
-- **Plugin loading**: Manifests are validated (non-empty `name`, required `version`/`description` fields, `entry` non-empty and defaulting to `init`, semantic versions, compatibility ranges; `description` is not length-checked). Plugins are installed from local directories only; remote installation is not implemented.
+- **Plugin loading**: Manifests are validated (non-empty `name`, required `version`/`description` fields, `entry` non-empty and defaulting to `init`, semantic versions, compatibility ranges; the texts a manifest holds for people are limited in length and refused with control or direction-turning characters, but setting titles are only length-checked). Plugins are installed from local directories only; remote installation is not implemented.
 
 ### Native Layer (when present)
 

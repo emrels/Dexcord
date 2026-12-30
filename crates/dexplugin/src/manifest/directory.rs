@@ -43,11 +43,8 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
 
         match PluginManifest::load_from_dir(&path) {
             Ok(manifest) => {
-                if !manifest.validate().is_ok() {
-                    tracing::warn!(
-                        "Invalid plugin manifest in {}: validation failed",
-                        path.display()
-                    );
+                if let Err(e) = manifest.validate() {
+                    tracing::warn!("Invalid plugin manifest in {}: {e}", path.display());
                     continue;
                 }
                 if !manifest.is_compatible(WIT_VERSION) {

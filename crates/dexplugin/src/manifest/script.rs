@@ -44,7 +44,10 @@ impl PluginManifest {
     /// Check what a script plugin says of itself and set the capabilities its
     /// permissions need.
     pub(super) fn take_permissions(&mut self) -> DexResult<()> {
-        let refuse = |why: String| Err(DexError::plugin(format!("Plugin '{}': {why}", self.name)));
+        let refuse = |why: String| {
+            let name = self.name.escape_debug();
+            Err(DexError::plugin(format!("Plugin '{name}': {why}")))
+        };
         let Some(main) = &self.main else {
             if !self.permissions.is_empty() {
                 return refuse("permissions are for a plugin with `main`".to_string());
@@ -79,7 +82,10 @@ impl PluginManifest {
         &mut self,
         settings: BTreeMap<String, DeclaredSetting>,
     ) -> DexResult<()> {
-        let refuse = |why: String| Err(DexError::plugin(format!("Plugin '{}': {why}", self.name)));
+        let refuse = |why: String| {
+            let name = self.name.escape_debug();
+            Err(DexError::plugin(format!("Plugin '{name}': {why}")))
+        };
         if settings.is_empty() {
             return Ok(());
         }

@@ -93,17 +93,13 @@ impl PluginLoader {
 
             match PluginManifest::load_from_dir(&path) {
                 Ok(manifest) => {
-                    if !manifest.validate().is_ok() {
-                        tracing::warn!(
-                            "Invalid plugin manifest in {}: {}",
-                            path.display(),
-                            "validation failed"
-                        );
+                    if let Err(e) = manifest.validate() {
+                        tracing::warn!("Invalid plugin manifest in {}: {e}", path.display());
                         continue;
                     }
                     if !manifest.is_compatible(WIT_VERSION) {
                         tracing::warn!(
-                            "Plugin {} incompatible with API version {}",
+                            "Plugin {} needs another API version than {}, or a newer Dexcord",
                             manifest.name,
                             WIT_VERSION
                         );
