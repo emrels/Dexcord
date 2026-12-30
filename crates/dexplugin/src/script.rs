@@ -6,6 +6,7 @@
 
 mod events;
 pub(crate) mod messages;
+mod timers;
 
 use crate::api::{self, Source};
 use crate::capability::Permission;
@@ -17,6 +18,7 @@ use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, SlotPlace, StyleRu
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use timers::Timers;
 
 pub(crate) use events::GatewayEvent;
 pub use messages::SendVerdict;
@@ -48,6 +50,7 @@ pub(crate) struct Script {
     /// What it has in Discord's rows, by the number of each slot.
     slots: BTreeMap<u64, Slot>,
     menu: Option<Popup>,
+    pub(crate) timers: Timers,
 }
 
 /// A request from the script.
@@ -81,6 +84,15 @@ enum Request {
     },
     #[serde(rename = "ui.menu.close")]
     MenuClose {},
+    #[serde(rename = "timer.set")]
+    TimerSet {
+        id: u64,
+        #[serde(default)]
+        ms: Option<f64>,
+        repeat: bool,
+    },
+    #[serde(rename = "timer.clear")]
+    TimerClear { id: u64 },
     #[serde(rename = "permissions.has")]
     PermissionHeld { permission: String },
     #[serde(rename = "settings.get")]
@@ -135,6 +147,7 @@ impl Script {
             rules: BTreeMap::new(),
             slots: BTreeMap::new(),
             menu: None,
+            timers: Timers::default(),
         }
     }
 
@@ -281,6 +294,14 @@ impl Script {
             Request::MenuClose {} => {
                 self.menu = None;
                 Ok(Effect::Show(self.scene()))
+            }
+            Request::TimerSet { id, ms, repeat } => {
+                self.timers.add(id, ms, repeat)?;
+                Ok(Effect::None)
+            }
+            Request::TimerClear { id } => {
+                self.timers.remove(id);
+                Ok(Effect::None)
             }
             Request::PermissionHeld { permission } => {
                 let Some(entry) = PERMISSIONS.iter().find(|entry| entry.name == permission) else {

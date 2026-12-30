@@ -31,6 +31,8 @@ pub struct PluginInstance {
     /// Failed calls since the last successful one. A trap poisons the
     /// instance, so the next call starts a new one.
     pub(super) failures: u32,
+    /// The instance can take no more calls: the next one starts a new one.
+    pub(super) poisoned: bool,
 }
 
 impl std::fmt::Debug for PluginInstance {
@@ -123,7 +125,7 @@ impl PluginInstance {
                 "Plugin '{plugin}' is stopped after {MAX_FAILURES} failures in a row"
             )));
         }
-        if self.failures > 0 {
+        if self.poisoned {
             self.restart().await?;
         }
         let extra = (bytes as u64)
@@ -140,6 +142,7 @@ impl PluginInstance {
             Ok(result) => result,
             Err(e) => {
                 self.failures += 1;
+                self.poisoned = true;
                 if self.failures == MAX_FAILURES {
                     error!(plugin = %plugin, "Plugin stopped after repeated failures");
                     // Its buttons would no longer answer.
@@ -155,6 +158,7 @@ impl PluginInstance {
         // here mean the instance is poisoned, so surface them to the caller.
         func.post_return_async(&mut self.store).await.map_err(|e| {
             self.failures += 1;
+            self.poisoned = true;
             DexError::plugin(format!(
                 "Plugin '{plugin}' failed post-return for '{func_name}': {e:#}"
             ))
@@ -165,7 +169,7 @@ impl PluginInstance {
     }
 
     /// Replace a poisoned instance, keeping its settings and storage.
-    async fn restart(&mut self) -> DexResult<()> {
+    pub(super) async fn restart(&mut self) -> DexResult<()> {
         let old = self.store.data();
         let state = PluginState {
             manifest: old.manifest.clone(),
@@ -191,6 +195,7 @@ impl PluginInstance {
             Ok((store, instance)) => {
                 warn!(plugin = %self.manifest_name(), "Restarted a plugin after a failed call");
                 (self.store, self.instance) = (store, instance);
+                self.poisoned = false;
                 Ok(())
             }
             Err(e) => {

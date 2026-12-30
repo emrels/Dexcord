@@ -1,5 +1,6 @@
 //! Plugin proxy interceptor that bridges proxy hooks to WASM plugin exports.
 
+mod timers;
 mod traffic;
 
 use dexcore::scene::{PluginScene, UiEvent};
@@ -21,7 +22,7 @@ use tracing::{debug, error, warn};
 /// Holds instantiated plugins and forwards interception events to their
 /// exported functions (`on-gateway-message`, `on-rest-request`, `on-rest-response`).
 pub struct PluginProxyInterceptor {
-    /// Running plugin instances that have the `gateway` or `rest` capability.
+    /// The running plugin instances.
     plugins: RwLock<Vec<Slot>>,
     /// What script plugins store, kept across their restarts.
     storages: PluginStorages,
@@ -103,8 +104,9 @@ impl PluginProxyInterceptor {
             .unwrap_or_default()
     }
 
-    /// Instantiate all `plugins` that have the `gateway` or `rest` capability,
-    /// without native access, and return an interceptor holding them.
+    /// Instantiate the `plugins` there is something to run for in the proxy,
+    /// without native access, and return an interceptor holding them: every
+    /// script, and components with the `gateway`, `rest` or `ui` capability.
     pub async fn from_plugins(
         plugins: Vec<(LoadedPlugin, HashMap<String, String>)>,
     ) -> DexResult<Self> {
@@ -129,7 +131,9 @@ impl PluginProxyInterceptor {
         for (plugin, settings) in wanted {
             let name = plugin.manifest.name.clone();
             let capabilities = plugin.manifest.capabilities.to_vec();
-            if !capabilities.contains(&Capability::Gateway)
+            // A script needs none of them to run a timer.
+            if plugin.manifest.main.is_none()
+                && !capabilities.contains(&Capability::Gateway)
                 && !capabilities.contains(&Capability::Rest)
                 && !capabilities.contains(&Capability::Ui)
             {

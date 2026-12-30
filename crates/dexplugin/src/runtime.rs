@@ -258,6 +258,7 @@ impl PluginRuntime {
             linker,
             fuel_limit,
             failures: 0,
+            poisoned: false,
         })
     }
 }

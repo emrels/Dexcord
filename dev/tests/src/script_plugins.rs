@@ -11,7 +11,7 @@ use dexplugin::runtime::{PluginInstance, PluginRuntime, RuntimeOptions, GATEWAY_
 use dexplugin::storage::PluginStorages;
 use dexproxy::{PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction};
 
-fn manifest(permissions: &str, rest: &str) -> dexcore::DexResult<PluginManifest> {
+pub(crate) fn manifest(permissions: &str, rest: &str) -> dexcore::DexResult<PluginManifest> {
     let dir = tempfile::tempdir().unwrap();
     let toml = format!(
         "name = \"demo\"\nversion = \"1.0.0\"\ndescription = \"d\"\n\
@@ -45,7 +45,7 @@ fn a_script_manifest_cannot_ask_for_more() {
     }
 }
 
-async fn start(permissions: &str, source: &str) -> dexcore::DexResult<PluginInstance> {
+pub(crate) async fn start(permissions: &str, source: &str) -> dexcore::DexResult<PluginInstance> {
     run(manifest(permissions, "").unwrap(), source).await
 }
 
@@ -78,7 +78,7 @@ fn delete(id: &str) -> String {
     format!(r#"{{"op":0,"s":2,"t":"MESSAGE_DELETE","d":{{"id":"{id}","channel_id":"1"}}}}"#)
 }
 
-fn marked(instance: &PluginInstance) -> Vec<Target> {
+pub(crate) fn marked(instance: &PluginInstance) -> Vec<Target> {
     let styles = instance.scene().get().styles;
     styles.into_iter().map(|rule| rule.target).collect()
 }

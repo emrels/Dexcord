@@ -49,6 +49,8 @@ pub(crate) async fn run(
             stamp,
             interceptor.clone(),
         ));
+        let timed = interceptor.clone();
+        tokio::spawn(async move { timed.run_timers().await });
         let panels = interceptor.clone();
         tokio::spawn(async move {
             let pipe = dexcore::scene::ui_pipe_name();

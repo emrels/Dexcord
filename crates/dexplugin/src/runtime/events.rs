@@ -6,6 +6,7 @@ use super::{GATEWAY_MESSAGE_EXPORT, REST_REQUEST_EXPORT, REST_RESPONSE_EXPORT, U
 use crate::script::{keeps, refused_keep, verdict, GatewayEvent, SendVerdict};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::DexResult;
+use tokio::time::Instant;
 use tracing::{error, warn};
 
 impl PluginInstance {
@@ -157,6 +158,47 @@ impl PluginInstance {
         let bytes = data.len();
         self.call_sized::<(String, String), (String,)>("dispatch", (name.to_string(), data), bytes)
             .await?;
+        Ok(())
+    }
+
+    /// When this plugin is next to be called for a timer, if at all.
+    pub fn next_timer(&self) -> Option<Instant> {
+        if self.failures >= MAX_FAILURES {
+            return None;
+        }
+        let timers = &self.store.data().script.as_ref()?.timers;
+        if self.poisoned {
+            timers.again()
+        } else {
+            timers.next()
+        }
+    }
+
+    /// Run the timers that are due. Nothing happens before [`Self::next_timer`].
+    pub async fn on_timers(&mut self) -> DexResult<()> {
+        if self.next_timer().is_none_or(|next| next > Instant::now()) {
+            return Ok(());
+        }
+        // A failed instance is replaced first, and its timers with it.
+        if self.poisoned {
+            if let Some(script) = self.store.data_mut().script.as_mut() {
+                script.timers.mark();
+            }
+            return self.restart().await;
+        }
+        let script = self.store.data_mut().script.as_mut();
+        let ids = script.map_or_else(Vec::new, |script| script.timers.take_due());
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let data = serde_json::json!({ "ids": ids }).to_string();
+        let bytes = data.len();
+        self.call_sized::<(String, String), (String,)>(
+            "dispatch",
+            ("timer".to_string(), data),
+            bytes,
+        )
+        .await?;
         Ok(())
     }
 
