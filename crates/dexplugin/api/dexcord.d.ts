@@ -58,8 +58,9 @@
 //
 // Without Dexcord's native layer (proxy only), `style` and `ui` do nothing; events still arrive and `keep()` still keeps a message, unmarked.
 //
-// When plugins are called and things overlap, plugins go in the order of their
-// names, and one plugin's calls in the order it made them.
+// Plugins go in the user's order: the first is called first, gets room in a
+// row first and wins where two colour the same thing; a plugin takes the last
+// place when first accepted. One plugin's calls count in the order it made them.
 
 /** The entry point: the default export of the plugin's main file. */
 export type Plugin = (dx: Dexcord) => void;
@@ -176,7 +177,7 @@ export interface MessageDelete {
   /**
    * Keep the message on screen: Discord is not told that it was deleted. It
    * stays until Discord loads the channel again. Call it before the handler
-   * returns. Plugins called after this one are not told of the deletion. A
+   * returns. Other plugins are told of the deletion all the same. A
    * message the user deletes in this Discord still disappears: Discord takes
    * it off the screen itself. Permission: `messages.keep`.
    */

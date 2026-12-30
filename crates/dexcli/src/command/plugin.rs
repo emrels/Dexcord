@@ -27,6 +27,9 @@ pub(crate) enum PluginCommands {
     /// Disable a plugin
     Disable { name: String },
 
+    /// Show the order plugins go in, or put the named ones first
+    Order { names: Vec<String> },
+
     /// Start a new JavaScript plugin in a folder of its name
     New {
         folder: PathBuf,
@@ -100,6 +103,18 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             Ok(_) => println!("Disabled plugin '{}'", name),
             Err(e) => println!("Failed to disable plugin '{}': {}", name, e),
         },
+        PluginCommands::Order { names } => {
+            if !names.is_empty() {
+                if let Err(e) = loader.put_first(&names) {
+                    println!("Nothing changed: {e}");
+                    return Ok(());
+                }
+            }
+            for (at, plugin) in loader.in_order().iter().enumerate() {
+                let state = state_word(&loader, &plugin.name);
+                println!("{:>3}. {} [{state}]", at + 1, plugin.name);
+            }
+        }
         PluginCommands::New { folder, typescript } => {
             let name = new_plugin(&folder, typescript)?;
             println!("Created plugin '{name}' in {}", folder.display());

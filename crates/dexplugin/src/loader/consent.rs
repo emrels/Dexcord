@@ -15,6 +15,7 @@ impl PluginLoader {
 
     /// Keep `grant`, what the user was shown and allowed, and switch `name` on.
     pub fn give(&self, name: &str, grant: Grant) -> DexResult<()> {
+        self.join_order(name)?;
         self.grants.set(name, Some(grant))?;
         if let Some(plugin) = self.plugins.write().get_mut(name) {
             plugin.enabled = true;

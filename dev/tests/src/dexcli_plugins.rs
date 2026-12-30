@@ -40,7 +40,8 @@ fn installed_plugins_are_loaded() {
 
     let loader = open_plugin_loader(data.path()).unwrap();
 
-    assert_eq!(names(&loader), ["alpha", "beta"]);
+    // In the order they were accepted, not of their names.
+    assert_eq!(names(&loader), ["beta", "alpha"]);
 }
 
 #[test]

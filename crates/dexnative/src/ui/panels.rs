@@ -31,8 +31,11 @@ pub struct Panels {
 }
 
 impl Panels {
-    /// Show `scenes` from now on. Returns whether anything changed.
-    pub fn set_scenes(&mut self, scenes: Vec<PluginScene>) -> bool {
+    /// Show `scenes`, which come in the user's order, from now on: where panels
+    /// overlap the first is on top. Returns whether anything changed.
+    pub fn set_scenes(&mut self, mut scenes: Vec<PluginScene>) -> bool {
+        // They are painted as they are kept, the last one over the others.
+        scenes.reverse();
         let changed = self.scenes != scenes;
         self.scenes = scenes;
         changed

@@ -108,13 +108,12 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// Gather the rules of `scenes`. Plugins count in the order of their names,
-    /// so where two set the same thing the later name wins.
+    /// Gather the rules of `scenes`, which come in the user's order: where two
+    /// plugins set the same thing the first wins.
     pub fn new(scenes: &[PluginScene]) -> Self {
-        let mut ordered: Vec<&PluginScene> = scenes.iter().collect();
-        ordered.sort_by(|a, b| a.plugin.cmp(&b.plugin));
         let mut rules = Self::default();
-        for rule in ordered.iter().flat_map(|scene| &scene.styles) {
+        // What is written last stays.
+        for rule in scenes.iter().rev().flat_map(|scene| &scene.styles) {
             rules.add(rule);
         }
         rules
