@@ -1,13 +1,14 @@
 //! Plugin manifest and metadata.
 
+mod directory;
+mod script;
+
 use crate::capability::{Capability, Permission};
-use crate::settings::validate_against_schema;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use uuid::Uuid;
+
+pub use directory::{load_plugins_from_dir, resolve_code_path, LoadedPlugin};
+use script::Declared;
 
 /// Plugin manifest (dexcord-plugin.toml).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,37 +93,6 @@ fn default_api_version() -> String {
     "0.1.0".to_string()
 }
 
-/// Most settings a script plugin may declare: they all have to fit on one page
-/// of Dexcord's menu.
-const MAX_SETTINGS: usize = 12;
-/// Longest title and text default of a setting, in characters.
-const MAX_TITLE: usize = 100;
-const MAX_DEFAULT: usize = 1000;
-
-/// The `[settings.<key>]` tables of a script plugin's manifest.
-#[derive(Deserialize)]
-struct Declared {
-    #[serde(default)]
-    settings: BTreeMap<String, DeclaredSetting>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeclaredSetting {
-    #[serde(rename = "type")]
-    kind: SettingType,
-    title: Option<String>,
-    default: toml::Value,
-}
-
-#[derive(Deserialize, Serialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-enum SettingType {
-    String,
-    Number,
-    Boolean,
-}
-
 /// Whether `name` may name a plugin, whose folder and files are named for it.
 pub fn is_plugin_name(name: &str) -> bool {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -131,17 +101,6 @@ pub fn is_plugin_name(name: &str) -> bool {
 
 /// The definition of the API script plugins are written against.
 pub const API_DEFINITION: &str = include_str!("../api/dexcord.d.ts");
-
-/// Loaded plugin with metadata.
-#[derive(Debug, Clone)]
-pub struct LoadedPlugin {
-    pub manifest: PluginManifest,
-    pub path: PathBuf,
-    /// The component, or the source of a script plugin.
-    pub code: Vec<u8>,
-    pub enabled: bool,
-    pub instance_id: Uuid,
-}
 
 impl PluginManifest {
     /// Load manifest from a directory (reads dexcord-plugin.toml).
@@ -159,79 +118,6 @@ impl PluginManifest {
         let declared: Declared = toml::from_str(&content)?;
         manifest.declare_settings(declared.settings)?;
         Ok(manifest)
-    }
-
-    /// Check what a script plugin says of itself and set the capabilities its
-    /// permissions need.
-    fn take_permissions(&mut self) -> DexResult<()> {
-        let refuse = |why: String| Err(DexError::plugin(format!("Plugin '{}': {why}", self.name)));
-        let Some(main) = &self.main else {
-            if !self.permissions.is_empty() {
-                return refuse("permissions are for a plugin with `main`".to_string());
-            }
-            return Ok(());
-        };
-        // It is copied and read by this name: nothing outside the folder.
-        let script = main.ends_with(".js") || main.ends_with(".ts");
-        if Path::new(main).file_name() != Some(main.as_ref()) || !script {
-            return refuse("`main` is a .js or .ts file in the plugin's folder".to_string());
-        }
-        if !self.capabilities.is_empty() {
-            return refuse("a plugin with `main` lists permissions, not capabilities".to_string());
-        }
-        for permission in &self.permissions {
-            match permission.capability() {
-                Some(capability) => self.capabilities.push(capability),
-                None => {
-                    return refuse(format!(
-                        "the permission \"{}\" is not available yet",
-                        permission.name()
-                    ));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Keep a script plugin's settings as the schema and defaults everything
-    /// else reads settings by.
-    fn declare_settings(&mut self, settings: BTreeMap<String, DeclaredSetting>) -> DexResult<()> {
-        let refuse = |why: String| Err(DexError::plugin(format!("Plugin '{}': {why}", self.name)));
-        if settings.is_empty() {
-            return Ok(());
-        }
-        if self.main.is_none() {
-            return refuse("[settings] tables are for a plugin with `main`".to_string());
-        }
-        if self.settings_schema.is_some() || self.default_settings.is_some() {
-            return refuse("declare settings in [settings] tables only".to_string());
-        }
-        if settings.len() > MAX_SETTINGS {
-            return refuse(format!("more than {MAX_SETTINGS} settings"));
-        }
-        let mut properties = Map::new();
-        for (key, setting) in settings {
-            let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-            if key.is_empty() || !key.chars().all(plain) {
-                return refuse(format!(
-                    "the setting name \"{key}\" may hold letters, digits, - and _"
-                ));
-            }
-            let title = setting.title.unwrap_or_else(|| key.clone());
-            let default = serde_json::to_value(setting.default)?;
-            let text = default.as_str().map_or(0, |text| text.chars().count());
-            if title.chars().count() > MAX_TITLE || text > MAX_DEFAULT {
-                return refuse(format!("the title or default of \"{key}\" is too long"));
-            }
-            let property = json!({ "type": setting.kind, "title": title, "default": default });
-            if validate_against_schema(&property, &default).is_err() {
-                return refuse(format!("the default of \"{key}\" is not of its type"));
-            }
-            properties.insert(key, property);
-        }
-        let schema = json!({ "type": "object", "properties": Value::Object(properties) });
-        self.settings_schema = Some(schema);
-        Ok(())
     }
 
     /// Validate manifest.
@@ -329,108 +215,4 @@ impl PluginManifest {
             None => true,
         }
     }
-}
-
-/// Load all valid plugins from a directory.
-///
-/// Scans the directory for subdirectories containing `dexcord-plugin.toml`,
-/// validates them, reads the WASM component file, and returns a list of
-/// `LoadedPlugin` instances ready for instantiation.
-///
-/// Plugins that fail validation, have missing WASM files, or are incompatible
-/// with the current WIT version are skipped with a warning log.
-pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
-    let mut loaded_plugins = Vec::new();
-
-    if !dir.exists() {
-        return Ok(loaded_plugins);
-    }
-
-    use crate::runtime::WIT_VERSION;
-
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-
-        if !path.is_dir() {
-            continue;
-        }
-
-        match PluginManifest::load_from_dir(&path) {
-            Ok(manifest) => {
-                if !manifest.validate().is_ok() {
-                    tracing::warn!(
-                        "Invalid plugin manifest in {}: validation failed",
-                        path.display()
-                    );
-                    continue;
-                }
-                if !manifest.is_compatible(WIT_VERSION) {
-                    tracing::warn!(
-                        "Plugin {} incompatible with API version {}",
-                        manifest.name,
-                        WIT_VERSION
-                    );
-                    continue;
-                }
-                let code_path = match resolve_code_path(&path, &manifest) {
-                    Some(p) => p,
-                    None => {
-                        tracing::warn!(
-                            "No code found for plugin {} in {}",
-                            manifest.name,
-                            path.display()
-                        );
-                        continue;
-                    }
-                };
-
-                let code = match std::fs::read(&code_path) {
-                    Ok(bytes) => bytes,
-                    Err(e) => {
-                        tracing::warn!("Failed to read plugin {}: {}", manifest.name, e);
-                        continue;
-                    }
-                };
-
-                let loaded = LoadedPlugin {
-                    manifest,
-                    path,
-                    code,
-                    enabled: true, // Default to enabled for direct loading
-                    instance_id: Uuid::new_v4(),
-                };
-
-                loaded_plugins.push(loaded);
-            }
-            Err(e) => {
-                tracing::warn!(
-                    "Failed to load plugin manifest from {}: {}",
-                    path.display(),
-                    e
-                );
-            }
-        }
-    }
-
-    Ok(loaded_plugins)
-}
-
-/// The file a plugin's code is in: its script, or its component.
-pub fn resolve_code_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
-    if let Some(main) = &manifest.main {
-        return Some(dir.join(main)).filter(|path| path.is_file());
-    }
-    let mut candidates = Vec::new();
-    if let Some(name) = &manifest.wasm_file {
-        candidates.push(dir.join(name));
-    }
-    candidates.push(dir.join("plugin.wasm"));
-    candidates.push(dir.join(format!("{}.wasm", manifest.name)));
-    let underscored = manifest.name.replace('-', "_");
-    if underscored != manifest.name {
-        candidates.push(dir.join(format!("{underscored}.wasm")));
-    }
-
-    candidates.into_iter().find(|path| path.is_file())
 }

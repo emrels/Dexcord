@@ -199,7 +199,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 - New top-level folders need maintainer approval
 - Dependencies point one way, no cycles
 - Plugins use only the `dexplugin` API, never internals of the host
-- One file = one responsibility; split above ~400 lines (existing files over this limit, such as `dexplugin/src/runtime.rs` and `dexcli/src/main.rs`, still need splitting)
+- One file = one responsibility; split above ~400 lines
 - Modules: `foo.rs` + `foo/` folder (not `mod.rs`)
 - No catch-all names: `utils`, `helpers`, `common`, `misc`
 - Keep `main.rs` and `lib.rs` thin; keep public APIs minimal
