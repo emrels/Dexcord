@@ -172,7 +172,7 @@ Trust boundaries, implemented mitigations, residual risks and safe-mode guarante
 |-------|---------------|------------|
 | Proxy | None (network protocol stable) | Always works |
 | Native | Signatures break | The layer stays off for any unverified build |
-| Plugins | API stable (WIT versioned) | Semver compatibility check; see [API Versioning](plugin-api.md#api-versioning) |
+| Plugins | API stable (scripts name an API version, components a WIT range) | A plugin for another version is not loaded; see [API Versioning](plugin-api.md#api-versioning) |
 
 ## Installation (Planned)
 

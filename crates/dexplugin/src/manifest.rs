@@ -130,6 +130,10 @@ impl PluginManifest {
             let lines: Vec<_> = e.to_string().lines().map(printable).collect();
             DexError::plugin(format!("Manifest is not valid: {}", lines.join("\n")))
         };
+        // Another API version may have permissions and settings this one cannot
+        // read: say so before reading them.
+        let written: script::Written = toml::from_str(&content).map_err(unread)?;
+        written.check_api()?;
         let mut manifest: PluginManifest = toml::from_str(&content).map_err(unread)?;
         manifest.take_permissions()?;
         let declared: Declared = toml::from_str(&content).map_err(unread)?;

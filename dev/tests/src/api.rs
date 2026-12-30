@@ -183,11 +183,20 @@ fn a_plugin_for_another_api_version_is_refused_with_the_reason() {
             format!("name = \"v\"\nversion = \"1.0.0\"\ndescription = \"d\"\n{rest}"),
         )
         .unwrap();
-        let manifest = dexplugin::manifest::PluginManifest::load_from_dir(dir.path()).unwrap();
-        manifest.validate()
+        dexplugin::manifest::PluginManifest::load_from_dir(dir.path())?.validate()
     };
     assert!(validated("main = \"main.js\"\napi = 2\n").is_ok());
     let newer = validated("main = \"main.js\"\napi = 3\n").unwrap_err();
     assert!(newer.to_string().contains("script API 3"), "{newer}");
     assert!(validated("api = 2\n").is_err());
+
+    // The reason is the version, not what this one cannot read of the rest.
+    for rest in [
+        "permissions = [\"presence\"]\n",
+        "permissions = [\"network\"]\n",
+        "[settings.a]\ntype = \"color\"\ndefault = \"\"\n",
+    ] {
+        let why = validated(&format!("main = \"main.js\"\napi = 3\n{rest}")).unwrap_err();
+        assert!(why.to_string().contains("update Dexcord"), "{why}");
+    }
 }
