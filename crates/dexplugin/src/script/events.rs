@@ -32,7 +32,7 @@ impl GatewayEvent {
     pub(crate) fn told(&self) -> Vec<(String, Value)> {
         match self.event.source {
             Source::Gateway { read, .. } => read(&self.frame["d"]),
-            Source::Outgoing => Vec::new(),
+            Source::Outgoing | Source::Dexcord => Vec::new(),
         }
     }
 
@@ -54,6 +54,6 @@ impl GatewayEvent {
 fn frames(event: &Event) -> &'static [&'static str] {
     match event.source {
         Source::Gateway { frames, .. } => frames,
-        Source::Outgoing => &[],
+        Source::Outgoing | Source::Dexcord => &[],
     }
 }

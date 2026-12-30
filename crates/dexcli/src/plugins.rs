@@ -2,7 +2,7 @@
 
 use dexcore::{DexError, DexResult};
 use dexplugin::api::SCRIPT_API;
-use dexplugin::capability::RiskLevel;
+use dexplugin::capability::{Permission, RiskLevel};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest, API_DEFINITION};
 use dexplugin::permission::{self, PERMISSIONS};
@@ -121,6 +121,17 @@ pub fn state_word(loader: &PluginLoader, name: &str) -> &'static str {
     } else {
         "disabled"
     }
+}
+
+/// What the user grants each installed plugin, switched on or not.
+pub fn granted_permissions(loader: &PluginLoader) -> HashMap<String, Vec<Permission>> {
+    let installed = loader.plugins().into_iter();
+    installed
+        .filter_map(|manifest| {
+            let grant = loader.granted(&manifest.name)?;
+            Some((manifest.name, grant.permissions))
+        })
+        .collect()
 }
 
 /// The enabled plugins, each with the settings it is to read.

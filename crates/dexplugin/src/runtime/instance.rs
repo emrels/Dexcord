@@ -33,6 +33,8 @@ pub struct PluginInstance {
     pub(super) failures: u32,
     /// The instance can take no more calls: the next one starts a new one.
     pub(super) poisoned: bool,
+    /// It was told that it is being stopped: it takes no more events.
+    pub(super) stopped: bool,
 }
 
 impl std::fmt::Debug for PluginInstance {
@@ -71,7 +73,7 @@ impl PluginInstance {
     /// Whether the plugin takes calls to a function with the given name.
     pub fn has_export(&mut self, func_name: &str) -> bool {
         // A stopped plugin takes no more events.
-        if self.failures >= MAX_FAILURES {
+        if self.failures >= MAX_FAILURES || self.stopped {
             return false;
         }
         if let Some(script) = &self.store.data().script {

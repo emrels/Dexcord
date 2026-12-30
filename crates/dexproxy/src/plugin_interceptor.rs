@@ -121,6 +121,20 @@ impl PluginProxyInterceptor {
         &self,
         wanted: Vec<(LoadedPlugin, HashMap<String, String>)>,
     ) -> DexResult<()> {
+        let granted = (wanted.iter())
+            .map(|(plugin, _)| (plugin.manifest.name.clone(), plugin.manifest.held()))
+            .collect();
+        self.sync_granted(wanted, &granted).await
+    }
+
+    /// [`Self::sync`], knowing what the user grants each installed plugin,
+    /// switched on or not. One that goes or is replaced is told so first if it
+    /// still has all that it runs with.
+    pub async fn sync_granted(
+        &self,
+        wanted: Vec<(LoadedPlugin, HashMap<String, String>)>,
+        granted: &Granted,
+    ) -> DexResult<()> {
         let runtime = PluginRuntime::with_options(RuntimeOptions {
             storages: self.storages.clone(),
             ..RuntimeOptions::default()
@@ -163,6 +177,12 @@ impl PluginProxyInterceptor {
                 next.push(slot.clone());
                 continue;
             }
+            // Before the one that replaces it starts, so that it finds what
+            // this one saves now.
+            let replaced = running.iter().find(|slot| slot.name == name);
+            if let Some(slot) = replaced {
+                retire(slot, granted).await;
+            }
             match runtime.instantiate_with_settings(&plugin, settings).await {
                 Ok(instance) => {
                     debug!(plugin = %name, "Plugin instantiated for proxy interception");
@@ -185,8 +205,18 @@ impl PluginProxyInterceptor {
                         slot.name == name
                             && (slot.origin.as_ref()).is_some_and(|old| old.within(&origin))
                     });
-                    next.extend(kept.cloned());
+                    if let Some(slot) = kept {
+                        slot.instance.lock().await.resume();
+                        next.push(slot.clone());
+                    }
                 }
+            }
+        }
+
+        // Those that go without another in their place.
+        for slot in &running {
+            if !next.iter().any(|kept| kept.name == slot.name) {
+                retire(slot, granted).await;
             }
         }
 
@@ -242,6 +272,25 @@ impl PluginProxyInterceptor {
         let plugins = self.plugins.read().await;
         let allowed = plugins.iter().filter(|slot| may(slot));
         allowed.map(|slot| slot.instance.clone()).collect()
+    }
+}
+
+/// What the user grants each installed plugin, by its name.
+pub type Granted = HashMap<String, Vec<Permission>>;
+
+/// Tell a plugin that is to go that it is being stopped, unless something it
+/// runs with has been taken from it.
+async fn retire(slot: &Slot, granted: &Granted) {
+    let still_its_own = (slot.origin.as_ref()).is_some_and(|origin| {
+        granted.get(&slot.name).is_some_and(|granted| {
+            (origin.permissions.iter()).all(|p| permission::allows(granted, *p))
+        })
+    });
+    if !still_its_own {
+        return;
+    }
+    if let Err(e) = slot.instance.lock().await.stop().await {
+        warn!(plugin = %slot.name, "Plugin failed as it was stopped: {e}");
     }
 }
 

@@ -58,6 +58,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 |--------|------------|-------|
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep` (without it, it throws and Dexcord logs that); it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
+| `dx.on("stop", handler)` | none | Just before the plugin is switched off or restarted. See [Stopping](#stopping) |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
@@ -149,6 +150,18 @@ export default (dx) => {
 ```
 
 A timer takes from 1000 milliseconds (a second) to 86400000 (a day); anything else throws, as does a seventeenth timer at once. Both return a subscription whose `remove()` cancels it. Timers that fall due together run in one call, which shares one instruction budget, and a plugin is called for them at most once a second, so a run can be late; runs missed while the plugin was busy are not made up. A handler that throws is logged and the others still run; one that runs out of the budget restarts the plugin, and its timers with it. Timers live only while the plugin runs: they are gone when it is switched off or reloads, and when Dexcord closes. A menu cannot be opened from one, that takes a press. No permission is needed.
+
+#### Stopping
+
+```js
+export default (dx) => {
+  let presses = dx.storage.get("presses") ?? 0;
+  dx.ui.slot("titleBar", () => ({ type: "button", label: "Count", onPress: () => presses++ }));
+  dx.on("stop", () => dx.storage.set("presses", presses));
+};
+```
+
+The `stop` handler runs when the user switches the plugin off, and before it starts again because its settings, files or permissions changed; what it saves is there for the plugin that follows. It is **not** called when something the plugin could do has been taken from it, when it is uninstalled or has failed, or when Discord or Dexcord closes, so save what matters as it happens and treat `stop` as a last chance. It has the budget of any call and nothing runs after it. If the new version then cannot start, the old one is started over. No permission is needed (saving takes `storage`).
 
 **A button in the title bar or the message box**
 

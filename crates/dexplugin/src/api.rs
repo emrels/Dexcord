@@ -55,6 +55,8 @@ pub(crate) enum Source {
     },
     /// What the user is sending: a handler may change it or stop it.
     Outgoing,
+    /// Dexcord itself: nothing is answered.
+    Dexcord,
 }
 
 /// Reads the `d` of a frame into what handlers are given.
@@ -120,6 +122,11 @@ pub const EVENTS: &[Event] = &[
         },
     ),
     event("messageSend", Permission::Outgoing, Source::Outgoing),
+    Event {
+        name: "stop",
+        permission: None,
+        source: Source::Dexcord,
+    },
 ];
 
 pub const REQUESTS: &[Request] = &[

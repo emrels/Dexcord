@@ -259,6 +259,7 @@ impl PluginRuntime {
             fuel_limit,
             failures: 0,
             poisoned: false,
+            stopped: false,
         })
     }
 }

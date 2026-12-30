@@ -139,6 +139,14 @@ export interface Events {
    * Permission: `outgoing`.
    */
   messageSend: MessageDraft;
+  /**
+   * The plugin is about to stop: the user switched it off, or it is to start
+   * again with new settings or new files. Save what should outlive it; what it
+   * shows goes anyway. Not told when something it could do was taken from it,
+   * when it is uninstalled or has failed, or when Discord or Dexcord closes,
+   * so do not leave all saving to this. Every plugin may hear it.
+   */
+  stop: Record<string, never>;
 }
 
 /**

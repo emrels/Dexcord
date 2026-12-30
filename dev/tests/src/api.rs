@@ -161,6 +161,7 @@ fn each_member_states_the_permission_the_table_asks_for() {
     for event in EVENTS {
         let written = match event.name {
             "messageSend" => "`dx.on(\"messageSend\"",
+            "stop" => "`dx.on(\"stop\"",
             name => name,
         };
         let permission = event

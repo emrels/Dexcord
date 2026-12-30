@@ -89,6 +89,7 @@ impl PluginInstance {
     /// Whether this is a script that is asked about messages being sent.
     pub fn takes_message_send(&self) -> bool {
         self.failures < MAX_FAILURES
+            && !self.stopped
             && (self.store.data().script.as_ref())
                 .is_some_and(|script| script.subscribes("messageSend"))
     }
@@ -163,7 +164,7 @@ impl PluginInstance {
 
     /// When this plugin is next to be called for a timer, if at all.
     pub fn next_timer(&self) -> Option<Instant> {
-        if self.failures >= MAX_FAILURES {
+        if self.failures >= MAX_FAILURES || self.stopped {
             return None;
         }
         let timers = &self.store.data().script.as_ref()?.timers;
@@ -200,6 +201,40 @@ impl PluginInstance {
         )
         .await?;
         Ok(())
+    }
+
+    /// Whether it is a script that asked to be told before it is stopped, and
+    /// still can be.
+    pub fn wants_stop(&self) -> bool {
+        self.failures < MAX_FAILURES
+            && !self.poisoned
+            && !self.stopped
+            && (self.store.data().script.as_ref()).is_some_and(|script| script.subscribes("stop"))
+    }
+
+    /// Tell a plugin that wants to know that it is being stopped. It takes no
+    /// events after this.
+    pub async fn stop(&mut self) -> DexResult<()> {
+        if !self.wants_stop() {
+            return Ok(());
+        }
+        let told = self
+            .call_sized::<(String, String), (String,)>(
+                "dispatch",
+                ("stop".to_string(), "{}".to_string()),
+                0,
+            )
+            .await;
+        self.stopped = true;
+        told.map(|_| ())
+    }
+
+    /// A plugin told to stop is to go on after all: it starts over at its next
+    /// call, as it has put away what it had.
+    pub fn resume(&mut self) {
+        if std::mem::take(&mut self.stopped) {
+            self.poisoned = true;
+        }
     }
 
     /// Invoke `on-rest-request`. An empty result leaves the request unchanged.
