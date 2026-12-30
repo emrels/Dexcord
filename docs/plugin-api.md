@@ -51,7 +51,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 
 | Member | Permission | Notes |
 |--------|------------|-------|
-| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep`; it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
+| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep` (without it, it throws and Dexcord logs that); it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
@@ -69,7 +69,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `outgoing` | critical | read, change or stop the messages you send, and put what it has seen into them |
 | `messages` | high | what the next two say |
 | `messages.read` | high | read all your messages, direct ones too |
-| `messages.keep` | high | keep deleted messages on screen |
+| `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
 | `appearance` | low | change how Discord looks |
 | `interface` | low | add its own buttons and menus |
 | `storage` | low | keep data on this computer |
@@ -112,7 +112,7 @@ dx.storage.set("runs", runs);
 dx.storage.delete("old");
 ```
 
-`get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin uninstall` deletes them with the folder, so a plugin updated by uninstalling and installing starts empty. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message.
+`get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin uninstall` deletes them with the folder, so a plugin updated by uninstalling and installing starts empty. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages.read` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message.
 
 **A button in the title bar or the message box**
 
@@ -163,7 +163,7 @@ A menu opens from the press of a slot button and hangs under it, or above it at 
 
 - The text of a deleted message, and of a message before its edit (the fields are absent).
 - `dx.icons.replace`: one of Discord's icons in place of another.
-- `dx.fetch`, with the `network` permission (a manifest that asks for it is refused): HTTPS to hosts listed in the manifest, without Discord's credentials, never to Discord's own hosts or webhooks, and not together with `messages` or `outgoing`.
+- `dx.fetch`, with the `network` permission (a manifest that asks for it is refused): HTTPS to hosts listed in the manifest, without Discord's credentials, never to Discord's own hosts or webhooks, and not together with `messages.read` or `outgoing`.
 - A `userPanel` slot, in the panel with the user's name.
 - In menus: a text input and submenus. In slots and menus: icons, tooltips, text sizes and colours, and row backgrounds.
 

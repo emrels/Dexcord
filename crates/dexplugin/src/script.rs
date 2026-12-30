@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub use messages::SendVerdict;
-pub(crate) use messages::{keeps, verdict, MessageEvent};
+pub(crate) use messages::{keeps, refused_keep, verdict, MessageEvent};
 
 /// Most style rules of one plugin; past it the oldest goes.
 const MAX_RULES: usize = 256;

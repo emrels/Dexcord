@@ -37,7 +37,7 @@
 // | `interface`     | Add its own buttons and menus                            |
 // | `messages`      | Both of the next two                                     |
 // | `messages.read` | Read all your messages, direct ones too                  |
-// | `messages.keep` | Keep deleted messages on screen                          |
+// | `messages.keep` | Keep deleted messages on screen; with `messages.read`    |
 // | `outgoing`      | Read, change or stop messages before you send them. It   |
 // |                 | can put what it has seen into them, so others could      |
 // |                 | receive it                                               |

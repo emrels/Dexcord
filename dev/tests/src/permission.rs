@@ -75,3 +75,23 @@ fn combinations_are_warned_of() {
         2
     );
 }
+
+#[test]
+fn keeping_cannot_be_asked_for_without_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let load = |permissions: &str| {
+        std::fs::write(
+            dir.path().join("dexcord-plugin.toml"),
+            format!(
+                "name = \"k\"\nversion = \"1.0.0\"\ndescription = \"d\"\n\
+                 main = \"main.js\"\npermissions = [{permissions}]\n"
+            ),
+        )
+        .unwrap();
+        dexplugin::manifest::PluginManifest::load_from_dir(dir.path())
+    };
+    assert!(load(r#""messages.keep""#).is_err());
+    for enough in [r#""messages""#, r#""messages.keep", "messages.read""#] {
+        assert!(load(enough).is_ok(), "{enough}");
+    }
+}

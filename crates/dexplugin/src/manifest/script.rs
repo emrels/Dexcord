@@ -2,6 +2,8 @@
 //! its settings.
 
 use super::PluginManifest;
+use crate::capability::Permission;
+use crate::permission;
 use crate::settings::validate_against_schema;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
@@ -61,6 +63,13 @@ impl PluginManifest {
         }
         if !self.capabilities.is_empty() {
             return refuse("a plugin with `main` lists permissions, not capabilities".to_string());
+        }
+        // Deletions are told to those that read messages: alone, the right to
+        // keep one could never be used.
+        if permission::allows(&self.permissions, Permission::MessagesKeep)
+            && !permission::allows(&self.permissions, Permission::MessagesRead)
+        {
+            return refuse("\"messages.keep\" needs \"messages.read\" as well".to_string());
         }
         for permission in &self.permissions {
             match permission.capability() {

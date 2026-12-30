@@ -942,8 +942,6 @@ fn storing_and_reading_messages_is_warned_about() {
     assert!(warned(r#""storage", "messages""#));
     assert!(warned(r#""outgoing", "storage""#));
     assert!(warned(r#""storage", "messages.read""#));
-    // Keeping a message on screen shows the plugin nothing of it.
-    assert!(!warned(r#""storage", "messages.keep""#));
     assert!(!warned(r#""storage", "appearance""#));
     assert!(!warned(r#""messages""#));
     let stores = manifest(r#""storage""#, "").unwrap();

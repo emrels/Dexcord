@@ -299,6 +299,8 @@
     }
     if (event === "messageSend") return sendMessage(fields);
     let keep = false;
+    // Told to Dexcord, which logs it: what a reader of messages logs is lost.
+    let refused = false;
     for (const handler of [...(handlers.get(event) ?? [])]) {
       // What a handler asked for counts only if it returns, and only what it
       // asked for before returning.
@@ -307,7 +309,10 @@
       const { mayKeep, ...given } = fields;
       if (event === "messageDelete") {
         given.keep = () => {
-          if (!mayKeep) throw new Error('this needs the permission "messages.keep" in dexcord-plugin.toml');
+          if (!mayKeep) {
+            refused = true;
+            throw new Error('this needs the permission "messages.keep" in dexcord-plugin.toml');
+          }
           if (open) asked = true;
         };
       }
@@ -320,7 +325,7 @@
         open = false;
       }
     }
-    return JSON.stringify({ keep });
+    return JSON.stringify({ keep, refused });
   };
 
   return { dx, dispatch };

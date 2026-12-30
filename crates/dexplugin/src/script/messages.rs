@@ -38,12 +38,27 @@ pub(crate) fn verdict(answer: &str) -> Option<SendVerdict> {
 
 /// Whether a script's answer to a deletion keeps the message.
 pub(crate) fn keeps(answer: &str) -> bool {
-    #[derive(Deserialize)]
-    struct Answer {
-        keep: bool,
-    }
-    answer.len() <= MAX_MESSAGE
-        && serde_json::from_str::<Answer>(answer).is_ok_and(|answer| answer.keep)
+    flags(answer).keep
+}
+
+/// Whether the engine refused a `keep()` for want of its permission.
+pub(crate) fn refused_keep(answer: &str) -> bool {
+    flags(answer).refused
+}
+
+#[derive(Default, Deserialize)]
+struct Flags {
+    keep: bool,
+    #[serde(default)]
+    refused: bool,
+}
+
+/// What the engine says of an event, nothing of it if it cannot be read.
+fn flags(answer: &str) -> Flags {
+    (answer.len() <= MAX_MESSAGE)
+        .then(|| serde_json::from_str(answer).ok())
+        .flatten()
+        .unwrap_or_default()
 }
 
 /// A Gateway frame that tells of messages.
