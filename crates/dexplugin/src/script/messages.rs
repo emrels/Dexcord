@@ -61,74 +61,51 @@ fn flags(answer: &str) -> Flags {
         .unwrap_or_default()
 }
 
-/// A Gateway frame that tells of messages.
-pub(crate) struct MessageEvent {
-    frame: Value,
-    /// The API event it is.
-    pub(crate) name: &'static str,
+// What handlers are given of the frames about messages, from the frame's `d`.
+
+pub(crate) fn created(data: &Value) -> Vec<(String, Value)> {
+    message(data).into_iter().collect()
 }
 
-impl MessageEvent {
-    pub(crate) fn parse(payload: &str) -> Option<Self> {
-        // Most frames are about something else; do not parse those.
-        if !payload.contains("MESSAGE_") {
-            return None;
-        }
-        let frame: Value = serde_json::from_str(payload).ok()?;
-        let name = match frame["t"].as_str()? {
-            "MESSAGE_CREATE" => "messageCreate",
-            // Added previews and pins come the same way, without an edit time.
-            "MESSAGE_UPDATE" if frame["d"]["edited_timestamp"].is_string() => "messageUpdate",
-            "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK" => "messageDelete",
-            _ => return None,
-        };
-        Some(Self { frame, name })
+pub(crate) fn updated(data: &Value) -> Vec<(String, Value)> {
+    // Added previews and pins come the same way, without an edit time.
+    if !data["edited_timestamp"].is_string() {
+        return Vec::new();
     }
+    message(data)
+        .map(|(id, message)| (id, json!({ "message": message })))
+        .into_iter()
+        .collect()
+}
 
-    /// What handlers are given: once for each message the frame is about, with
-    /// the message's id.
-    pub(crate) fn data(&self) -> Vec<(String, Value)> {
-        let data = &self.frame["d"];
-        let place = |id: &str| {
-            let mut fields = json!({ "id": id, "channelId": data["channel_id"] });
-            if let Some(guild) = data["guild_id"].as_str() {
-                fields["guildId"] = json!(guild);
-            }
-            fields
-        };
-        if self.name == "messageDelete" {
-            let one = data["id"].as_str();
-            let many = data["ids"].as_array().into_iter().flatten();
-            return one
-                .into_iter()
-                .chain(many.filter_map(Value::as_str))
-                .map(|id| (id.to_string(), place(id)))
-                .collect();
-        }
-        let Some(id) = data["id"].as_str() else {
-            return Vec::new();
-        };
-        let author = &data["author"];
-        let mut message = place(id);
-        message["author"] = json!({
-            "id": author["id"],
-            "name": author["global_name"].as_str().or(author["username"].as_str()),
-        });
-        message["content"] = json!(data["content"].as_str().unwrap_or_default());
-        let sent = id.parse::<u64>().map_or(0, |id| (id >> 22) + DISCORD_EPOCH);
-        message["sentAt"] = json!(sent);
-        let fields = match self.name {
-            "messageUpdate" => json!({ "message": message }),
-            _ => message,
-        };
-        vec![(id.to_string(), fields)]
-    }
+pub(crate) fn deleted(data: &Value) -> Vec<(String, Value)> {
+    let one = data["id"].as_str();
+    let many = data["ids"].as_array().into_iter().flatten();
+    one.into_iter()
+        .chain(many.filter_map(Value::as_str))
+        .map(|id| (id.to_string(), place(data, id)))
+        .collect()
+}
 
-    /// The frame without the deletions of the messages in `kept`: `None` when
-    /// it has nothing left to say.
-    pub(crate) fn without(mut self, kept: &[String]) -> Option<String> {
-        let ids = self.frame["d"]["ids"].as_array_mut()?;
-        ids.retain(|id| !id.as_str().is_some_and(|id| kept.iter().any(|k| k == id)));
-        (!ids.is_empty()).then(|| self.frame.to_string())
+/// Where the message `id` of a frame is.
+fn place(data: &Value, id: &str) -> Value {
+    let mut fields = json!({ "id": id, "channelId": data["channel_id"] });
+    if let Some(guild) = data["guild_id"].as_str() {
+        fields["guildId"] = json!(guild);
     }
+    fields
+}
+
+fn message(data: &Value) -> Option<(String, Value)> {
+    let id = data["id"].as_str()?;
+    let author = &data["author"];
+    let mut message = place(data, id);
+    message["author"] = json!({
+        "id": author["id"],
+        "name": author["global_name"].as_str().or(author["username"].as_str()),
+    });
+    message["content"] = json!(data["content"].as_str().unwrap_or_default());
+    let sent = id.parse::<u64>().map_or(0, |id| (id >> 22) + DISCORD_EPOCH);
+    message["sentAt"] = json!(sent);
+    Some((id.to_string(), message))
 }

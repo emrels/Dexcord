@@ -74,7 +74,7 @@ impl PluginInstance {
         }
         if let Some(script) = &self.store.data().script {
             return match func_name {
-                GATEWAY_MESSAGE_EXPORT => script.reads_messages(),
+                GATEWAY_MESSAGE_EXPORT => script.hears_gateway(),
                 UI_EVENT_EXPORT => script.has_interface(),
                 _ => false,
             };

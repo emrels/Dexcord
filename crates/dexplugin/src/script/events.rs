@@ -1,0 +1,59 @@
+//! A Gateway frame as the events the table in [`crate::api`] makes of it.
+
+use crate::api::{self, Event, Source};
+use serde_json::Value;
+
+/// A frame that tells of something a script wants to hear.
+pub(crate) struct GatewayEvent {
+    frame: Value,
+    pub(crate) event: &'static Event,
+}
+
+impl GatewayEvent {
+    /// `payload` as one of the events `wanted` asks for.
+    pub(crate) fn parse(payload: &str, wanted: impl Fn(&str) -> bool) -> Option<Self> {
+        // Most frames are about something else; do not parse those.
+        let named = |event: &Event| {
+            frames(event).iter().any(|kind| payload.contains(kind)) && wanted(event.name)
+        };
+        if !api::EVENTS.iter().any(named) {
+            return None;
+        }
+        let frame: Value = serde_json::from_str(payload).ok()?;
+        let kind = frame["t"].as_str()?;
+        let event = api::EVENTS
+            .iter()
+            .find(|event| frames(event).contains(&kind) && wanted(event.name))?;
+        Some(Self { frame, event })
+    }
+
+    /// What handlers are given: once for each thing the frame is about, with
+    /// that thing's id.
+    pub(crate) fn told(&self) -> Vec<(String, Value)> {
+        match self.event.source {
+            Source::Gateway { read, .. } => read(&self.frame["d"]),
+            Source::Outgoing => Vec::new(),
+        }
+    }
+
+    /// Whether a handler may answer that what it is told of is to stay.
+    pub(crate) fn keeps(&self) -> bool {
+        matches!(self.event.source, Source::Gateway { keeps: true, .. })
+    }
+
+    /// The frame without what is in `kept`, of an event that keeps: `None`
+    /// when it has nothing left to say.
+    pub(crate) fn without(mut self, kept: &[String]) -> Option<String> {
+        let ids = self.frame["d"]["ids"].as_array_mut()?;
+        ids.retain(|id| !id.as_str().is_some_and(|id| kept.iter().any(|k| k == id)));
+        (!ids.is_empty()).then(|| self.frame.to_string())
+    }
+}
+
+/// The frame types an event comes from.
+fn frames(event: &Event) -> &'static [&'static str] {
+    match event.source {
+        Source::Gateway { frames, .. } => frames,
+        Source::Outgoing => &[],
+    }
+}

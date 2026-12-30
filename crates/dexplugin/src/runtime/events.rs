@@ -3,7 +3,7 @@
 use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
 use super::{GATEWAY_MESSAGE_EXPORT, REST_REQUEST_EXPORT, REST_RESPONSE_EXPORT, UI_EVENT_EXPORT};
-use crate::script::{keeps, refused_keep, verdict, MessageEvent, SendVerdict};
+use crate::script::{keeps, refused_keep, verdict, GatewayEvent, SendVerdict};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::DexResult;
 use tracing::{error, warn};
@@ -37,21 +37,19 @@ impl PluginInstance {
         direction: &str,
         payload: &str,
     ) -> DexResult<String> {
-        let event = (direction == "s2c")
-            .then(|| MessageEvent::parse(payload))
-            .flatten()
-            .filter(|event| {
-                let script = self.store.data().script.as_ref();
-                script.is_some_and(|script| script.subscribes(event.name))
-            });
+        let script = self.store.data().script.as_ref();
+        let event = script
+            .filter(|_| direction == "s2c")
+            .and_then(|script| GatewayEvent::parse(payload, |name| script.subscribes(name)));
         let Some(event) = event else {
             return Ok(payload.to_string());
         };
         let may_keep = (self.store.data().script.as_ref()).is_some_and(|script| script.may_keep());
         let mut kept = Vec::new();
-        for (id, mut data) in event.data() {
+        let name = event.event.name;
+        for (id, mut data) in event.told() {
             // The engine refuses `keep()` without it; only this decides.
-            if event.name == "messageDelete" {
+            if event.keeps() {
                 data["mayKeep"] = may_keep.into();
             }
             let data = data.to_string();
@@ -59,13 +57,13 @@ impl PluginInstance {
             let answer = self
                 .call_sized::<(String, String), (String,)>(
                     "dispatch",
-                    (event.name.to_string(), data),
+                    (name.to_string(), data),
                     bytes,
                 )
                 .await;
             match answer {
                 Ok((answer,)) => {
-                    if event.name == "messageDelete" && may_keep && keeps(&answer) {
+                    if event.keeps() && may_keep && keeps(&answer) {
                         kept.push(id);
                     }
                     if !may_keep && refused_keep(&answer) {
