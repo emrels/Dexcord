@@ -161,7 +161,14 @@ fn info_says_how_a_plugin_was_installed_and_uninstall_forgets() {
     .unwrap();
     std::fs::write(folder.join("main.js"), "export default () => {};").unwrap();
     let manifest = PluginManifest::load_from_dir(&folder).unwrap();
-    let lines = || dexcli::install_lines(data.path(), &manifest).unwrap();
+    let mut loaded = dexplugin::manifest::LoadedPlugin {
+        manifest: manifest.clone(),
+        path: folder.clone(),
+        code: Vec::new(),
+        enabled: true,
+        instance_id: uuid::Uuid::new_v4(),
+    };
+    let lines = || dexcli::install_lines(data.path(), &loaded).unwrap();
     assert_eq!(lines(), ["Installed:   not by Dexcord"]);
 
     let records = InstallRecords::new(data.path());
@@ -180,6 +187,72 @@ fn info_says_how_a_plugin_was_installed_and_uninstall_forgets() {
     std::fs::write(folder.join("main.js"), "export default () => { 1; };").unwrap();
     assert!(lines()[1].starts_with("Changed:     yes"));
 
+    // Another plugin of the same name, loaded from elsewhere.
+    loaded.path = data.path().join("builtin-plugins").join("seen");
+    let elsewhere = dexcli::install_lines(data.path(), &loaded).unwrap();
+    assert_eq!(elsewhere, ["Installed:   not by Dexcord"]);
+
     assert!(dexcli::uninstall_plugin(data.path(), "seen").unwrap());
     assert_eq!(records.load("seen").unwrap(), None);
+}
+
+/// A folder holding a script plugin called `fresh`, with `extra` in its
+/// manifest.
+fn source(extra: &str) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("dexcord-plugin.toml"),
+        format!("name = \"fresh\"\nversion = \"1.0.0\"\ndescription = \"Test\"\n{extra}"),
+    )
+    .unwrap();
+    std::fs::write(folder.path().join("main.js"), "export default () => {};").unwrap();
+    folder
+}
+
+#[test]
+fn installing_copies_and_records_a_plugin() {
+    use dexplugin::record::InstallRecords;
+
+    let data = tempfile::tempdir().unwrap();
+    let from = source("main = \"main.js\"\npermissions = [\"storage\"]\n");
+    let installed = dexcli::install_plugin(data.path(), from.path()).unwrap();
+    assert_eq!(installed.name, "fresh");
+    let folder = data.path().join("plugins").join("fresh");
+    assert!(folder.join("main.js").is_file());
+    let records = InstallRecords::new(data.path());
+    let record = records.load("fresh").unwrap().unwrap();
+    assert_eq!(record.permissions, installed.permissions);
+    assert!(!record.changed(&folder, &installed));
+
+    let again = dexcli::install_plugin(data.path(), from.path()).unwrap_err();
+    assert!(again.to_string().contains("already installed"), "{again}");
+
+    // A folder deleted by hand leaves its record behind.
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(!dexcli::uninstall_plugin(data.path(), "fresh").unwrap());
+    assert_eq!(records.load("fresh").unwrap(), None);
+}
+
+#[test]
+fn a_plugin_that_does_not_install_leaves_nothing() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = data.path().join("plugins").join("fresh");
+    for extra in [
+        "main = \"missing.js\"\n",
+        "main = \"main.js\"\nmin_dexcord_version = \"99.0.0\"\n",
+        "wasm_file = \"../../other.wasm\"\n",
+    ] {
+        let from = source(extra);
+        assert!(
+            dexcli::install_plugin(data.path(), from.path()).is_err(),
+            "{extra}"
+        );
+        assert!(!folder.exists(), "{extra}");
+    }
+
+    // The record cannot be written: what was copied goes again.
+    std::fs::write(data.path().join("plugin-records"), "in the way").unwrap();
+    let from = source("main = \"main.js\"\n");
+    assert!(dexcli::install_plugin(data.path(), from.path()).is_err());
+    assert!(!folder.exists());
 }

@@ -2,13 +2,11 @@
 
 use clap::Subcommand;
 use dexcli::{
-    install_lines, new_plugin, open_plugin_loader, permission_warning, print_updates,
-    uninstall_plugin,
+    install_lines, install_plugin, new_plugin, open_plugin_loader, permission_warning,
+    print_updates, uninstall_plugin,
 };
 use dexcore::DexResult;
-use dexplugin::manifest::{printable, resolve_code_path, PluginManifest};
-use dexplugin::record::{InstallRecord, InstallRecords};
-use dexplugin::runtime::WIT_VERSION;
+use dexplugin::manifest::{printable, PluginManifest};
 use std::path::PathBuf;
 
 #[derive(Subcommand)]
@@ -53,7 +51,6 @@ pub(crate) enum PluginCommands {
 }
 
 pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
-    let plugins_dir = dexcore::data_dir().join("plugins");
     let loader = open_plugin_loader(&dexcore::data_dir())?;
 
     match command {
@@ -104,68 +101,13 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 return Ok(());
             }
 
-            // Check for manifest
-            let manifest_path = source_path.join("dexcord-plugin.toml");
-            if !manifest_path.exists() {
-                println!("No dexcord-plugin.toml found in '{}'", source);
-                return Ok(());
-            }
-
-            // Load manifest to get plugin name
-            let manifest = match PluginManifest::load_from_dir(&source_path) {
-                Ok(m) => m,
-                Err(e) => {
-                    println!("Failed to load manifest: {}", e);
-                    return Ok(());
+            match install_plugin(&dexcore::data_dir(), &source_path) {
+                Ok(manifest) => {
+                    println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
+                    print_permissions(&manifest);
                 }
-            };
-
-            if let Err(e) = manifest.validate() {
-                println!("Invalid manifest: {e}");
-                return Ok(());
+                Err(e) => println!("Not installed: {e}"),
             }
-            if !manifest.is_compatible(WIT_VERSION) {
-                println!(
-                    "Plugin '{}' needs another API version or a newer Dexcord; not installed",
-                    manifest.name
-                );
-                return Ok(());
-            }
-
-            // A script is kept under its own name, a component as plugin.wasm.
-            let code_path = match resolve_code_path(&source_path, &manifest) {
-                Some(p) => p,
-                None => {
-                    match &manifest.main {
-                        Some(main) => println!("No script file {main} found"),
-                        None => println!("No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)"),
-                    }
-                    return Ok(());
-                }
-            };
-            let code_name = manifest.main.as_deref().unwrap_or("plugin.wasm");
-
-            // Create target directory
-            let target_dir = plugins_dir.join(&manifest.name);
-            if target_dir.exists() {
-                println!(
-                    "Plugin '{}' already installed. Use uninstall first.",
-                    manifest.name
-                );
-                return Ok(());
-            }
-            std::fs::create_dir_all(&target_dir)?;
-
-            // Copy manifest
-            std::fs::copy(&manifest_path, target_dir.join("dexcord-plugin.toml"))?;
-
-            std::fs::copy(&code_path, target_dir.join(code_name))?;
-
-            let record = InstallRecord::new(&source_path, &target_dir, &manifest)?;
-            InstallRecords::new(&dexcore::data_dir()).save(&manifest.name, &record)?;
-
-            println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
-            print_permissions(&manifest);
         }
         PluginCommands::Uninstall { name } => {
             if uninstall_plugin(&dexcore::data_dir(), &name)? {
@@ -196,8 +138,10 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 println!("Capabilities: {:?}", plugin.capabilities);
                 print_permissions(&plugin);
                 println!("Enabled:     {}", enabled);
-                for line in install_lines(&dexcore::data_dir(), &plugin)? {
-                    println!("{line}");
+                if let Some(loaded) = loader.get_loaded(&name) {
+                    for line in install_lines(&dexcore::data_dir(), &loaded)? {
+                        println!("{line}");
+                    }
                 }
                 let values = loader.runtime_settings(&name);
                 for field in loader.setting_fields(&name) {

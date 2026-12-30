@@ -1,6 +1,6 @@
-//! What Dexcord itself knows of an installed plugin: where it came from, what
-//! was installed and what it asked for then. No manifest can set any of it, and
-//! it is kept outside the plugin's folder.
+//! What Dexcord itself saw when it installed a plugin: where it came from, what
+//! was installed and what it asked for then. Dexcord writes it outside the
+//! plugin's folder, where neither the plugin's files nor what it stores reach.
 
 use crate::capability::{Capability, Permission};
 use crate::manifest::{is_plugin_name, resolve_code_path, PluginManifest};
@@ -20,7 +20,7 @@ pub struct InstallRecord {
     pub hash: String,
     /// Seconds since 1970.
     pub installed: u64,
-    /// What the user was shown it asks for.
+    /// What it asked for then.
     pub permissions: Vec<Permission>,
     pub capabilities: Vec<Capability>,
 }

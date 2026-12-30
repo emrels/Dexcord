@@ -3,6 +3,7 @@
 mod ca;
 mod injector;
 pub mod launch;
+mod plugin_install;
 mod plugins;
 mod reload;
 mod updates;
@@ -14,9 +15,9 @@ pub use launch::{
     crash_report_env, proxy_authority, proxy_command_args, proxy_server_arg,
     resolve_phoenix_executable, run_launch,
 };
+pub use plugin_install::{install_lines, install_plugin, uninstall_plugin};
 pub use plugins::{
-    configured_plugins, enabled_plugins, install_lines, new_plugin, open_plugin_loader,
-    permission_warning, uninstall_plugin,
+    configured_plugins, enabled_plugins, new_plugin, open_plugin_loader, permission_warning,
 };
 pub use reload::{plugin_stamp, watch_plugins};
 pub use updates::{

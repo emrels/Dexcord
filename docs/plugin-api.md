@@ -224,7 +224,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `repository` | No | — | Web address; a GitHub one enables the [update check](#update-check) |
 | `capabilities` | No | `[]` | Serde kebab-case capability names: `gateway`, `rest`, `ui`, `native`, `http`, `storage`, `timers`, `web-socket` (the WIT interface name remains `websocket`) |
 | `entry` | No | `"init"` | Runtime uses the final `::` segment as the WIT export name (`"my_plugin::init"` → `"init"`) |
-| `wasm_file` | No | — | Optional explicit component file name; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
+| `wasm_file` | No | — | Optional explicit component file name, in the plugin's folder; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
 | `min_api_version` | No | `"0.1.0"` | Inclusive lower bound (`api >= min`) |
 | `max_api_version` | No | — | Optional exclusive upper bound (`api < max`) |
 | `enabled_by_default` | No | `true` | Auto-enable on install |

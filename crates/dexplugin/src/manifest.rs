@@ -145,6 +145,15 @@ impl PluginManifest {
             )));
         }
 
+        // The code is a file of the plugin's own folder, and nothing outside.
+        if let Some(file) = &self.wasm_file {
+            if std::path::Path::new(file).file_name() != Some(file.as_ref()) {
+                return Err(DexError::plugin(
+                    "`wasm_file` is a file in the plugin's folder",
+                ));
+            }
+        }
+
         if self.version.is_empty() {
             return Err(DexError::Plugin {
                 message: "Plugin version cannot be empty".to_string(),
