@@ -68,7 +68,7 @@ cargo build --release --workspace
 
 ### 2. Build the plugin engine (once)
 
-Plugins run in a JavaScript engine that is built separately. The script downloads the WASI SDK (about 650 MB) the first time.
+Plugins run in a JavaScript engine that is built separately. The script downloads the WASI SDK (about 650 MB) the first time. Run it again after updating Dexcord: the engine and Dexcord change together.
 
 ```powershell
 cargo install wasm-tools --version 1.264.0 --locked

@@ -100,6 +100,11 @@ pub fn unpack(archive: &Path, folder: &Path) -> DexResult<()> {
             "The archive lists more than {MAX_ENTRIES} files"
         )));
     }
+    // Of two entries of one name only one is listed: which, the author cannot
+    // know.
+    if zip.has_duplicate_names() {
+        return Err(DexError::plugin("The archive holds a file twice"));
+    }
     // Windows takes names that differ in case for one file.
     let mut seen = BTreeSet::new();
     let mut left = MAX_ARCHIVE_BYTES;
@@ -109,7 +114,8 @@ pub fn unpack(archive: &Path, folder: &Path) -> DexResult<()> {
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().map_err(unreadable)?.into_owned();
+        // Windows PowerShell 5.1 writes the folders of a name with `\`.
+        let name = entry.name().map_err(unreadable)?.replace('\\', "/");
         let Some(name) = place(&name)? else {
             continue;
         };

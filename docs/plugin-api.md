@@ -227,7 +227,7 @@ Apart from the message fields, using one throws an error.
 
 #### Files of a plugin
 
-`main` is the file that runs. Every `.ts` and `.js` file of the folder is part of the plugin, and one imports another by a path from itself, with the extension:
+`main` is the file that runs, named exactly as it is on disk; it may not be a `.d.ts` file. Every `.ts` and `.js` file of the folder is part of the plugin, and one imports another by a path from itself, with the extension:
 
 ```ts
 import { greet } from "./lib/greet.ts";
@@ -247,10 +247,12 @@ Packing and installing take only these:
 
 | File | Limit |
 |------|-------|
-| `dexcord-plugin.toml`, at the top | |
+| `dexcord-plugin.toml`, at the top | 64 KiB |
 | The script files above, or the component as `plugin.wasm` | 2 MiB of scripts |
 | `README.md`, `LICENSE`, `LICENSE.md`, `LICENSE.txt`, at the top | 256 KiB each |
 | The PNG file the manifest names as `icon`, at the top | 256 KiB |
+
+A link in the place of one of these files is refused, not followed: it could lead to a file that was never meant to be shared. Any tool may make the `.zip`, Windows PowerShell's `Compress-Archive` included, as long as `dexcord-plugin.toml` is at its top.
 
 An archive is at most 32 MiB, also unpacked, and lists at most 512 files. Other files in it are left out; one that names a place outside its folder, a device or the same file twice is refused whole. An archive is not signed: it is as trustworthy as whoever you got it from, and `install` asks you to accept what it needs like any other.
 
@@ -269,7 +271,7 @@ The user has one order of plugins. A plugin takes the last place when it is firs
 
 **TypeScript**: a `main` ending in `.ts` runs as it is, with no build step. The engine blanks the types out inside the sandbox, so an error names the line and column of your own file (a mistake in the TypeScript is logged even for a plugin whose other reasons are hidden). Nothing is type-checked there; your editor does that with the `tsconfig.json` of `plugin new --typescript`. Only syntax that is nothing but a type can be used: `enum`, `namespace` with values and constructor parameter properties are refused, and an import of types is written `import type { … }`, not `import { type … }`.
 
-**Running one**: build the engine once with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs), then `dexcli plugin install plugins/dexcord-keep-deleted` and accept what it asks for.
+**Running one**: build the engine with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs; build it again after updating Dexcord, as the two change together), then `dexcli plugin install plugins/dexcord-keep-deleted` and accept what it asks for.
 
 ## Current Status
 

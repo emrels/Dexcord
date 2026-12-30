@@ -192,3 +192,99 @@ fn an_icon_and_a_readme_are_what_they_say() {
         assert!(why(folder.path()).contains("`icon`"), "{icon}");
     }
 }
+
+#[test]
+fn a_manifest_is_read_only_up_to_a_size() {
+    let long = format!("{MANIFEST}# {}\n", "x".repeat(64 * 1024));
+    let why = refused(&[("dexcord-plugin.toml", long.as_bytes()), ("main.js", b"x")]);
+    assert!(why.contains("over 64 KiB"), "{why}");
+}
+
+#[test]
+fn an_archive_of_windows_powershell_names_installs() {
+    let (_folder, path) = archive(&[
+        ("dexcord-plugin.toml", MANIFEST.as_bytes()),
+        ("main.js", b"export default () => {};"),
+        ("lib\\a.js", b"export default 1;"),
+    ]);
+    let data = tempfile::tempdir().unwrap();
+    install_plugin(data.path(), &path).unwrap();
+    assert_eq!(
+        files(&data.path().join("plugins").join("demo")),
+        ["dexcord-plugin.toml", "lib/a.js", "main.js"]
+    );
+    // As one with `/` it is the same file.
+    let why = refused(&[
+        ("dexcord-plugin.toml", MANIFEST.as_bytes()),
+        ("lib\\a.js", b"x"),
+        ("lib/a.js", b"y"),
+    ]);
+    assert!(why.contains("twice"), "{why}");
+}
+
+#[test]
+fn an_archive_with_one_name_twice_is_refused() {
+    let (folder, path) = archive(&[
+        ("dexcord-plugin.toml", MANIFEST.as_bytes()),
+        ("main.js", b"first"),
+        ("mein.js", b"second"),
+    ]);
+    // No writer makes such an archive: rename the second entry in its bytes.
+    let mut bytes = std::fs::read(&path).unwrap();
+    let mut renamed = 0;
+    for at in 0..bytes.len() - 7 {
+        if &bytes[at..at + 7] == b"mein.js" {
+            bytes[at..at + 7].copy_from_slice(b"main.js");
+            renamed += 1;
+        }
+    }
+    assert_eq!(renamed, 2, "the entry's own header and the list");
+    let twice = folder.path().join("twice.zip");
+    std::fs::write(&twice, bytes).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let why = install_plugin(data.path(), &twice).unwrap_err().to_string();
+    assert!(why.contains("twice"), "{why}");
+}
+
+#[test]
+fn a_link_is_not_shared() {
+    let secret = tempfile::tempdir().unwrap();
+    write(secret.path(), "key.txt", b"private");
+    for name in ["README.md", "LICENSE", "icon.png", "main.js"] {
+        let folder = tempfile::tempdir().unwrap();
+        let manifest = format!("{MANIFEST}icon = \"icon.png\"\n");
+        write(folder.path(), "dexcord-plugin.toml", manifest.as_bytes());
+        write(folder.path(), "main.js", b"export default () => {};");
+        write(folder.path(), "icon.png", PNG);
+        let link = folder.path().join(name);
+        if link.exists() {
+            std::fs::remove_file(&link).unwrap();
+        }
+        // Windows lets only some accounts make links.
+        if let Err(e) = std::os::windows::fs::symlink_file(secret.path().join("key.txt"), &link) {
+            eprintln!("not checked, no right to make a link: {e}");
+            return;
+        }
+        let out = tempfile::tempdir().unwrap();
+        let zip = out.path().join("shared.zip");
+        assert!(pack_plugin(folder.path(), Some(&zip)).is_err(), "{name}");
+        assert!(!zip.exists(), "{name}");
+    }
+}
+
+#[test]
+fn main_is_the_file_of_that_very_name() {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), "main.js", b"export default () => {};");
+    write(folder.path(), "types.d.ts", b"export {};");
+    let why = |main: &str| {
+        let manifest = MANIFEST.replace("main.js", main);
+        write(folder.path(), "dexcord-plugin.toml", manifest.as_bytes());
+        let data = tempfile::tempdir().unwrap();
+        install_plugin(data.path(), folder.path())
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(why("Main.js").contains("matched exactly"));
+    assert!(why("types.d.ts").contains("`main`"));
+}

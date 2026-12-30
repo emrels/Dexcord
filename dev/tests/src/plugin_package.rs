@@ -188,3 +188,39 @@ fn every_file_of_a_plugin_is_part_of_it() {
     assert_ne!(plugin_stamp(data.path()), stamp);
     assert_ne!(content_hash(&installed, &manifest).unwrap(), before);
 }
+
+#[test]
+fn a_plugin_of_any_name_is_watched() {
+    let data = tempfile::tempdir().unwrap();
+    let plugin = data.path().join("plugins").join("node_modules");
+    write(&plugin, "main.js", "a");
+    let before = plugin_stamp(data.path());
+    write(&plugin, "main.js", "changed");
+    assert_ne!(plugin_stamp(data.path()), before);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn the_most_a_plugin_may_hold_starts() {
+    // Typed lines, as much of them as the limits let in.
+    let line = |i: usize| format!("export const v{i}: {{ a: number }} = {{ a: {i} }};\n");
+    let share = 2 * 1024 * 1024 / MAX_SOURCE_FILES - 1024;
+    let mut body = String::new();
+    for i in 0.. {
+        if body.len() >= share {
+            break;
+        }
+        body.push_str(&line(i));
+    }
+    let parts = MAX_SOURCE_FILES - 1;
+    let imports: String = (0..parts)
+        .map(|i| format!("import \"./p{i}.ts\";\n"))
+        .collect();
+    let main = format!("{imports}{body}export default () => {{}};\n");
+    let names: Vec<String> = (0..parts).map(|i| format!("p{i}.ts")).collect();
+    let mut files = vec![("main.ts", main.as_str())];
+    files.extend(names.iter().map(|name| (name.as_str(), body.as_str())));
+    let folder = folder("main.ts", &files);
+    assert_eq!(script_files(folder.path()).unwrap().len(), MAX_SOURCE_FILES);
+    start(folder.path()).await.unwrap();
+}

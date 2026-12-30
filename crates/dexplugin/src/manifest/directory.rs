@@ -113,7 +113,14 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
 /// The file a plugin's code is in: its script, or its component.
 pub fn resolve_code_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
     if let Some(main) = &manifest.main {
-        return Some(dir.join(main)).filter(|path| path.is_file());
+        // By its very name, and no link: Windows would also open `Main.js` for
+        // `main.js`, which would then be one file taken for two.
+        return (std::fs::read_dir(dir).ok()?.flatten())
+            .find(|entry| {
+                entry.file_name() == main.as_str()
+                    && entry.file_type().is_ok_and(|kind| kind.is_file())
+            })
+            .map(|entry| entry.path());
     }
     let mut candidates = Vec::new();
     if let Some(name) = &manifest.wasm_file {

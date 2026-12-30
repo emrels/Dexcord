@@ -4,7 +4,7 @@
 
 mod archive;
 
-use crate::manifest::{disturbs, resolve_code_path, PluginManifest};
+use crate::manifest::{disturbs, printable, resolve_code_path, PluginManifest};
 use dexcore::{DexError, DexResult};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ pub fn is_plugin_folder(name: &str) -> bool {
 }
 
 /// Whether a file of this name is code that runs: not a file of types alone.
-fn is_script(name: &str) -> bool {
+pub(crate) fn is_script(name: &str) -> bool {
     (name.ends_with(".js") || name.ends_with(".ts")) && !name.ends_with(".d.ts")
 }
 
@@ -120,7 +120,9 @@ pub fn package_files(
 ) -> DexResult<Vec<(String, PathBuf)>> {
     let code = resolve_code_path(folder, manifest).ok_or_else(|| {
         DexError::plugin(match &manifest.main {
-            Some(main) => format!("No script file {main} found"),
+            Some(main) => format!(
+                "No script file {main} found: its name is matched exactly, and it may not be a link"
+            ),
             None => "No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)".to_string(),
         })
     })?;
@@ -152,6 +154,15 @@ pub fn package_files(
             )));
         }
         files.push((icon.clone(), path));
+    }
+    // A link could lead to any file of the author's, which is not to be shared.
+    for (name, path) in &files {
+        if !std::fs::symlink_metadata(path).is_ok_and(|found| found.is_file()) {
+            return Err(DexError::plugin(format!(
+                "{} is a link, not a file of the plugin's own",
+                printable(name)
+            )));
+        }
     }
     Ok(files)
 }
