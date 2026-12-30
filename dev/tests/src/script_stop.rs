@@ -7,9 +7,11 @@ use dexcli::{granted_permissions, open_plugin_loader};
 use dexplugin::capability::Permission;
 use dexplugin::manifest::LoadedPlugin;
 use dexplugin::runtime::GATEWAY_MESSAGE_EXPORT;
+use dexproxy::intercept::{ProxyInterceptor, RestRequest, RestRequestAction};
 use dexproxy::PluginProxyInterceptor;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::advance;
 
@@ -91,30 +93,108 @@ async fn script_saves_before_the_one_that_replaces_it_starts() {
     assert_eq!(stored(folder.path()), r#"{"seen":1,"stops":1}"#);
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
-async fn script_that_stays_after_being_told_is_started_over() {
+async fn script_that_stays_after_being_told_is_started_over_at_once() {
     let source = r#"export default (dx) => {
-        dx.on("stop", () => dx.storage.set("told", true));
-        dx.setTimeout(() => dx.storage.set("runs", (dx.storage.get("runs") ?? 0) + 1), 1000);
+        const count = (what) => dx.storage.set(what, (dx.storage.get(what) ?? 0) + 1);
+        count("loads");
+        dx.on("stop", () => count("told"));
     };"#;
     let folder = tempfile::tempdir().unwrap();
     let interceptor = running(folder.path(), source).await;
+    let grant = granted(&[Permission::Storage]);
     let broken = r#"export default () => { throw new Error("broken"); };"#;
-    let wanted = vec![(plugin(folder.path(), broken), set("a"))];
-    interceptor
-        .sync_granted(wanted, &granted(&[Permission::Storage]))
-        .await
-        .unwrap();
-    assert_eq!(interceptor.plugin_names(), ["demo"]);
-    assert_eq!(stored(folder.path()), r#"{"told":true}"#);
-
-    // The old one begins again, and its timer with it.
-    for _ in 0..3 {
-        advance(SECOND).await;
-        interceptor.run_due_timers().await;
+    // The second time, the same update is not tried and nothing is told again.
+    for _ in 0..2 {
+        let wanted = vec![(plugin(folder.path(), broken), set("a"))];
+        interceptor.sync_granted(wanted, &grant).await.unwrap();
+        assert_eq!(interceptor.plugin_names(), ["demo"]);
+        assert_eq!(stored(folder.path()), r#"{"loads":2,"told":1}"#);
     }
-    assert_eq!(stored(folder.path()), r#"{"runs":1,"told":true}"#);
+    // Another update is.
+    let wanted = vec![(plugin(folder.path(), source), set("b"))];
+    interceptor.sync_granted(wanted, &grant).await.unwrap();
+    assert_eq!(stored(folder.path()), r#"{"loads":3,"told":2}"#);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_sees_every_message_while_it_is_replaced() {
+    // Slow to start, so that messages arrive meanwhile.
+    let version = |tag: &str| {
+        let source = format!(
+            r#"export default (dx) => {{
+                for (let n = 0; n < 3_000_000; n++);
+                dx.on("messageSend", (draft) => {{ draft.content = "{tag}"; }});
+                dx.on("stop", () => {{}});
+            }};"#
+        );
+        let mut plugin = plugin(Path::new("."), &source);
+        plugin.manifest = manifest(r#""outgoing""#, "").unwrap();
+        vec![(plugin, set("a"))]
+    };
+    let interceptor = Arc::new(PluginProxyInterceptor::new());
+    interceptor.sync(version("old")).await.unwrap();
+
+    let swapping = interceptor.clone();
+    let (wanted, grant) = (version("new"), granted(&[Permission::Outgoing]));
+    let swap = tokio::spawn(async move { swapping.sync_granted(wanted, &grant).await });
+    let mut swapped = false;
+    while !swapped {
+        swapped = swap.is_finished();
+        let sent = content_sent(&interceptor).await;
+        assert!(sent == "old" || sent == "new", "went out as {sent}");
+    }
+    swap.await.unwrap().unwrap();
+    assert_eq!(content_sent(&interceptor).await, "new");
+}
+
+/// What a message written as `hi` goes out as.
+async fn content_sent(interceptor: &PluginProxyInterceptor) -> String {
+    let request = RestRequest {
+        method: "POST".into(),
+        uri: "/api/v9/channels/7/messages".into(),
+        host: "discord.com".into(),
+        headers: http::HeaderMap::new(),
+        body: br#"{"content":"hi"}"#.to_vec(),
+    };
+    let RestRequestAction::Modify(request) = interceptor.on_rest_request(request).await else {
+        return "hi".to_string();
+    };
+    let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+    body["content"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_is_not_told_when_the_one_that_replaces_it_holds_less() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut before = plugin(folder.path(), COUNTING);
+    before.manifest = manifest(r#""storage", "appearance""#, "").unwrap();
+    let interceptor = PluginProxyInterceptor::new().with_storage_on_disk();
+    interceptor.sync(vec![(before, set("a"))]).await.unwrap();
+
+    let after = vec![(plugin(folder.path(), COUNTING), set("a"))];
+    let grant = granted(&[Permission::Storage]);
+    interceptor.sync_granted(after, &grant).await.unwrap();
+    assert_eq!(stored(folder.path()), r#"{"seen":0}"#);
+}
+
+#[tokio::test(start_paused = true)]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_that_failed_is_not_told() {
+    let source = r#"export default (dx) => {
+        dx.on("stop", () => dx.storage.set("told", true));
+        dx.setTimeout(() => { for (;;) {} }, 1000);
+    };"#;
+    let folder = tempfile::tempdir().unwrap();
+    let interceptor = running(folder.path(), source).await;
+    advance(SECOND).await;
+    interceptor.run_due_timers().await;
+    let grant = granted(&[Permission::Storage]);
+    interceptor.sync_granted(vec![], &grant).await.unwrap();
+    assert!(!folder.path().join("storage.json").exists());
 }
 
 #[tokio::test]
@@ -165,4 +245,9 @@ fn what_is_granted_is_told_apart_from_what_is_switched_on() {
     );
     loader.revoke("demo").unwrap();
     assert!(granted_permissions(&loader).is_empty());
+
+    // Nor has one that is gone any.
+    loader.accept(&loader.get("demo").unwrap(), &[]).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(granted_permissions(&open_plugin_loader(data.path()).unwrap()).is_empty());
 }

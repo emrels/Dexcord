@@ -90,7 +90,8 @@ export interface Dexcord {
    * 86400000 (a day), anything else throws. A plugin has at most 16 timers at
    * once. Timers that fall due together run in one call, which shares one
    * instruction budget, and a plugin is called for them at most once a second,
-   * so one can run late. Timers end when the plugin stops.
+   * so one can run late. After a call of the plugin failed, its timers wait a
+   * minute. Timers end when the plugin stops.
    */
   setTimeout(run: () => void, ms: number): Subscription;
 

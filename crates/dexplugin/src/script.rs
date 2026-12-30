@@ -153,13 +153,15 @@ impl Script {
 
     /// The same plugin with nothing done yet, for a restart.
     pub(crate) fn fresh(&self) -> Self {
-        Self::new(
+        let mut fresh = Self::new(
             self.source.clone(),
             self.typed,
             self.permissions.clone(),
             self.settings.clone(),
             self.storage.clone(),
-        )
+        );
+        fresh.timers = self.timers.fresh();
+        fresh
     }
 
     /// Whether it may keep deleted messages on screen.

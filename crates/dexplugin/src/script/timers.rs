@@ -11,6 +11,10 @@ const SHORTEST: f64 = 1000.0;
 const LONGEST: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 /// Least time between two calls of one plugin for its timers.
 const APART: Duration = Duration::from_secs(1);
+/// Least time from a failed call to the next run of a timer. Calls that work in
+/// between keep a plugin from being stopped, so this bounds what one that fails
+/// again and again costs.
+const HOLD: Duration = Duration::from_secs(60);
 
 /// One plugin's timers, by the number the engine gave each.
 #[derive(Debug, Clone, Default)]
@@ -18,6 +22,8 @@ pub(crate) struct Timers {
     set: BTreeMap<u64, Timer>,
     /// When the plugin was last called for them.
     called: Option<Instant>,
+    /// When a call of the plugin last failed; kept when it starts over.
+    failed: Option<Instant>,
 }
 
 #[derive(Debug, Clone)]
@@ -28,6 +34,19 @@ struct Timer {
 }
 
 impl Timers {
+    /// What a plugin that starts over begins with.
+    pub(crate) fn fresh(&self) -> Self {
+        Self {
+            failed: self.failed,
+            ..Self::default()
+        }
+    }
+
+    /// Note that a call of the plugin failed.
+    pub(crate) fn failed(&mut self) {
+        self.failed = Some(Instant::now());
+    }
+
     pub(crate) fn add(&mut self, id: u64, ms: Option<f64>, repeat: bool) -> Result<(), String> {
         let ms = ms
             .filter(|ms| (SHORTEST..=LONGEST).contains(ms))
@@ -51,13 +70,17 @@ impl Timers {
     /// When the plugin next is to be called.
     pub(crate) fn next(&self) -> Option<Instant> {
         let due = self.set.values().map(|timer| timer.due).min()?;
-        Some(self.called.map_or(due, |at| due.max(at + APART)))
+        let apart = self.called.map(|at| at + APART);
+        let held = self.failed.map(|at| at + HOLD);
+        apart.into_iter().chain(held).chain([due]).max()
     }
 
     /// When a plugin that used timers and failed is to be started over: its
-    /// timers may have gone with the call that failed.
+    /// timers went with the call that failed, and nothing else may call it.
     pub(crate) fn again(&self) -> Option<Instant> {
-        self.next().or_else(|| Some(self.called? + APART))
+        let used = self.called.is_some() || !self.set.is_empty();
+        let last = self.failed.into_iter().chain(self.called).max()?;
+        used.then_some(last + APART)
     }
 
     /// Note that the plugin is being called for its timers now.

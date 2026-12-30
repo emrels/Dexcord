@@ -128,7 +128,7 @@ async fn script_with_a_looping_timer_is_started_over_and_then_stopped() {
     };"#;
     let mut plugin = start("", source).await.unwrap();
     let mut failed = 0;
-    for _ in 0..10 {
+    for _ in 0..300 {
         advance(SECOND).await;
         failed += usize::from(plugin.on_timers().await.is_err());
     }
@@ -138,16 +138,42 @@ async fn script_with_a_looping_timer_is_started_over_and_then_stopped() {
 
 #[tokio::test(start_paused = true)]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
-async fn script_that_failed_in_its_only_timer_is_started_over() {
+async fn script_that_failed_in_a_timer_is_started_over_and_its_timers_wait() {
+    // However long the others still had to wait.
+    for other in ["", "dx.setInterval(() => {}, 86400000);"] {
+        let source = format!(
+            r#"export default (dx) => {{
+                {other}
+                dx.setTimeout(() => {{ for (;;) {{}} }}, 1000);
+            }};"#
+        );
+        let mut plugin = start("", &source).await.unwrap();
+        advance(SECOND).await;
+        assert!(plugin.on_timers().await.is_err());
+        let failed = Instant::now();
+        assert_eq!(plugin.next_timer(), Some(failed + SECOND));
+        // Nothing else may ever call it, so it is not left until something does.
+        pass(&mut plugin, 1).await;
+        assert_eq!(plugin.next_timer(), Some(failed + SECOND * 60));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_that_fails_every_other_time_costs_one_failure_a_minute() {
     let source = r#"export default (dx) => {
-        dx.setTimeout(() => { for (;;) {} }, 1000);
+        let runs = 0;
+        dx.setInterval(() => { if (++runs % 2 === 0) for (;;) {} }, 1000);
     };"#;
     let mut plugin = start("", source).await.unwrap();
-    advance(SECOND).await;
-    assert!(plugin.on_timers().await.is_err());
-    // Nothing else may ever call it, so it is not left until something does.
-    pass(&mut plugin, 1).await;
-    assert_eq!(plugin.next_timer(), Some(Instant::now() + SECOND));
+    let mut failed = 0;
+    for _ in 0..600 {
+        advance(SECOND).await;
+        failed += usize::from(plugin.on_timers().await.is_err());
+    }
+    // It keeps running, as calls work in between.
+    assert!((5..=10).contains(&failed), "{failed}");
+    assert!(plugin.next_timer().is_some());
 }
 
 #[tokio::test(start_paused = true)]

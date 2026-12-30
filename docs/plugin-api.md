@@ -149,7 +149,7 @@ export default (dx) => {
 };
 ```
 
-A timer takes from 1000 milliseconds (a second) to 86400000 (a day); anything else throws, as does a seventeenth timer at once. Both return a subscription whose `remove()` cancels it. Timers that fall due together run in one call, which shares one instruction budget, and a plugin is called for them at most once a second, so a run can be late; runs missed while the plugin was busy are not made up. A handler that throws is logged and the others still run; one that runs out of the budget restarts the plugin, and its timers with it. Timers live only while the plugin runs: they are gone when it is switched off or reloads, and when Dexcord closes. A menu cannot be opened from one, that takes a press. No permission is needed.
+A timer takes from 1000 milliseconds (a second) to 86400000 (a day); anything else throws, as does a seventeenth timer at once. Both return a subscription whose `remove()` cancels it. Timers that fall due together run in one call, which shares one instruction budget, and a plugin is called for them at most once a second, so a run can be late; runs missed while the plugin was busy are not made up. A handler that throws is logged and the others still run; one that runs out of the budget restarts the plugin, and its timers with it. After a call of the plugin has failed, its timers wait a minute. Timers live only while the plugin runs: they are gone when it is switched off or reloads, and when Dexcord closes. A menu cannot be opened from one, that takes a press. No permission is needed.
 
 #### Stopping
 

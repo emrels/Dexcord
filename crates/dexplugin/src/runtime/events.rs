@@ -229,12 +229,14 @@ impl PluginInstance {
         told.map(|_| ())
     }
 
-    /// A plugin told to stop is to go on after all: it starts over at its next
-    /// call, as it has put away what it had.
-    pub fn resume(&mut self) {
-        if std::mem::take(&mut self.stopped) {
-            self.poisoned = true;
+    /// A plugin told to stop is to go on after all. It starts over at once: it
+    /// has put away what it had, and may show nothing that could call it again.
+    pub async fn resume(&mut self) -> DexResult<()> {
+        if !std::mem::take(&mut self.stopped) {
+            return Ok(());
         }
+        self.poisoned = true;
+        self.restart().await
     }
 
     /// Invoke `on-rest-request`. An empty result leaves the request unchanged.

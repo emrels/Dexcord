@@ -143,8 +143,7 @@ impl PluginInstance {
         let result = match called {
             Ok(result) => result,
             Err(e) => {
-                self.failures += 1;
-                self.poisoned = true;
+                self.poison();
                 if self.failures == MAX_FAILURES {
                     error!(plugin = %plugin, "Plugin stopped after repeated failures");
                     // Its buttons would no longer answer.
@@ -159,8 +158,7 @@ impl PluginInstance {
         // Required by the component model after every successful call. Errors
         // here mean the instance is poisoned, so surface them to the caller.
         func.post_return_async(&mut self.store).await.map_err(|e| {
-            self.failures += 1;
-            self.poisoned = true;
+            self.poison();
             DexError::plugin(format!(
                 "Plugin '{plugin}' failed post-return for '{func_name}': {e:#}"
             ))
@@ -168,6 +166,15 @@ impl PluginInstance {
 
         self.failures = 0;
         Ok(result)
+    }
+
+    /// Count a failed call, after which the instance can take no other.
+    fn poison(&mut self) {
+        self.failures += 1;
+        self.poisoned = true;
+        if let Some(script) = self.store.data_mut().script.as_mut() {
+            script.timers.failed();
+        }
     }
 
     /// Replace a poisoned instance, keeping its settings and storage.
@@ -195,7 +202,7 @@ impl PluginInstance {
         .await
         {
             Ok((store, instance)) => {
-                warn!(plugin = %self.manifest_name(), "Restarted a plugin after a failed call");
+                warn!(plugin = %self.manifest_name(), "Restarted a plugin");
                 (self.store, self.instance) = (store, instance);
                 self.poisoned = false;
                 Ok(())

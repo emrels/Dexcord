@@ -14,7 +14,7 @@ use dexplugin::runtime::{
 use dexplugin::storage::PluginStorages;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 use tracing::{debug, error, warn};
 
 /// Bridge between the proxy layer and the plugin runtime.
@@ -40,6 +40,9 @@ struct Slot {
     reads_rest: bool,
     /// What it was started from; `None` for one handed in as an instance.
     origin: Option<Arc<Origin>>,
+    /// What it was last to be replaced by and would not start: that is not
+    /// tried again, and it is not told to stop for it again.
+    rejected: Option<Arc<Origin>>,
 }
 
 #[derive(PartialEq)]
@@ -84,6 +87,7 @@ impl PluginProxyInterceptor {
             scene: instance.scene(),
             instance: Arc::new(Mutex::new(instance)),
             origin: None,
+            rejected: None,
         };
         self.plugins.get_mut().push(slot);
     }
@@ -170,29 +174,43 @@ impl PluginProxyInterceptor {
                 permissions: plugin.manifest.held(),
                 entry: plugin.manifest.entry.clone(),
             };
-            let unchanged = running
-                .iter()
-                .find(|slot| slot.name == name && slot.origin.as_deref() == Some(&origin));
+            let unchanged = running.iter().find(|slot| {
+                slot.name == name
+                    && [&slot.origin, &slot.rejected]
+                        .iter()
+                        .any(|seen| seen.as_deref() == Some(&origin))
+            });
             if let Some(slot) = unchanged {
                 next.push(slot.clone());
                 continue;
             }
             // Before the one that replaces it starts, so that it finds what
-            // this one saves now.
+            // this one saves now. One that is told is held until the new one is
+            // in its place: traffic waits for that rather than pass both by.
             let replaced = running.iter().find(|slot| slot.name == name);
-            if let Some(slot) = replaced {
-                retire(slot, granted).await;
-            }
+            let told = match replaced {
+                Some(slot) => retire(slot, granted).await,
+                None => None,
+            };
             match runtime.instantiate_with_settings(&plugin, settings).await {
                 Ok(instance) => {
                     debug!(plugin = %name, "Plugin instantiated for proxy interception");
+                    let scene = instance.scene();
+                    let instance = match (told, replaced) {
+                        (Some(mut held), Some(slot)) => {
+                            *held = instance;
+                            slot.instance.clone()
+                        }
+                        _ => Arc::new(Mutex::new(instance)),
+                    };
                     next.push(Slot {
-                        scene: instance.scene(),
-                        instance: Arc::new(Mutex::new(instance)),
+                        scene,
+                        instance,
                         reads_gateway,
                         reads_rest,
                         name,
                         origin: Some(Arc::new(origin)),
+                        rejected: None,
                     });
                 }
                 // A bad plugin shouldn't break the proxy, nor a bad update
@@ -201,13 +219,19 @@ impl PluginProxyInterceptor {
                 // fail on purpose to hold on to it.
                 Err(e) => {
                     error!(plugin = %name, "Failed to instantiate plugin: {}", e);
-                    let kept = running.iter().find(|slot| {
-                        slot.name == name
-                            && (slot.origin.as_ref()).is_some_and(|old| old.within(&origin))
+                    let kept = replaced.filter(|slot| {
+                        (slot.origin.as_ref()).is_some_and(|old| old.within(&origin))
                     });
                     if let Some(slot) = kept {
-                        slot.instance.lock().await.resume();
-                        next.push(slot.clone());
+                        if let Some(mut held) = told {
+                            if let Err(e) = held.resume().await {
+                                warn!(plugin = %name, "Failed to start the plugin over: {e}");
+                            }
+                        }
+                        next.push(Slot {
+                            rejected: Some(Arc::new(origin)),
+                            ..slot.clone()
+                        });
                     }
                 }
             }
@@ -279,19 +303,24 @@ impl PluginProxyInterceptor {
 pub type Granted = HashMap<String, Vec<Permission>>;
 
 /// Tell a plugin that is to go that it is being stopped, unless something it
-/// runs with has been taken from it.
-async fn retire(slot: &Slot, granted: &Granted) {
+/// runs with has been taken from it. One that was told is handed back, held.
+async fn retire(slot: &Slot, granted: &Granted) -> Option<OwnedMutexGuard<PluginInstance>> {
     let still_its_own = (slot.origin.as_ref()).is_some_and(|origin| {
         granted.get(&slot.name).is_some_and(|granted| {
             (origin.permissions.iter()).all(|p| permission::allows(granted, *p))
         })
     });
     if !still_its_own {
-        return;
+        return None;
     }
-    if let Err(e) = slot.instance.lock().await.stop().await {
+    let mut plugin = slot.instance.clone().lock_owned().await;
+    if !plugin.wants_stop() {
+        return None;
+    }
+    if let Err(e) = plugin.stop().await {
         warn!(plugin = %slot.name, "Plugin failed as it was stopped: {e}");
     }
+    Some(plugin)
 }
 
 impl Default for PluginProxyInterceptor {
