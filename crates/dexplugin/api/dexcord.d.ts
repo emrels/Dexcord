@@ -30,21 +30,24 @@
 // Every member says which permission it needs. The manifest lists them, the
 // user is shown them, and calling something without its permission throws.
 //
-// | Permission   | What it allows                                              |
-// |--------------|-------------------------------------------------------------|
-// | (none)       | log, settings                                               |
-// | `appearance` | Change how Discord looks                                    |
-// | `interface`  | Add its own buttons and menus                               |
-// | `messages`   | Read all your messages, direct ones too, and keep deleted   |
-// |              | ones on screen                                              |
-// | `outgoing`   | Read, change or stop messages before you send them. It can  |
-// |              | put what it has seen into them, so others could receive it  |
-// | `storage`    | Keep data on this computer                                  |
+// | Permission      | What it allows                                           |
+// |-----------------|----------------------------------------------------------|
+// | (none)          | log, settings                                            |
+// | `appearance`    | Change how Discord looks                                 |
+// | `interface`     | Add its own buttons and menus                            |
+// | `messages`      | Both of the next two                                     |
+// | `messages.read` | Read all your messages, direct ones too                  |
+// | `messages.keep` | Keep deleted messages on screen; with `messages.read`    |
+// | `outgoing`      | Read, change or stop messages before you send them. It   |
+// |                 | can put what it has seen into them, so others could      |
+// |                 | receive it                                               |
+// | `storage`       | Keep data on this computer                               |
 //
 // A plugin has no network. An `outgoing` plugin can still write what it has
 // seen into the messages you send: install one only if you trust it as you
-// trust what you type. With `messages` or `outgoing` and `storage`, the user
-// is also warned that the plugin could keep copies of messages.
+// trust what you type. With `messages.read` or `outgoing` and `storage`, the
+// user is also warned that the plugin could keep copies of messages; with
+// `appearance` and `interface`, that it could imitate Discord's warnings.
 //
 // Without Dexcord's native layer (proxy only), `style` and `ui` do nothing; events still arrive and `keep()` still keeps a message, unmarked.
 //
@@ -92,18 +95,18 @@ export interface Events {
   /**
    * A message arrived while Discord was connected, the user's own included.
    * Older messages loaded when a channel is opened are not events.
-   * Permission: `messages`.
+   * Permission: `messages.read`.
    */
   messageCreate: Message;
   /**
    * Someone changed a message's text. A preview added to a message or a pin is
    * not an edit, but either may come for a message that was edited before.
-   * Permission: `messages`.
+   * Permission: `messages.read`.
    */
   messageUpdate: MessageUpdate;
   /**
    * A message is about to disappear. Deleting many at once gives one event for
-   * each. Permission: `messages`.
+   * each. Permission: `messages.read`.
    */
   messageDelete: MessageDelete;
   /**
@@ -142,7 +145,7 @@ export interface MessageDelete {
    * stays until Discord loads the channel again. Call it before the handler
    * returns. Plugins called after this one are not told of the deletion. A
    * message the user deletes in this Discord still disappears: Discord takes
-   * it off the screen itself.
+   * it off the screen itself. Permission: `messages.keep`.
    */
   keep(): void;
 }
@@ -296,7 +299,7 @@ export interface Storage {
 
 /**
  * Never pass message content or anything personal. What a plugin with
- * `messages` or `outgoing` logs is thrown away for now.
+ * `messages.read` or `outgoing` logs is thrown away for now.
  */
 export interface Log {
   info(text: string): void;

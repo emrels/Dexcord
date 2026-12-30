@@ -3,7 +3,7 @@
 use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
 use super::{GATEWAY_MESSAGE_EXPORT, REST_REQUEST_EXPORT, REST_RESPONSE_EXPORT, UI_EVENT_EXPORT};
-use crate::script::{keeps, verdict, MessageEvent, SendVerdict};
+use crate::script::{keeps, refused_keep, verdict, MessageEvent, SendVerdict};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::DexResult;
 use tracing::{error, warn};
@@ -47,8 +47,13 @@ impl PluginInstance {
         let Some(event) = event else {
             return Ok(payload.to_string());
         };
+        let may_keep = (self.store.data().script.as_ref()).is_some_and(|script| script.may_keep());
         let mut kept = Vec::new();
-        for (id, data) in event.data() {
+        for (id, mut data) in event.data() {
+            // The engine refuses `keep()` without it; only this decides.
+            if event.name == "messageDelete" {
+                data["mayKeep"] = may_keep.into();
+            }
             let data = data.to_string();
             let bytes = data.len();
             let answer = self
@@ -60,8 +65,12 @@ impl PluginInstance {
                 .await;
             match answer {
                 Ok((answer,)) => {
-                    if event.name == "messageDelete" && keeps(&answer) {
+                    if event.name == "messageDelete" && may_keep && keeps(&answer) {
                         kept.push(id);
+                    }
+                    if !may_keep && refused_keep(&answer) {
+                        let plugin = self.manifest_name();
+                        warn!(%plugin, "keep() needs the permission \"messages.keep\"");
                     }
                 }
                 Err(e) if kept.is_empty() => return Err(e),

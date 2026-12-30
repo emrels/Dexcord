@@ -114,6 +114,43 @@ async fn script_keeps_a_deleted_message_and_marks_it() {
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_keeps_nothing_without_the_permission_to() {
+    let asking = r#"export default (dx) => {
+        dx.on("messageDelete", (event) => {
+            if ("mayKeep" in event) throw new Error("not the plugin's to see");
+            event.keep();
+        });
+    };"#;
+    // One that writes the engine's answer itself.
+    let forging = r#"export default (dx) => {
+        dx.on("messageDelete", () => {});
+        JSON.stringify = () => '{"keep":true}';
+    };"#;
+    for source in [asking, forging] {
+        let mut plugin = start(r#""messages.read", "appearance""#, source)
+            .await
+            .unwrap();
+        let frame = delete("7");
+        assert_eq!(
+            plugin.on_gateway_message("s2c", &frame).await.unwrap(),
+            frame,
+            "{source}"
+        );
+    }
+    let mut plugin = start(r#""messages.read", "messages.keep""#, asking)
+        .await
+        .unwrap();
+    assert_eq!(
+        plugin
+            .on_gateway_message("s2c", &delete("7"))
+            .await
+            .unwrap(),
+        ""
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_of_the_keep_deleted_plugin_keeps_and_marks() {
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/dexcord-keep-deleted");
@@ -898,10 +935,13 @@ async fn script_storage_that_is_damaged_is_set_aside() {
 
 #[test]
 fn storing_and_reading_messages_is_warned_about() {
-    let warned =
-        |permissions| dexcli::permission_warning(&manifest(permissions, "").unwrap()).is_some();
+    let warned = |permissions| {
+        let lines = dexcli::permission_lines(&manifest(permissions, "").unwrap());
+        lines.iter().any(|line| line.contains("copies"))
+    };
     assert!(warned(r#""storage", "messages""#));
     assert!(warned(r#""outgoing", "storage""#));
+    assert!(warned(r#""storage", "messages.read""#));
     assert!(!warned(r#""storage", "appearance""#));
     assert!(!warned(r#""messages""#));
     let stores = manifest(r#""storage""#, "").unwrap();

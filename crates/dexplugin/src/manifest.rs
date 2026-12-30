@@ -5,6 +5,7 @@ mod directory;
 mod script;
 
 use crate::capability::{Capability, Permission};
+use crate::permission;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 
@@ -212,8 +213,8 @@ impl PluginManifest {
     /// Whether a script plugin could write what it reads of messages to its
     /// storage.
     pub fn may_keep_messages(&self) -> bool {
-        let has = |permission| self.permissions.contains(&permission);
-        has(Permission::Storage) && (has(Permission::Messages) || has(Permission::Outgoing))
+        permission::sees_messages(&self.permissions)
+            && permission::allows(&self.permissions, Permission::Storage)
     }
 
     /// Check if plugin is compatible with current API version, and with this

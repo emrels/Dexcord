@@ -1,0 +1,158 @@
+//! The permissions a script plugin can ask for, in one table: how much each one
+//! risks, what the user is told of it, and which combinations are warned of.
+
+use crate::capability::{Capability, RiskLevel};
+use serde::{Deserialize, Serialize};
+
+/// What a script plugin asks for in its manifest, as `dexcord.d.ts` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Permission {
+    #[serde(rename = "appearance")]
+    Appearance,
+    #[serde(rename = "interface")]
+    Interface,
+    /// Everything about messages: reading them and keeping deleted ones.
+    #[serde(rename = "messages")]
+    Messages,
+    #[serde(rename = "messages.read")]
+    MessagesRead,
+    #[serde(rename = "messages.keep")]
+    MessagesKeep,
+    #[serde(rename = "outgoing")]
+    Outgoing,
+    #[serde(rename = "storage")]
+    Storage,
+    #[serde(rename = "network")]
+    Network,
+}
+
+/// One row of the table.
+#[derive(Debug, Clone, Copy)]
+pub struct Entry {
+    pub permission: Permission,
+    pub name: &'static str,
+    pub risk: RiskLevel,
+    /// Completes "this plugin can …".
+    pub tells: &'static str,
+    /// The part of the host it needs, or `None` while it is not available.
+    pub capability: Option<Capability>,
+}
+
+/// In the order they are told to the user, the riskiest first.
+pub const PERMISSIONS: &[Entry] = &[
+    Entry {
+        permission: Permission::Outgoing,
+        name: "outgoing",
+        risk: RiskLevel::Critical,
+        tells: "read, change or stop the messages you send, and put what it has seen into them",
+        capability: Some(Capability::Rest),
+    },
+    Entry {
+        permission: Permission::Network,
+        name: "network",
+        risk: RiskLevel::High,
+        tells: "talk to the internet",
+        capability: None,
+    },
+    Entry {
+        permission: Permission::Messages,
+        name: "messages",
+        risk: RiskLevel::High,
+        tells: "read all your messages, direct ones too, and keep deleted ones on screen",
+        capability: Some(Capability::Gateway),
+    },
+    Entry {
+        permission: Permission::MessagesRead,
+        name: "messages.read",
+        risk: RiskLevel::High,
+        tells: "read all your messages, direct ones too",
+        capability: Some(Capability::Gateway),
+    },
+    Entry {
+        permission: Permission::MessagesKeep,
+        name: "messages.keep",
+        risk: RiskLevel::High,
+        tells: "keep deleted messages on screen",
+        capability: Some(Capability::Gateway),
+    },
+    Entry {
+        permission: Permission::Appearance,
+        name: "appearance",
+        risk: RiskLevel::Low,
+        tells: "change how Discord looks",
+        capability: Some(Capability::Ui),
+    },
+    Entry {
+        permission: Permission::Interface,
+        name: "interface",
+        risk: RiskLevel::Low,
+        tells: "add its own buttons and menus",
+        capability: Some(Capability::Ui),
+    },
+    Entry {
+        permission: Permission::Storage,
+        name: "storage",
+        risk: RiskLevel::Low,
+        tells: "keep data on this computer",
+        capability: Some(Capability::Storage),
+    },
+];
+
+impl Permission {
+    fn entry(self) -> &'static Entry {
+        // A test finds every permission in the table.
+        PERMISSIONS
+            .iter()
+            .find(|entry| entry.permission == self)
+            .unwrap_or(&PERMISSIONS[0])
+    }
+
+    pub fn name(self) -> &'static str {
+        self.entry().name
+    }
+
+    pub fn risk(self) -> RiskLevel {
+        self.entry().risk
+    }
+
+    pub fn tells(self) -> &'static str {
+        self.entry().tells
+    }
+
+    pub fn capability(self) -> Option<Capability> {
+        self.entry().capability
+    }
+
+    /// Whether asking for this one is also asking for `other`: an area holds
+    /// its actions.
+    pub fn includes(self, other: Permission) -> bool {
+        self == other
+            || (self == Permission::Messages
+                && matches!(other, Permission::MessagesRead | Permission::MessagesKeep))
+    }
+}
+
+/// Whether a plugin holding `held` may do what `wanted` allows.
+pub fn allows(held: &[Permission], wanted: Permission) -> bool {
+    held.iter().any(|permission| permission.includes(wanted))
+}
+
+/// Whether what a plugin holds lets it see the text of messages.
+pub fn sees_messages(held: &[Permission]) -> bool {
+    allows(held, Permission::MessagesRead) || allows(held, Permission::Outgoing)
+}
+
+/// What to warn the user of when permissions add up to more than each one says.
+pub fn warnings(held: &[Permission]) -> Vec<&'static str> {
+    let mut warnings = Vec::new();
+    if sees_messages(held) && allows(held, Permission::Storage) {
+        warnings
+            .push("this plugin can read messages and could keep copies of them on this computer");
+    }
+    if allows(held, Permission::Appearance) && allows(held, Permission::Interface) {
+        warnings.push(
+            "this plugin can hide parts of Discord and add its own, so it could imitate Discord's warnings",
+        );
+    }
+    warnings
+}

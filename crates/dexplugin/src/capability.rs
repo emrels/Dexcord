@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+pub use crate::permission::Permission;
+
 /// Plugin capabilities that gate access to different Dexcord features.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -83,42 +85,6 @@ impl Capability {
             Capability::WebSocket => RiskLevel::Medium,
             Capability::Ui => RiskLevel::High,
             Capability::Native => RiskLevel::Critical,
-        }
-    }
-}
-
-/// What a script plugin asks for in its manifest, as `dexcord.d.ts` names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Permission {
-    Appearance,
-    Interface,
-    Messages,
-    Outgoing,
-    Storage,
-    Network,
-}
-
-impl Permission {
-    pub fn name(self) -> &'static str {
-        match self {
-            Permission::Appearance => "appearance",
-            Permission::Interface => "interface",
-            Permission::Messages => "messages",
-            Permission::Outgoing => "outgoing",
-            Permission::Storage => "storage",
-            Permission::Network => "network",
-        }
-    }
-
-    /// The part of the host it needs, or `None` while it is not available.
-    pub fn capability(self) -> Option<Capability> {
-        match self {
-            Permission::Appearance | Permission::Interface => Some(Capability::Ui),
-            Permission::Messages => Some(Capability::Gateway),
-            Permission::Outgoing => Some(Capability::Rest),
-            Permission::Storage => Some(Capability::Storage),
-            _ => None,
         }
     }
 }
