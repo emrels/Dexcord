@@ -18,6 +18,7 @@ fn plugin(name: &str, settings: Vec<Setting>) -> PluginRow {
         description: "Test".into(),
         enabled: true,
         settings,
+        locked: false,
     }
 }
 

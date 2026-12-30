@@ -1,0 +1,44 @@
+//! What the user accepted decides what of a loaded plugin may run.
+
+use super::{save_states, PluginLoader};
+use crate::grant::Grant;
+use crate::manifest::{LoadedPlugin, PluginManifest};
+use crate::permission::Permission;
+use dexcore::DexResult;
+
+impl PluginLoader {
+    /// Accept what `manifest`, as the user was shown it, asks for, but for the
+    /// optional permissions `refused`; and switch the plugin on.
+    pub fn accept(&self, manifest: &PluginManifest, refused: &[Permission]) -> DexResult<()> {
+        let grant = Grant::of(manifest, refused);
+        self.grants.set(&manifest.name, Some(grant))?;
+        if let Some(plugin) = self.plugins.write().get_mut(&manifest.name) {
+            plugin.enabled = true;
+        }
+        let mut states = self.states.write();
+        states.insert(manifest.name.clone(), true);
+        save_states(&self.state_path, &states)
+    }
+
+    /// Take back what was accepted of `name`: it does not run until accepted
+    /// again. Returns whether anything had been.
+    pub fn revoke(&self, name: &str) -> DexResult<bool> {
+        let had = self.grants.get(name).is_some();
+        self.grants.set(name, None)?;
+        Ok(had)
+    }
+
+    /// The manifest `name` runs with, if what it needs has been accepted.
+    pub fn accepted(&self, name: &str) -> Option<PluginManifest> {
+        let manifest = self.get(name)?;
+        self.grants.get(name)?.narrow(&manifest)
+    }
+
+    /// The plugin as it is to run: switched on, accepted, and holding no more
+    /// than was accepted.
+    pub fn runnable(&self, name: &str) -> Option<LoadedPlugin> {
+        let manifest = self.accepted(name)?;
+        let plugin = self.get_loaded(name).filter(|plugin| plugin.enabled)?;
+        Some(LoadedPlugin { manifest, ..plugin })
+    }
+}

@@ -110,6 +110,9 @@ impl Menu {
             return None;
         }
         let row = &mut self.rows[index];
+        if row.plugin.locked {
+            return None;
+        }
         row.plugin.enabled = !row.plugin.enabled;
         row.knob.target = f32::from(u8::from(row.plugin.enabled));
         row.switched = 0.0;

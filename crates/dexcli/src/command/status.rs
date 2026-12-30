@@ -1,6 +1,6 @@
 //! `check` and `status`: what there is.
 
-use dexcli::open_plugin_loader;
+use dexcli::{open_plugin_loader, state_word};
 use dexcore::{DexConfig, DexResult};
 use std::path::PathBuf;
 use tracing::info;
@@ -33,12 +33,8 @@ pub(crate) async fn status(config: &DexConfig) -> DexResult<()> {
     let plugins = loader.plugins();
     println!("Plugins: {} installed", plugins.len());
     for plugin in plugins {
-        let enabled = if loader.is_enabled(&plugin.name) {
-            "enabled"
-        } else {
-            "disabled"
-        };
-        println!("  - {} v{} [{}]", plugin.name, plugin.version, enabled);
+        let state = state_word(&loader, &plugin.name);
+        println!("  - {} v{} [{state}]", plugin.name, plugin.version);
     }
     Ok(())
 }

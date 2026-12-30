@@ -1,6 +1,9 @@
 //! Plugin loader and discovery.
 
+mod consent;
+
 use crate::fields::{effective_values, runtime_values, setting_fields, SettingField};
+use crate::grant::Grants;
 use crate::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
 use crate::runtime::WIT_VERSION;
 use crate::settings::{replace_file, validate_against_schema, PluginSettings};
@@ -22,6 +25,7 @@ pub struct PluginLoader {
     plugins: RwLock<HashMap<String, LoadedPlugin>>,
     states: RwLock<HashMap<String, bool>>,
     state_path: PathBuf,
+    grants: Grants,
     settings: Arc<RwLock<PluginSettings>>,
 }
 
@@ -38,6 +42,7 @@ impl PluginLoader {
         let state_path = plugins_dir.join(STATE_FILE);
         let states = load_states(&state_path)?;
         let settings = Arc::new(RwLock::new(PluginSettings::new()));
+        let grants = Grants::new(&plugins_dir);
 
         Ok(Self {
             plugins_dir,
@@ -46,6 +51,7 @@ impl PluginLoader {
             plugins: RwLock::new(HashMap::new()),
             states: RwLock::new(states),
             state_path,
+            grants,
             settings,
         })
     }
@@ -217,6 +223,11 @@ impl PluginLoader {
     }
 
     fn set_enabled(&self, name: &str, enabled: bool) -> DexResult<()> {
+        if enabled && self.get(name).is_some() && self.accepted(name).is_none() {
+            return Err(DexError::plugin(format!(
+                "Plugin '{name}' is not accepted yet: dexcli plugin accept {name}"
+            )));
+        }
         {
             let mut plugins = self.plugins.write();
             let plugin = plugins
@@ -251,13 +262,9 @@ impl PluginLoader {
         self.plugins.read().get(name).cloned()
     }
 
-    /// Check if a plugin is enabled.
+    /// Whether the plugin is switched on and accepted.
     pub fn is_enabled(&self, name: &str) -> bool {
-        self.plugins
-            .read()
-            .get(name)
-            .map(|p| p.enabled)
-            .unwrap_or(false)
+        self.runnable(name).is_some()
     }
 
     /// The settings in effect for a plugin, read afresh from its file.

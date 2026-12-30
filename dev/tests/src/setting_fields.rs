@@ -100,6 +100,7 @@ fn every_property_becomes_a_control() {
 fn a_changed_setting_reaches_the_plugin() {
     let data = tempdir().unwrap();
     install(data.path());
+    crate::dexcli_plugins::accept(data.path(), "demo");
 
     open_plugin_loader(data.path())
         .unwrap()

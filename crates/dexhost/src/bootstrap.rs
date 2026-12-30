@@ -34,11 +34,20 @@ pub fn initialize() -> DexResult<()> {
     manifests.sort_by(|a, b| a.name.cmp(&b.name));
     let rows = manifests
         .into_iter()
-        .map(|manifest| PluginRow {
-            enabled: loader.is_enabled(&manifest.name),
-            settings: settings::rows(&loader, &manifest.name),
-            name: manifest.name,
-            description: manifest.description,
+        .map(|manifest| {
+            let locked = loader.accepted(&manifest.name).is_none();
+            PluginRow {
+                enabled: loader.is_enabled(&manifest.name),
+                locked,
+                settings: settings::rows(&loader, &manifest.name),
+                // Accepting needs the permissions read out, which the menu
+                // cannot do yet.
+                description: match locked {
+                    true => format!("Off: run dexcli plugin accept {}", manifest.name),
+                    false => manifest.description,
+                },
+                name: manifest.name,
+            }
         })
         .collect::<Vec<_>>();
 

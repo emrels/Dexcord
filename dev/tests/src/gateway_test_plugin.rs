@@ -612,12 +612,22 @@ async fn a_watched_interceptor_follows_installs_and_switches() {
          capabilities = [\"gateway\"]\n",
     )
     .unwrap();
-    assert!(settle(1).await, "installed plugin not started");
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    assert!(interceptor.plugin_names().is_empty(), "not accepted yet");
+    crate::dexcli_plugins::accept(data.path(), "live");
+    assert!(settle(1).await, "accepted plugin not started");
 
     dexcli::open_plugin_loader(data.path())
         .unwrap()
         .disable("live")
         .unwrap();
     assert!(settle(0).await, "disabled plugin still running");
+    crate::dexcli_plugins::accept(data.path(), "live");
+    assert!(settle(1).await, "accepting again switches it on");
+    dexcli::open_plugin_loader(data.path())
+        .unwrap()
+        .revoke("live")
+        .unwrap();
+    assert!(settle(0).await, "revoked plugin still running");
     watcher.abort();
 }
