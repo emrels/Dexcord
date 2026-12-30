@@ -145,3 +145,41 @@ fn a_new_typescript_plugin_has_its_file_and_config() {
     }
     assert!(!folder.join("main.js").exists());
 }
+
+#[test]
+fn info_says_how_a_plugin_was_installed_and_uninstall_forgets() {
+    use dexplugin::manifest::PluginManifest;
+    use dexplugin::record::{InstallRecord, InstallRecords};
+
+    let data = tempfile::tempdir().unwrap();
+    let folder = data.path().join("plugins").join("seen");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("dexcord-plugin.toml"),
+        "name = \"seen\"\nversion = \"1.0.0\"\ndescription = \"Test\"\nmain = \"main.js\"\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("main.js"), "export default () => {};").unwrap();
+    let manifest = PluginManifest::load_from_dir(&folder).unwrap();
+    let lines = || dexcli::install_lines(data.path(), &manifest).unwrap();
+    assert_eq!(lines(), ["Installed:   not by Dexcord"]);
+
+    let records = InstallRecords::new(data.path());
+    let mut record = InstallRecord::new(&folder, &folder, &manifest).unwrap();
+    record.source = "somewhere".to_string();
+    for (installed, day) in [
+        (0, "1970-01-01"),
+        (1_798_588_800, "2026-12-30"),
+        (1_835_395_200 + 86_399, "2028-02-29"),
+    ] {
+        record.installed = installed;
+        records.save("seen", &record).unwrap();
+        assert_eq!(lines()[0], format!("Installed:   {day} from somewhere"));
+        assert_eq!(lines()[1], "Changed:     no");
+    }
+    std::fs::write(folder.join("main.js"), "export default () => { 1; };").unwrap();
+    assert!(lines()[1].starts_with("Changed:     yes"));
+
+    assert!(dexcli::uninstall_plugin(data.path(), "seen").unwrap());
+    assert_eq!(records.load("seen").unwrap(), None);
+}

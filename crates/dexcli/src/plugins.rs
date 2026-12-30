@@ -3,11 +3,12 @@
 use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest, API_DEFINITION};
+use dexplugin::record::InstallRecords;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Remove an installed plugin's folder, and with it what it stored; its
-/// settings stay. Returns whether there was one.
+/// Remove an installed plugin's folder, and with it what it stored, and the
+/// record of its installation; its settings stay. Returns whether there was one.
 pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
     // It names a folder to delete: nothing outside the plugins' own.
     let folder = data_dir.join("plugins").join(name);
@@ -15,7 +16,48 @@ pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
         return Ok(false);
     }
     std::fs::remove_dir_all(folder)?;
+    InstallRecords::new(data_dir).remove(name)?;
     Ok(true)
+}
+
+/// What `plugin info` says of how the plugin `name` was installed.
+pub fn install_lines(data_dir: &Path, manifest: &PluginManifest) -> DexResult<Vec<String>> {
+    let Some(record) = InstallRecords::new(data_dir).load(&manifest.name)? else {
+        return Ok(vec!["Installed:   not by Dexcord".to_string()]);
+    };
+    let folder = data_dir.join("plugins").join(&manifest.name);
+    let changed = if record.changed(&folder, manifest) {
+        "yes: its manifest or code differs"
+    } else {
+        "no"
+    };
+    Ok(vec![
+        format!(
+            "Installed:   {} from {}",
+            day(record.installed),
+            record.source
+        ),
+        format!("Changed:     {changed}"),
+    ])
+}
+
+/// The date `seconds` after 1970 falls on, in UTC, as `2026-12-30`.
+fn day(seconds: u64) -> String {
+    // Howard Hinnant's civil_from_days, for years that start in March.
+    let days = seconds / 86_400 + 719_468;
+    let era = days / 146_097;
+    let of_era = days % 146_097;
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_based = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * march_based + 2) / 5 + 1;
+    let month = if march_based < 10 {
+        march_based + 3
+    } else {
+        march_based - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// Write a new script plugin into `folder`, which must not exist yet and whose

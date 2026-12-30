@@ -531,7 +531,7 @@ The intended flow is:
 
 1. Build a Component Model `.wasm` file
 2. Publish a release containing `dexcord-plugin.toml` and the `.wasm`
-3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies the manifest and component to the plugins data directory. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
+3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies the manifest and component to the plugins data directory, and records in `plugin-records/` where it came from, when, what it asked for and a hash of the two files, which `dexcli plugin info` shows. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
 4. Dexcord validates manifest, capabilities, and compatibility
 
 `dexcli plugin updates` asks GitHub for newer releases of installed plugins; it only reports them.

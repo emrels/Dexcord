@@ -1,0 +1,119 @@
+//! What Dexcord itself knows of an installed plugin: where it came from, what
+//! was installed and what it asked for then. No manifest can set any of it, and
+//! it is kept outside the plugin's folder.
+
+use crate::capability::{Capability, Permission};
+use crate::manifest::{is_plugin_name, resolve_code_path, PluginManifest};
+use dexcore::{DexError, DexResult};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The record written when a plugin is installed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstallRecord {
+    /// The folder it was installed from.
+    pub source: String,
+    pub version: String,
+    /// [`content_hash`] of what was installed.
+    pub hash: String,
+    /// Seconds since 1970.
+    pub installed: u64,
+    /// What the user was shown it asks for.
+    pub permissions: Vec<Permission>,
+    pub capabilities: Vec<Capability>,
+}
+
+impl InstallRecord {
+    /// The record of `manifest`'s plugin, installed now from `source` into
+    /// `folder`.
+    pub fn new(source: &Path, folder: &Path, manifest: &PluginManifest) -> DexResult<Self> {
+        let installed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        let source = std::path::absolute(source)?;
+        Ok(Self {
+            source: source.display().to_string(),
+            version: manifest.version.clone(),
+            hash: content_hash(folder, manifest)?,
+            installed,
+            permissions: manifest.permissions.clone(),
+            capabilities: manifest.capabilities.clone(),
+        })
+    }
+
+    /// Whether what is in `folder` is no longer what was installed: the
+    /// manifest or the code differs, or cannot be read.
+    pub fn changed(&self, folder: &Path, manifest: &PluginManifest) -> bool {
+        content_hash(folder, manifest).map_or(true, |hash| hash != self.hash)
+    }
+}
+
+/// SHA-256, in hexadecimal, of what Dexcord runs of the plugin in `folder`: its
+/// manifest and its code. What a plugin stores is not part of it.
+pub fn content_hash(folder: &Path, manifest: &PluginManifest) -> DexResult<String> {
+    let code = resolve_code_path(folder, manifest)
+        .ok_or_else(|| DexError::plugin(format!("No code in {}", folder.display())))?;
+    let mut hash = Sha256::new();
+    for file in [folder.join("dexcord-plugin.toml"), code] {
+        let content = std::fs::read(file)?;
+        // The length first, so that no two pairs of files read alike.
+        hash.update((content.len() as u64).to_le_bytes());
+        hash.update(&content);
+    }
+    Ok(hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+/// The records under a data directory, one file for each plugin.
+#[derive(Debug, Clone)]
+pub struct InstallRecords {
+    dir: PathBuf,
+}
+
+impl InstallRecords {
+    pub fn new(data_dir: &Path) -> Self {
+        Self {
+            dir: data_dir.join("plugin-records"),
+        }
+    }
+
+    /// The file of `name`'s record, if `name` may name a file.
+    fn file(&self, name: &str) -> DexResult<PathBuf> {
+        if !is_plugin_name(name) {
+            return Err(DexError::plugin("not a plugin name"));
+        }
+        Ok(self.dir.join(format!("{name}.json")))
+    }
+
+    /// `None` for a plugin Dexcord did not install, such as one copied in.
+    pub fn load(&self, name: &str) -> DexResult<Option<InstallRecord>> {
+        match std::fs::read(self.file(name)?) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|e| DexError::plugin(format!("Unreadable record of {name}: {e}"))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn save(&self, name: &str, record: &InstallRecord) -> DexResult<()> {
+        let file = self.file(name)?;
+        let json = serde_json::to_vec_pretty(record)
+            .map_err(|e| DexError::plugin(format!("Cannot write the record of {name}: {e}")))?;
+        std::fs::create_dir_all(&self.dir)?;
+        std::fs::write(file, json)?;
+        Ok(())
+    }
+
+    pub fn remove(&self, name: &str) -> DexResult<()> {
+        match std::fs::remove_file(self.file(name)?) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+}

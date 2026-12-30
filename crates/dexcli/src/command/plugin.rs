@@ -1,9 +1,13 @@
 //! `plugin`: what the user does with installed plugins.
 
 use clap::Subcommand;
-use dexcli::{new_plugin, open_plugin_loader, permission_warning, print_updates, uninstall_plugin};
+use dexcli::{
+    install_lines, new_plugin, open_plugin_loader, permission_warning, print_updates,
+    uninstall_plugin,
+};
 use dexcore::DexResult;
 use dexplugin::manifest::{resolve_code_path, PluginManifest};
+use dexplugin::record::{InstallRecord, InstallRecords};
 use std::path::PathBuf;
 
 #[derive(Subcommand)]
@@ -149,6 +153,9 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
 
             std::fs::copy(&code_path, target_dir.join(code_name))?;
 
+            let record = InstallRecord::new(&source_path, &target_dir, &manifest)?;
+            InstallRecords::new(&dexcore::data_dir()).save(&manifest.name, &record)?;
+
             println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
             print_permissions(&manifest);
         }
@@ -181,6 +188,9 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 println!("Capabilities: {:?}", plugin.capabilities);
                 print_permissions(&plugin);
                 println!("Enabled:     {}", enabled);
+                for line in install_lines(&dexcore::data_dir(), &plugin)? {
+                    println!("{line}");
+                }
                 let values = loader.runtime_settings(&name);
                 for field in loader.setting_fields(&name) {
                     let value = values.get(&field.key).map_or("", String::as_str);

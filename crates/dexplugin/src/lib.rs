@@ -5,6 +5,7 @@ pub mod capability;
 pub mod fields;
 pub mod loader;
 pub mod manifest;
+pub mod record;
 pub mod runtime;
 mod script;
 pub mod settings;
