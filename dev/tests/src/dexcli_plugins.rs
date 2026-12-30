@@ -214,7 +214,9 @@ fn installing_copies_and_records_a_plugin() {
     use dexplugin::record::InstallRecords;
 
     let data = tempfile::tempdir().unwrap();
-    let from = source("main = \"main.js\"\npermissions = [\"storage\"]\n");
+    let from = source(
+        "main = \"main.js\"\npermissions = [\"storage\"]\n[reasons]\nstorage = \"To test\"\n",
+    );
     let installed = dexcli::install_plugin(data.path(), from.path()).unwrap();
     assert_eq!(installed.name, "fresh");
     let folder = data.path().join("plugins").join("fresh");

@@ -22,6 +22,12 @@
 //     main = "main.js"               # the file with the default export
 //     api = 2                        # the version of this file
 //     permissions = ["messages", "appearance"]
+//     optional_permissions = ["storage"]  # it can do without these
+//
+//     [reasons]                      # one line for every permission above
+//     messages = "To hear of deletions"
+//     appearance = "To mark kept messages"
+//     storage = "To remember them"
 //
 //     [settings.from]                # one table per setting, any number
 //     type = "string"                # "string", "number" or "boolean"
@@ -80,6 +86,7 @@ export interface Dexcord {
   style(target: Target, style: Style): Subscription;
 
   readonly ui: Interface;
+  readonly permissions: Permissions;
   readonly settings: Settings;
   readonly storage: Storage;
   readonly log: Log;
@@ -273,6 +280,23 @@ export type MenuNode =
   | { type: "divider" };
 
 // ------------------------------------------------------------------ data
+
+export interface Permissions {
+  /**
+   * Whether the plugin holds this permission: an optional one may have been
+   * refused. A name that is no permission throws.
+   */
+  has(permission: PermissionName): boolean;
+}
+
+export type PermissionName =
+  | "appearance"
+  | "interface"
+  | "messages"
+  | "messages.read"
+  | "messages.keep"
+  | "outgoing"
+  | "storage";
 
 export interface Settings {
   /**

@@ -7,3 +7,7 @@ main = "main.js"
 api = 2
 permissions = ["messages", "appearance"]
 enabled_by_default = false
+
+[reasons]
+messages = "To hear of deletions and keep those messages on screen"
+appearance = "To mark the kept messages in red"

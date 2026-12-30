@@ -4,7 +4,7 @@
 
 use dexcore::scene::Target;
 use dexcore::scene::{Popup, PopupNode, SlotItem, SlotPlace};
-use dexplugin::capability::Capability;
+use dexplugin::capability::{Capability, Permission};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
 use dexplugin::runtime::{PluginInstance, PluginRuntime, RuntimeOptions, GATEWAY_MESSAGE_EXPORT};
@@ -147,6 +147,27 @@ async fn script_keeps_nothing_without_the_permission_to() {
             .unwrap(),
         ""
     );
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_runs_without_an_optional_permission_and_can_tell() {
+    let asking = r#"export default (dx) => {
+        const has = dx.permissions.has("storage");
+        dx.style({ element: has ? "with" : "without" }, { hidden: true });
+        if (has) dx.storage.set("a", 1);
+        let unknown = "";
+        try { dx.permissions.has("everything"); } catch (error) { unknown = "refused"; }
+        dx.style({ element: unknown }, { hidden: true });
+    };"#;
+    let manifest = manifest(r#""appearance""#, "optional_permissions = [\"storage\"]\n").unwrap();
+    for (refused, name) in [(&[][..], "with"), (&[Permission::Storage][..], "without")] {
+        let plugin = run(manifest.without(refused), asking).await.unwrap();
+        assert_eq!(
+            marked(&plugin),
+            [name, "refused"].map(|name| Target::Element(name.to_string()))
+        );
+    }
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ mod messages;
 use crate::api;
 use crate::capability::Permission;
 use crate::manifest::PluginManifest;
-use crate::permission;
+use crate::permission::{self, PERMISSIONS};
 use crate::settings::validate_against_schema;
 use crate::storage::Storage;
 use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, SlotPlace, StyleRule, Target};
@@ -79,6 +79,8 @@ enum Request {
     },
     #[serde(rename = "ui.menu.close")]
     MenuClose {},
+    #[serde(rename = "permissions.has")]
+    PermissionHeld { permission: String },
     #[serde(rename = "settings.get")]
     SettingGet { key: String },
     #[serde(rename = "storage.get")]
@@ -272,6 +274,13 @@ impl Script {
             Request::MenuClose {} => {
                 self.menu = None;
                 Ok(Effect::Show(self.scene()))
+            }
+            Request::PermissionHeld { permission } => {
+                let Some(entry) = PERMISSIONS.iter().find(|entry| entry.name == permission) else {
+                    return Err(format!("there is no permission \"{permission}\""));
+                };
+                let held = permission::allows(&self.permissions, entry.permission);
+                Ok(Effect::Answer(held.into()))
             }
             Request::SettingGet { key } => match self.settings.get(&key) {
                 Some(value) => Ok(Effect::Answer(value.clone())),

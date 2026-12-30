@@ -204,7 +204,7 @@ impl PluginRuntime {
                 ))
             })?;
             let values = typed_settings(&plugin.manifest, &settings);
-            let permissions = plugin.manifest.permissions.clone();
+            let permissions = plugin.manifest.held();
             let storage = self
                 .options
                 .storages

@@ -22,6 +22,9 @@ pub struct InstallRecord {
     pub installed: u64,
     /// What it asked for then.
     pub permissions: Vec<Permission>,
+    /// What it asked for then and can do without.
+    #[serde(default)]
+    pub optional_permissions: Vec<Permission>,
     pub capabilities: Vec<Capability>,
 }
 
@@ -39,6 +42,7 @@ impl InstallRecord {
             hash: content_hash(folder, manifest)?,
             installed,
             permissions: manifest.permissions.clone(),
+            optional_permissions: manifest.optional_permissions.clone(),
             capabilities: manifest.capabilities.clone(),
         })
     }
