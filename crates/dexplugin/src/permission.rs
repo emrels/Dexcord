@@ -146,6 +146,24 @@ pub fn allows(held: &[Permission], wanted: Permission) -> bool {
     by_actions || held.iter().any(|permission| permission.includes(wanted))
 }
 
+/// Drop from `held` what cannot be used: without reading there is nothing to
+/// keep.
+pub fn prune(held: &mut Vec<Permission>) {
+    if !allows(held, Permission::MessagesRead) {
+        held.retain(|permission| *permission != Permission::MessagesKeep);
+    }
+}
+
+/// Take `taken` out of `held`. An area that holds it keeps its other actions.
+pub fn take_back(held: &mut Vec<Permission>, taken: Permission) {
+    if held.contains(&Permission::Messages) && Permission::Messages.overlaps(taken) {
+        held.retain(|permission| *permission != Permission::Messages);
+        held.extend([Permission::MessagesRead, Permission::MessagesKeep]);
+    }
+    held.retain(|permission| !taken.includes(*permission));
+    prune(held);
+}
+
 /// Whether what a plugin holds lets it see the text of messages.
 pub fn sees_messages(held: &[Permission]) -> bool {
     allows(held, Permission::MessagesRead) || allows(held, Permission::Outgoing)

@@ -13,6 +13,7 @@ fn asked(name: &str, optional: bool, sensitive: bool) -> Asked {
         optional,
         on: false,
         sensitive,
+        needs: None,
     }
 }
 
@@ -87,9 +88,11 @@ fn a_sensitive_permission_takes_the_wait_and_the_tick() {
 }
 
 #[test]
-fn a_no_needs_no_wait() {
+fn a_no_takes_only_the_moment_that_keeps_a_stray_press_out() {
     let mut menu = asking(vec![request("p", vec![asked("outgoing", false, true)])]);
     let refuse = menu.consent().sheet((WIDTH, HEIGHT)).unwrap().refuse;
+    assert_eq!(press(&mut menu, refuse), None);
+    run(&mut menu, 1.0);
     assert_eq!(
         press(&mut menu, refuse),
         Some(MenuAction::Refuse { plugin: "p".into() })
@@ -218,6 +221,7 @@ fn a_permission_is_taken_back_at_once_and_a_sensitive_one_given_by_answering() {
     // Another file changing does not take the question away.
     menu.ask(Vec::new());
     assert!(menu.consent().reviewing());
+    run(&mut menu, 1.0);
     let cancel = menu.consent().sheet((WIDTH, HEIGHT)).unwrap().refuse;
     assert_eq!(press(&mut menu, cancel), None);
     assert!(menu.consent().asking().is_none() && menu.is_open());
@@ -250,6 +254,63 @@ fn a_locked_row_asks_instead_of_switching() {
     let tick = menu.consent().sheet((WIDTH, HEIGHT)).unwrap().tick.unwrap();
     press(&mut menu, tick);
     assert_eq!(allow(&mut menu), allowed("keeper", &["messages.read"]));
+}
+
+#[test]
+fn what_one_permission_needs_goes_on_and_off_with_it() {
+    let mut keep = asked("messages.keep", true, true);
+    keep.needs = Some("messages.read".into());
+    let read = asked("messages.read", true, true);
+    let mut menu = asking(vec![request("p", vec![read, keep])]);
+    run(&mut menu, 1.0);
+    let sheet = menu.consent().sheet((WIDTH, HEIGHT)).unwrap();
+    let (read, keep) = (sheet.blocks[0].1.unwrap(), sheet.blocks[1].1.unwrap());
+    // Keeping switches reading on with it, and reading off takes it along.
+    press(&mut menu, keep);
+    press(&mut menu, read);
+    assert!(!menu.consent().sensitive());
+    press(&mut menu, keep);
+    run(&mut menu, 6.0);
+    let tick = menu.consent().sheet((WIDTH, HEIGHT)).unwrap().tick.unwrap();
+    press(&mut menu, tick);
+    assert_eq!(
+        allow(&mut menu),
+        allowed("p", &["messages.read", "messages.keep"])
+    );
+}
+
+#[test]
+fn another_sensitive_switch_starts_the_wait_again() {
+    let request = request(
+        "p",
+        vec![
+            asked("outgoing", false, true),
+            asked("messages.read", true, true),
+        ],
+    );
+    let mut menu = asking(vec![request]);
+    run(&mut menu, 6.0);
+    let sheet = menu.consent().sheet((WIDTH, HEIGHT)).unwrap();
+    press(&mut menu, sheet.tick.unwrap());
+    assert!(menu.consent().can_allow());
+    press(&mut menu, sheet.blocks[1].1.unwrap());
+    assert!(!menu.consent().can_allow() && menu.consent().wait_left() > 4.9);
+}
+
+#[test]
+fn one_that_asks_for_nothing_can_still_be_asked_about() {
+    let mut row = plugin("bare", "Asks nothing", false);
+    row.locked = true;
+    row.access = Some(request("bare", Vec::new()));
+    let mut menu = menu_of(vec![row]);
+    open(&mut menu);
+    let more = menu.options_rect(0);
+    press_panel(&mut menu, more);
+    run(&mut menu, 1.0);
+    let button = menu.access_button_rect(0);
+    assert_eq!(press_panel(&mut menu, button), None);
+    run(&mut menu, 1.0);
+    assert_eq!(allow(&mut menu), allowed("bare", &[]));
 }
 
 #[test]

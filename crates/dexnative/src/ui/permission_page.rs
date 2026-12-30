@@ -2,7 +2,7 @@
 //! what it may do, and the page listing each permission with the plugins that
 //! hold it.
 
-use super::consent::{wrap, Asked};
+use super::consent::{switch_one, wrap, Asked};
 use super::layout::{HEADER, PADDING, ROW};
 use super::menu::{Menu, MenuAction, PluginRow};
 use super::palette::Palette;
@@ -18,6 +18,8 @@ const BUTTON: f32 = 44.0;
 /// across a row.
 const BESIDE: usize = 62;
 const ACROSS: usize = 72;
+/// Characters of plugin names that fit across a row.
+const NAMES: usize = 62;
 /// The step from one line of a description to the next.
 const LINE: f32 = 14.0;
 
@@ -38,9 +40,9 @@ fn asked(row: &PluginRow) -> &[Asked] {
 
 /// What the page of `row` adds below its settings.
 pub(super) fn access_height(row: &PluginRow) -> f32 {
-    match asked(row).len() {
-        0 => 0.0,
-        count => HEADING + ROW * count as f32 + BUTTON,
+    match &row.access {
+        None => 0.0,
+        Some(access) => HEADING + ROW * access.asked.len() as f32 + BUTTON,
     }
 }
 
@@ -152,9 +154,13 @@ impl Menu {
             return Some(MenuAction::Revoke { plugin: name });
         }
         let index = index?;
-        let permission = &mut access.asked[index];
-        let held = !permission.on;
-        permission.on = held;
+        let held = !access.asked[index].on;
+        let mut on: Vec<bool> = (access.asked.iter()).map(|a| !a.optional || a.on).collect();
+        switch_one(&access.asked, &mut on, index, held);
+        for (asked, on) in access.asked.iter_mut().zip(on) {
+            asked.on = asked.optional && on;
+        }
+        let permission = &access.asked[index];
         // Something sensitive is given only by answering the question.
         if held && permission.sensitive {
             self.consent.review(access);
@@ -184,6 +190,7 @@ impl Menu {
             return;
         }
         let heading = match row.locked {
+            true if asked(row).is_empty() => "Not allowed; it asks for no permissions",
             true => "Permissions it asks for (not allowed)",
             false => "Permissions",
         };
@@ -259,14 +266,12 @@ impl Menu {
                 text.draw(&line, at, 12.0, wide, TEXT_DIM.fade(alpha), out);
                 baseline += LINE;
             }
-            let plugins = match held.plugins.as_slice() {
-                [first, second, rest @ ..] if !rest.is_empty() => {
-                    format!("{first}, {second} and {} more", rest.len())
-                }
-                all => all.join(", "),
-            };
-            let at = (area.x + 14.0, baseline + 3.0);
-            text.draw(&plugins, at, 13.0, wide, TEXT.fade(alpha), out);
+            baseline += 3.0;
+            for line in plugin_lines(held) {
+                let at = (area.x + 14.0, baseline);
+                text.draw(&line, at, 13.0, wide, TEXT.fade(alpha), out);
+                baseline += LINE;
+            }
         }
     }
 
@@ -276,7 +281,12 @@ impl Menu {
     }
 }
 
+/// Every plugin that holds it, over as many lines as it takes.
+fn plugin_lines(held: &Holders) -> Vec<String> {
+    wrap(&held.plugins.join(", "), NAMES)
+}
+
 fn holder_height(held: &Holders) -> f32 {
-    let lines = wrap(&held.tells, ACROSS).len();
-    56.0 + LINE * lines as f32
+    let lines = wrap(&held.tells, ACROSS).len() + plugin_lines(held).len();
+    42.0 + LINE * lines as f32
 }

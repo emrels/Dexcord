@@ -7,8 +7,7 @@ use dexplugin::grant::Grant;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::PluginManifest;
 use dexplugin::permission::{self, PERMISSIONS};
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// How often the plugin folders are looked at for a plugin to ask about.
@@ -27,6 +26,8 @@ pub fn request(manifest: &PluginManifest, held: Option<&Grant>) -> ConsentReques
             optional: manifest.optional_permissions.contains(&entry.permission),
             on: held.is_some_and(|grant| permission::allows(&grant.permissions, entry.permission)),
             sensitive: matches!(entry.risk, RiskLevel::High | RiskLevel::Critical),
+            needs: (entry.permission == Permission::MessagesKeep)
+                .then(|| Permission::MessagesRead.name().to_string()),
         })
         .collect();
     if !script {
@@ -49,6 +50,7 @@ fn compiled(capability: &Capability) -> Asked {
         reason: String::new(),
         optional: false,
         on: false,
+        needs: None,
         sensitive: matches!(
             capability,
             Capability::Gateway | Capability::Rest | Capability::Native
@@ -58,10 +60,11 @@ fn compiled(capability: &Capability) -> Asked {
 
 /// Exactly what a question showed and the user allowed.
 pub fn grant(manifest: &PluginManifest, granted: &[String]) -> Grant {
-    let permissions: Vec<Permission> = (PERMISSIONS.iter())
+    let mut permissions: Vec<Permission> = (PERMISSIONS.iter())
         .filter(|entry| granted.iter().any(|name| name == entry.name))
         .map(|entry| entry.permission)
         .collect();
+    permission::prune(&mut permissions);
     let capabilities = (manifest.capabilities.iter())
         .filter(|capability| granted.contains(&compiled(capability).name))
         .copied()
@@ -89,11 +92,11 @@ pub fn set_permission(
     let (Some(entry), Some(mut grant)) = (entry, loader.granted(plugin)) else {
         return Err(DexError::plugin("nothing to change"));
     };
-    let wanted = entry.permission;
     if held {
-        grant.permissions.push(wanted);
+        grant.permissions.push(entry.permission);
+        permission::prune(&mut grant.permissions);
     } else {
-        grant.permissions.retain(|given| !given.overlaps(wanted));
+        permission::take_back(&mut grant.permissions, entry.permission);
     }
     loader.change(plugin, grant)
 }
@@ -119,27 +122,36 @@ pub fn waiting(loader: &PluginLoader) -> Vec<ConsentRequest> {
         .collect()
 }
 
-/// When the files that decide what is asked last changed.
-fn stamp(data_dir: &Path) -> Vec<(std::path::PathBuf, Option<SystemTime>)> {
-    let mut stamp = Vec::new();
+/// When the files the menu's rows are made of last changed. What a plugin
+/// stores is left out: it changes as the plugin runs.
+fn stamp(data_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
+    let inside = |dir: &Path| {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        entries.map(|entry| entry.path()).collect::<Vec<_>>()
+    };
+    let mut files = inside(&data_dir.join("plugin-settings"));
     for dir in ["plugins", "builtin-plugins"] {
-        let dir = data_dir.join(dir);
-        let grants = dir.join("plugin-grants.json");
-        let entries = std::fs::read_dir(&dir).into_iter().flatten().flatten();
-        let manifests = entries.map(|entry| entry.path().join("dexcord-plugin.toml"));
-        for file in manifests.chain([grants]) {
-            if let Ok(metadata) = file.metadata() {
-                stamp.push((file, metadata.modified().ok()));
+        for path in inside(&data_dir.join(dir)) {
+            match path.is_dir() {
+                true => files.extend(inside(&path)),
+                false => files.push(path),
             }
         }
     }
+    files.retain(|file| !file.ends_with("storage.json"));
+    let mut stamp: Vec<_> = (files.into_iter())
+        .map(|file| {
+            let changed = file.metadata().and_then(|metadata| metadata.modified());
+            (file, changed.ok())
+        })
+        .collect();
     stamp.sort();
     stamp
 }
 
 /// Ask about every plugin that awaits an answer, now and as plugins are
 /// installed or changed, until Discord closes.
-pub fn follow(data_dir: std::path::PathBuf, changed: Arc<dyn Fn(PluginLoader) + Send + Sync>) {
+pub fn follow(data_dir: PathBuf, changed: impl Fn(PluginLoader)) {
     let mut seen = None;
     loop {
         let now = stamp(&data_dir);

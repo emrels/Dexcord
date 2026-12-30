@@ -2,8 +2,9 @@
 
 use dexcli::{ask_consent, configured_plugins, open_plugin_loader};
 use dexplugin::capability::Permission;
-use dexplugin::grant::Grants;
+use dexplugin::grant::{Grant, Grants};
 use dexplugin::manifest::PluginManifest;
+use dexplugin::permission;
 use std::path::Path;
 use tempfile::{tempdir, TempDir};
 
@@ -209,4 +210,35 @@ fn a_critical_permission_is_asked_by_itself() {
     assert!(said.contains("\"outgoing\" is critical"), "{said}");
     assert!(!said.contains("Accept 'demo'"), "{said}");
     assert_eq!(asked(&manifest, "y\ny\n").0, Some(Vec::new()));
+}
+
+#[test]
+fn taking_one_back_leaves_no_more_than_can_be_used() {
+    use Permission::{Appearance, Messages, MessagesKeep, MessagesRead};
+    let after = |held: &[Permission], taken| {
+        let mut held = held.to_vec();
+        permission::take_back(&mut held, taken);
+        held
+    };
+    assert_eq!(
+        after(&[Messages, Appearance], MessagesKeep),
+        [Appearance, MessagesRead]
+    );
+    assert_eq!(after(&[Messages], MessagesRead), []);
+    assert_eq!(after(&[MessagesRead, MessagesKeep], MessagesRead), []);
+    assert_eq!(after(&[Messages, Appearance], Messages), [Appearance]);
+    let mut held = vec![MessagesKeep, Appearance];
+    permission::prune(&mut held);
+    assert_eq!(held, [Appearance]);
+}
+
+#[test]
+fn a_switch_turned_off_stays_off_when_more_is_allowed() {
+    let (data, manifest) = installed();
+    let loader = open_plugin_loader(data.path()).unwrap();
+    loader.allow("demo", Grant::of(&manifest, &[])).unwrap();
+    assert!(loader.is_enabled("demo"));
+    loader.disable("demo").unwrap();
+    loader.allow("demo", Grant::of(&manifest, &[])).unwrap();
+    assert!(!loader.is_enabled("demo"));
 }

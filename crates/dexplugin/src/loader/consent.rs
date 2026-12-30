@@ -22,6 +22,15 @@ impl PluginLoader {
         self.store_state(name, true)
     }
 
+    /// Keep what the user allowed when asked. A plugin allowed for the first
+    /// time is switched on; one allowed before keeps its switch.
+    pub fn allow(&self, name: &str, grant: Grant) -> DexResult<()> {
+        match self.granted(name) {
+            Some(_) => self.change(name, grant),
+            None => self.give(name, grant),
+        }
+    }
+
     /// Change what an allowed plugin holds, leaving its switch as it is.
     pub fn change(&self, name: &str, grant: Grant) -> DexResult<()> {
         self.grants.set(name, Some(grant))

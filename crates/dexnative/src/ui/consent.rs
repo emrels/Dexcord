@@ -42,6 +42,8 @@ pub struct Asked {
     /// Reads private content or speaks for the user: allowing it takes a wait
     /// and a tick.
     pub sensitive: bool,
+    /// The name of another one without which this one is of no use.
+    pub needs: Option<String>,
 }
 
 /// Everything one plugin asks for.
@@ -76,6 +78,8 @@ pub struct Consent {
     on: Vec<bool>,
     ticked: bool,
     waited: f32,
+    /// Time the shown question has been on screen.
+    seen: f32,
     /// Plugins whose question was put off until Discord starts again.
     later: HashSet<String>,
     /// A question the user opened from the menu, shown before the others.
@@ -129,6 +133,12 @@ impl Consent {
             .collect();
         self.ticked = false;
         self.waited = 0.0;
+        self.seen = 0.0;
+    }
+
+    /// Whether the question has been there long enough for a press to mean it.
+    fn armed(&self) -> bool {
+        self.seen >= ARM
     }
 
     pub fn asking(&self) -> Option<&ConsentRequest> {
@@ -159,6 +169,7 @@ impl Consent {
             return false;
         }
         self.waited += dt;
+        self.seen += dt;
         true
     }
 
@@ -242,7 +253,7 @@ impl Consent {
 
     /// Whether a press at this point of the window does something.
     pub fn clickable(&self, x: f32, y: f32, view: (f32, f32)) -> bool {
-        let Some(sheet) = self.sheet(view) else {
+        let Some(sheet) = self.sheet(view).filter(|_| self.armed()) else {
             return false;
         };
         let (x, y) = (x / sheet.fit, y / sheet.fit);
@@ -255,15 +266,20 @@ impl Consent {
 
     /// Handle a primary click. Only the question's own parts answer to one.
     pub fn click(&mut self, x: f32, y: f32, view: (f32, f32)) -> Option<MenuAction> {
-        let sheet = self.sheet(view)?;
+        // A press on its way as the question appeared answers nothing.
+        let sheet = self.sheet(view).filter(|_| self.armed())?;
         let (x, y) = (x / sheet.fit, y / sheet.fit);
         if let Some(at) = (sheet.blocks.iter())
             .position(|(_, switch)| switch.is_some_and(|switch| switch.contains(x, y)))
         {
-            let sensitive_before = self.sensitive();
-            self.on[at] = !self.on[at];
+            let asked = &self.asking()?.asked;
+            let mut on = self.on.clone();
+            switch_one(asked, &mut on, at, !self.on[at]);
             // Something sensitive newly switched on is waited for in full.
-            if self.sensitive() && !sensitive_before {
+            let more = (asked.iter().zip(&on).zip(&self.on))
+                .any(|((asked, now), before)| asked.sensitive && *now && !before);
+            self.on = on;
+            if more {
                 self.ticked = false;
                 self.waited = 0.0;
             }
@@ -302,6 +318,20 @@ impl Consent {
         };
         self.start();
         Some(action)
+    }
+}
+
+/// Set the switch of `asked[at]` in `on`; with it goes on what it needs, or
+/// goes off what needs it.
+pub(super) fn switch_one(asked: &[Asked], on: &mut [bool], at: usize, to: bool) {
+    on[at] = to;
+    for (other, one) in asked.iter().enumerate() {
+        if to && asked[at].needs.as_ref() == Some(&one.name) {
+            on[other] = true;
+        }
+        if !to && one.needs.as_ref() == Some(&asked[at].name) {
+            on[other] = false;
+        }
     }
 }
 
