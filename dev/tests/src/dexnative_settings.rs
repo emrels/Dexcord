@@ -19,6 +19,7 @@ fn plugin(name: &str, settings: Vec<Setting>) -> PluginRow {
         enabled: true,
         settings,
         locked: false,
+        access: None,
     }
 }
 

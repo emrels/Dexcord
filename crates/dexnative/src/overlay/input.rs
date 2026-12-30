@@ -108,7 +108,7 @@ fn take_key(message: u32, key: usize) -> bool {
     // A plugin's menu only takes the key that closes it.
     if message == WM_KEYDOWN
         && key == usize::from(VK_ESCAPE.0)
-        && !state.menu.is_open()
+        && !state.menu.is_modal()
         && state.popups.is_open()
     {
         if let Some(closed) = state.popups.dismiss() {
@@ -159,7 +159,7 @@ fn over_clickable(window: HWND) -> bool {
     state.panels.set_viewport(width / scale, height / scale);
     found
         && (state.menu.clickable(x, y)
-            || (!state.menu.is_open() && plugin_button(&state, x, y).is_some()))
+            || (!state.menu.is_modal() && plugin_button(&state, x, y).is_some()))
 }
 
 /// The plugin button a press at this point lands on: of the open menu, of a
@@ -258,7 +258,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
     // A press outside a plugin's menu closes it and goes no further, so that it
     // does nothing unseen in Discord.
     if (left || release.is_some())
-        && !state.menu.is_open()
+        && !state.menu.is_modal()
         && !state.menu.on_button(x, y)
         && state.popups.is_open()
         && !state.popups.captures(x, y)
@@ -285,8 +285,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         request_frame();
         return Handled::Consumed(0);
     }
-    // The open menu covers the panels.
-    let open = state.menu.is_open() || state.menu.on_button(x, y);
+    // The open menu and a question cover the panels, and a question the
+    // title bar's plugin buttons with them.
+    let open = state.menu.is_modal() || state.menu.on_button(x, y);
     let pressable = plugin_button(&state, x, y).filter(|_| !open);
     let on_panel = !open
         && (state.popups.captures(x, y) || state.panels.captures(x, y) || pressable.is_some());
@@ -295,7 +296,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
     match message {
         WM_MOUSEMOVE => {
             state.menu.pointer_moved(x, y);
-            let menu_open = state.menu.is_open();
+            let menu_open = state.menu.is_modal();
             if !menu_open {
                 let panel = state.panels.pointer_moved(x, y);
                 let popup = state.popups.pointer_moved(x, y);
@@ -325,7 +326,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             }
             let action = state.menu.click(x, y);
             // Dexcord's own menu does not share the screen with a plugin's.
-            if state.menu.is_open() {
+            if state.menu.is_modal() {
                 if let Some(closed) = state.popups.dismiss() {
                     press(closed);
                 }

@@ -10,12 +10,30 @@ impl PluginLoader {
     /// Accept what `manifest`, as the user was shown it, asks for, but for the
     /// optional permissions `refused`; and switch the plugin on.
     pub fn accept(&self, manifest: &PluginManifest, refused: &[Permission]) -> DexResult<()> {
-        let grant = Grant::of(manifest, refused);
-        self.grants.set(&manifest.name, Some(grant))?;
-        if let Some(plugin) = self.plugins.write().get_mut(&manifest.name) {
+        self.give(&manifest.name, Grant::of(manifest, refused))
+    }
+
+    /// Keep `grant`, what the user was shown and allowed, and switch `name` on.
+    pub fn give(&self, name: &str, grant: Grant) -> DexResult<()> {
+        self.grants.set(name, Some(grant))?;
+        if let Some(plugin) = self.plugins.write().get_mut(name) {
             plugin.enabled = true;
         }
-        self.store_state(&manifest.name, true)
+        self.store_state(name, true)
+    }
+
+    /// Keep what the user allowed when asked. A plugin allowed for the first
+    /// time is switched on; one allowed before keeps its switch.
+    pub fn allow(&self, name: &str, grant: Grant) -> DexResult<()> {
+        match self.granted(name) {
+            Some(_) => self.change(name, grant),
+            None => self.give(name, grant),
+        }
+    }
+
+    /// Change what an allowed plugin holds, leaving its switch as it is.
+    pub fn change(&self, name: &str, grant: Grant) -> DexResult<()> {
+        self.grants.set(name, Some(grant))
     }
 
     /// Persist one switch. The file is read again first: another program may
@@ -27,12 +45,27 @@ impl PluginLoader {
         save_states(&self.state_path, &states)
     }
 
-    /// Take back what was accepted of `name`: it does not run until accepted
-    /// again. Returns whether anything had been.
+    /// Take back what was accepted of `name`, or refuse it: it does not run
+    /// until accepted. Returns whether anything had been accepted.
     pub fn revoke(&self, name: &str) -> DexResult<bool> {
-        let had = self.grants.get(name).is_some();
-        self.grants.set(name, None)?;
+        let had = self.grants.get(name).is_some_and(|grant| !grant.refused);
+        self.grants.set(name, Some(Grant::no()))?;
         Ok(had)
+    }
+
+    /// Whether the user has yet to say: `name` is new, or has come to need
+    /// more than was accepted.
+    pub fn awaits_answer(&self, name: &str) -> bool {
+        match (self.get(name), self.grants.get(name)) {
+            (Some(_), None) => true,
+            (Some(manifest), Some(grant)) => !grant.refused && grant.narrow(&manifest).is_none(),
+            (None, _) => false,
+        }
+    }
+
+    /// What was accepted of `name`, if anything.
+    pub fn granted(&self, name: &str) -> Option<Grant> {
+        self.grants.get(name).filter(|grant| !grant.refused)
     }
 
     /// The manifest `name` runs with, if what it needs has been accepted.

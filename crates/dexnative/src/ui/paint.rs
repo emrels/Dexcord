@@ -2,7 +2,7 @@
 
 use super::aura::Aura;
 use super::layout::{HEADER, PADDING};
-use super::menu::{Menu, BURST, TURN};
+use super::menu::{Menu, BURST, CLOSE, TURN};
 use super::motion::bump;
 use super::palette::{smooth, Palette, Shift};
 use super::quad::{Hsla, Quad, Rect};
@@ -41,7 +41,7 @@ impl Menu {
         let first = out.len();
         let palette = self.palette();
         let button = self.button_rect();
-        let showing = !self.is_only_a_button();
+        let showing = self.opened || self.folded < CLOSE;
         if showing {
             Aura {
                 size: self.view,
@@ -70,6 +70,9 @@ impl Menu {
             }
             self.paint_sparks(palette, out);
         }
+        // Last, so that nothing is over it.
+        self.consent
+            .paint(self.view, self.pointer, palette, text, out);
         // GPUI sorts whatever it is given, seen or not.
         let mut index = 0;
         out.retain(|quad| {
@@ -163,7 +166,8 @@ impl Menu {
         };
         // Turning to a settings page and back slides the contents in.
         let turned = smooth(0.0, TURN, self.turned);
-        let aside = 32.0 * (1.0 - turned) * if self.page.is_some() { 1.0 } else { -1.0 };
+        let inner = self.page.is_some() || self.overview;
+        let aside = 32.0 * (1.0 - turned) * if inner { 1.0 } else { -1.0 };
         let alpha = alpha * turned;
         let shifted = |dx: f32, dy: f32, out: &mut [Quad]| {
             for quad in out {
@@ -177,12 +181,20 @@ impl Menu {
             let (shown, down) = enter(1);
             self.paint_page(plugin, rest, palette, alpha * shown, text, out);
             shifted(aside, down, &mut out[first..]);
+        } else if self.overview {
+            let (shown, down) = enter(1);
+            self.paint_holders(rest, alpha * shown, text, out);
+            shifted(aside, down, &mut out[first..]);
         } else {
             let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
             let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
             let (shown, down) = enter(0);
             self.paint_mark(rest, palette, alpha * shown, out);
             self.paint_header("Dexcord", &summary, rest, alpha * shown, text, out);
+            if self.offers_holders() {
+                let button = Self::holders_button_in(rest);
+                self.paint_chip(button, "Permissions", alpha * shown, text, out);
+            }
             shifted(aside, down, &mut out[first..]);
             if self.rows.is_empty() {
                 let (shown, _) = enter(1);

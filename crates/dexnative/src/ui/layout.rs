@@ -7,6 +7,8 @@ pub(super) const PANEL_WIDTH: f32 = 480.0;
 pub(super) const HEADER: f32 = 80.0;
 pub(super) const ROW: f32 = 56.0;
 pub(super) const PADDING: f32 = 26.0;
+/// Room kept between the title bar and what is shrunk to fit below it.
+pub(super) const TITLE_BAR_GAP: f32 = 12.0;
 /// Theme swatches: their size, the step between two and between two lines.
 const SWATCH: f32 = 22.0;
 const SWATCH_STEP: f32 = 36.0;
@@ -40,7 +42,7 @@ impl Menu {
     /// and everything on it is laid out before shrinking: a point of the window
     /// is that point divided by this in the panel's terms.
     pub fn fit(&self) -> f32 {
-        ((self.view.1 - TITLE_BAR - 12.0) / self.panel_height()).clamp(0.1, 1.0)
+        ((self.view.1 - TITLE_BAR - TITLE_BAR_GAP) / self.panel_height()).clamp(0.1, 1.0)
     }
 
     /// The pointer in the panel's terms.

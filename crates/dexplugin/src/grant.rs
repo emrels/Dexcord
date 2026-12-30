@@ -22,6 +22,9 @@ pub struct Grant {
     /// Of a compiled one.
     #[serde(default)]
     pub capabilities: Vec<Capability>,
+    /// The user said no: nothing runs, and Discord does not ask again.
+    #[serde(default)]
+    pub refused: bool,
 }
 
 impl Grant {
@@ -30,19 +33,31 @@ impl Grant {
         if manifest.main.is_some() {
             Self {
                 permissions: manifest.without(refused).held(),
-                capabilities: Vec::new(),
+                ..Self::default()
             }
         } else {
             Self {
-                permissions: Vec::new(),
                 capabilities: manifest.capabilities.clone(),
+                ..Self::default()
             }
         }
     }
 
+    /// The user's no.
+    pub fn no() -> Self {
+        Self {
+            refused: true,
+            ..Self::default()
+        }
+    }
+
     /// The manifest `manifest`'s plugin runs with: without the optional
-    /// permissions that were not accepted. `None` if it needs more than was.
+    /// permissions that were not accepted. `None` if it needs more than was,
+    /// or nothing was.
     pub fn narrow(&self, manifest: &PluginManifest) -> Option<PluginManifest> {
+        if self.refused {
+            return None;
+        }
         if manifest.main.is_none() {
             let covered = (manifest.capabilities.iter()).all(|c| self.capabilities.contains(c));
             return covered.then(|| manifest.clone());

@@ -84,7 +84,9 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             None => println!("Plugin '{name}' not found"),
         },
         PluginCommands::Revoke { name } => {
-            if loader.revoke(&name)? {
+            if loader.get(&name).is_none() && loader.granted(&name).is_none() {
+                println!("Plugin '{name}' not found");
+            } else if loader.revoke(&name)? {
                 println!("Plugin '{name}' is off until accepted again");
             } else {
                 println!("Nothing was accepted of plugin '{name}'");

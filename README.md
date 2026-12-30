@@ -98,7 +98,7 @@ Import-Certificate -FilePath "$env:APPDATA\dexcord\Dexcord\data\ca-cert.der" -Ce
 .\target\release\dexcli.exe plugin install plugins/dexcord-keep-deleted
 ```
 
-`install` lists what the plugin asks for and asks you to accept it; answer `y` to switch it on.
+`install` lists what the plugin asks for and asks you to accept it; answer `y` to switch it on. A plugin you have not answered about is also asked about inside Discord.
 
 Quit Discord completely (from the tray too), then:
 
@@ -116,8 +116,8 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 |------------|-----|
 | Open the menu | The **Dexcord** button in the title bar; `Esc` or a click outside closes it |
 | Turn a plugin on or off | Its switch in the menu, or `dexcli plugin enable <name>` / `disable <name>` |
-| Accept what a plugin asks for, or take it back | `dexcli plugin accept <name>` / `revoke <name>` |
-| Change a plugin's settings | `dexcli plugin set <name> <key> <value>`; on/off settings, choices and bounded numbers also with the `⋯` beside it in the menu |
+| Accept what a plugin asks for, or take it back | Dexcord asks in Discord; the `⋯` page of a plugin changes or takes back what it holds, and **Permissions** in the menu lists who holds what. Also `dexcli plugin accept <name>` / `revoke <name>` |
+| Change a plugin's settings | `dexcli plugin set <name> <key> <value>`; on/off settings, choices and bounded numbers also on its `⋯` page in the menu |
 | See what is installed | `dexcli plugin list` and `dexcli plugin info <name>` |
 | Remove a plugin | `dexcli plugin uninstall <name>` |
 | Look for newer plugin releases | `dexcli plugin updates` (asks GitHub) |
@@ -143,7 +143,7 @@ The menu offers color themes; choosing one carries Discord and the menu over to 
 |--------------|--------------|
 | Discord cannot connect | The certificate is not trusted, or Dexcord was closed while Discord kept running: quit Discord and start again. The same applies if Discord restarted itself after an interface crash |
 | No **Dexcord** button | Your Phoenix version is not [supported](#compatibility-table), or Discord was already running when you launched |
-| A plugin does nothing | It is not accepted yet (`dexcli plugin list` says so) or switched off, the plugin engine (step 2) is missing, or the plugin failed: see the logs in `%APPDATA%\dexcord\Dexcord\data\logs\` |
+| A plugin does nothing | It is not accepted yet (the menu and `dexcli plugin list` say so) or switched off, the plugin engine (step 2) is missing, or the plugin failed: see the logs in `%APPDATA%\dexcord\Dexcord\data\logs\` |
 
 ## Plugins
 

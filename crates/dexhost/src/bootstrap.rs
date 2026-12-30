@@ -1,6 +1,6 @@
 //! Bootstrap initialization for Dexcord host (runs on separate thread).
 
-use crate::settings;
+use crate::{consent, settings};
 use dexcore::{data_dir, DexResult};
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow};
 use dexnative::ui::text::TextPainter;
@@ -8,9 +8,12 @@ use dexnative::ui::theme::{load_themes, Theme};
 use dexnative::NativeLayer;
 use dexplugin::loader::PluginLoader;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tracing::{info, warn};
+
+/// The plugins as last read from their folders, which the watcher replaces.
+type Current = Arc<Mutex<Arc<PluginLoader>>>;
 
 /// Draw the management menu inside this Discord process. On a build that was
 /// not verified nothing is patched and Discord runs unchanged.
@@ -25,31 +28,10 @@ pub fn initialize() -> DexResult<()> {
         }
     };
 
-    let loader = Arc::new(PluginLoader::new(
-        data_dir().join("plugins"),
-        data_dir().join("builtin-plugins"),
-        false,
-    )?);
-    let mut manifests = loader.load_all()?;
-    manifests.sort_by(|a, b| a.name.cmp(&b.name));
-    let rows = manifests
-        .into_iter()
-        .map(|manifest| {
-            let locked = loader.accepted(&manifest.name).is_none();
-            PluginRow {
-                enabled: loader.is_enabled(&manifest.name),
-                locked,
-                settings: settings::rows(&loader, &manifest.name),
-                // Accepting needs the permissions read out, which the menu
-                // cannot do yet.
-                description: match locked {
-                    true => format!("Off: run dexcli plugin accept {}", manifest.name),
-                    false => manifest.description,
-                },
-                name: manifest.name,
-            }
-        })
-        .collect::<Vec<_>>();
+    let data = data_dir();
+    let loader = Arc::new(consent::read_plugins(&data)?);
+    let listed = rows(&loader);
+    let current: Current = Arc::new(Mutex::new(loader));
 
     let themes = load_themes(&data_dir().join("themes"));
     let chosen = data_dir().join("theme.txt");
@@ -58,16 +40,63 @@ pub fn initialize() -> DexResult<()> {
     dexnative::overlay::set_theme(themes[selected].clone());
     let names = themes.iter().map(|t| t.name.clone()).collect();
     let accents = themes.iter().map(|t| t.accent).collect();
-    let menu = Menu::new(rows)
+    let menu = Menu::new(listed)
         .with_themes(names, selected)
         .with_accents(accents);
 
     let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf")?;
     let text = TextPainter::new(&font)?;
-    install(&layer, menu, text, loader, themes, chosen)?;
+    install(&layer, menu, text, current.clone(), themes, chosen)?;
     std::thread::spawn(crate::panels::follow);
+    // Shows what is installed from now on, and asks about its permissions.
+    let changed = move |loader: PluginLoader| {
+        let loader = Arc::new(loader);
+        *current.lock().unwrap_or_else(PoisonError::into_inner) = loader.clone();
+        dexnative::overlay::update(rows(&loader), consent::waiting(&loader));
+    };
+    std::thread::spawn(move || consent::follow(data, changed));
     info!("Menu installed for Discord {}", layer.build.version);
     Ok(())
+}
+
+/// Carry out what the user did in the menu about `plugin`. This runs on
+/// Discord's UI thread, so it works with the plugins already read.
+fn answer(
+    current: &Current,
+    plugin: &str,
+    act: impl FnOnce(&PluginLoader) -> Result<(), Box<dyn std::error::Error>>,
+) {
+    let loader = current
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    if let Err(e) = act(&loader) {
+        warn!("Could not save what was chosen for plugin '{plugin}': {e}");
+    }
+}
+
+/// The plugins as the menu lists them.
+fn rows(loader: &PluginLoader) -> Vec<PluginRow> {
+    let mut manifests = loader.plugins();
+    manifests.sort_by(|a, b| a.name.cmp(&b.name));
+    (manifests.into_iter())
+        .map(|manifest| {
+            let locked = loader.accepted(&manifest.name).is_none();
+            let access = consent::request(&manifest, loader.granted(&manifest.name).as_ref());
+            PluginRow {
+                enabled: loader.is_enabled(&manifest.name),
+                locked,
+                settings: settings::rows(loader, &manifest.name),
+                // One that is not allowed can be asked about, whatever it asks.
+                access: Some(access).filter(|access| locked || !access.asked.is_empty()),
+                description: match locked {
+                    true => "Off: not allowed yet, press to review".to_string(),
+                    false => manifest.description,
+                },
+                name: manifest.name,
+            }
+        })
+        .collect()
 }
 
 /// Install once the Discord window exists.
@@ -75,7 +104,7 @@ fn install(
     layer: &NativeLayer,
     menu: Menu,
     text: TextPainter,
-    loader: Arc<PluginLoader>,
+    current: Current,
     themes: Vec<Theme>,
     chosen: PathBuf,
 ) -> DexResult<()> {
@@ -85,21 +114,33 @@ fn install(
         std::thread::sleep(Duration::from_millis(500));
     }
     dexnative::overlay::install(layer.build, menu, text, move |action| match action {
-        MenuAction::SetEnabled { name, enabled } => {
-            let saved = if *enabled {
-                loader.enable(name)
+        MenuAction::Allow { plugin, granted } => answer(&current, plugin, |loader| {
+            let manifest = loader.get(plugin).ok_or("no such plugin")?;
+            Ok(loader.allow(plugin, consent::grant(&manifest, granted))?)
+        }),
+        MenuAction::Refuse { plugin } | MenuAction::Revoke { plugin } => {
+            answer(&current, plugin, |loader| {
+                loader.revoke(plugin)?;
+                Ok(())
+            })
+        }
+        MenuAction::SetPermission {
+            plugin,
+            permission,
+            held,
+        } => answer(&current, plugin, |loader| {
+            Ok(consent::set_permission(loader, plugin, permission, *held)?)
+        }),
+        MenuAction::SetEnabled { name, enabled } => answer(&current, name, |loader| {
+            if *enabled {
+                Ok(loader.enable(name)?)
             } else {
-                loader.disable(name)
-            };
-            if let Err(e) = saved {
-                warn!("Could not save the state of plugin '{name}': {e}");
+                Ok(loader.disable(name)?)
             }
-        }
-        MenuAction::SetSetting { plugin, key, value } => {
-            if let Err(e) = settings::save(&loader, plugin, key, value) {
-                warn!("Could not save a setting of plugin '{plugin}': {e}");
-            }
-        }
+        }),
+        MenuAction::SetSetting { plugin, key, value } => answer(&current, plugin, |loader| {
+            Ok(settings::save(loader, plugin, key, value)?)
+        }),
         MenuAction::SetTheme(index) => {
             if let Some(theme) = themes.get(*index) {
                 dexnative::overlay::set_theme(theme.clone());

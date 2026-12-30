@@ -2,6 +2,7 @@
 //! Installs the native management menu on verified builds.
 
 pub mod bootstrap;
+mod consent;
 mod panels;
 mod settings;
 use bootstrap::initialize;
