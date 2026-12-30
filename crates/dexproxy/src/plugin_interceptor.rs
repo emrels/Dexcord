@@ -4,8 +4,9 @@ mod traffic;
 
 use dexcore::scene::{PluginScene, UiEvent};
 use dexcore::DexResult;
-use dexplugin::capability::{Capability, CapabilitySet};
+use dexplugin::capability::{Capability, CapabilitySet, Permission};
 use dexplugin::manifest::LoadedPlugin;
+use dexplugin::permission;
 use dexplugin::runtime::{
     PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
 };
@@ -45,7 +46,16 @@ struct Origin {
     wasm: Vec<u8>,
     settings: HashMap<String, String>,
     capabilities: Vec<Capability>,
+    permissions: Vec<Permission>,
     entry: String,
+}
+
+impl Origin {
+    /// Whether this holds nothing that `other` does not.
+    fn within(&self, other: &Origin) -> bool {
+        (self.capabilities.iter()).all(|c| other.capabilities.contains(c))
+            && (self.permissions.iter()).all(|p| permission::allows(&other.permissions, *p))
+    }
 }
 
 impl PluginProxyInterceptor {
@@ -139,6 +149,7 @@ impl PluginProxyInterceptor {
                 wasm: plugin.code.clone(),
                 settings: settings.clone(),
                 capabilities,
+                permissions: plugin.manifest.held(),
                 entry: plugin.manifest.entry.clone(),
             };
             let unchanged = running
@@ -161,10 +172,16 @@ impl PluginProxyInterceptor {
                     });
                 }
                 // A bad plugin shouldn't break the proxy, nor a bad update
-                // stop the version that was running.
+                // stop the version that was running. That version must not
+                // keep anything the user has since taken away: a plugin could
+                // fail on purpose to hold on to it.
                 Err(e) => {
                     error!(plugin = %name, "Failed to instantiate plugin: {}", e);
-                    next.extend(running.iter().find(|slot| slot.name == name).cloned());
+                    let kept = running.iter().find(|slot| {
+                        slot.name == name
+                            && (slot.origin.as_ref()).is_some_and(|old| old.within(&origin))
+                    });
+                    next.extend(kept.cloned());
                 }
             }
         }

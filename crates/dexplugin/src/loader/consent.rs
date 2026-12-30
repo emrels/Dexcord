@@ -1,6 +1,6 @@
 //! What the user accepted decides what of a loaded plugin may run.
 
-use super::{save_states, PluginLoader};
+use super::{load_states, save_states, PluginLoader};
 use crate::grant::Grant;
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::permission::Permission;
@@ -15,8 +15,15 @@ impl PluginLoader {
         if let Some(plugin) = self.plugins.write().get_mut(&manifest.name) {
             plugin.enabled = true;
         }
+        self.store_state(&manifest.name, true)
+    }
+
+    /// Persist one switch. The file is read again first: another program may
+    /// have changed it since, as the menu does while a question waits.
+    pub(super) fn store_state(&self, name: &str, enabled: bool) -> DexResult<()> {
         let mut states = self.states.write();
-        states.insert(manifest.name.clone(), true);
+        *states = load_states(&self.state_path)?;
+        states.insert(name.to_string(), enabled);
         save_states(&self.state_path, &states)
     }
 

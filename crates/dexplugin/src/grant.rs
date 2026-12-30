@@ -83,8 +83,12 @@ impl Grants {
             Some(grant) => {
                 all.insert(name.to_string(), grant);
             }
+            // Whatever case it is written in: the plugin's folder is the
+            // same one to Windows.
             None => {
-                if all.remove(name).is_none() {
+                let had = all.len();
+                all.retain(|granted, _| !granted.eq_ignore_ascii_case(name));
+                if all.len() == had {
                     return Ok(());
                 }
             }

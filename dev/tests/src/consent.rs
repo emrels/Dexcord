@@ -116,6 +116,35 @@ fn installing_or_removing_a_plugin_forgets_what_was_accepted_of_its_name() {
 }
 
 #[test]
+fn a_name_in_another_case_forgets_the_same_grant() {
+    let (data, manifest) = installed();
+    let loader = open_plugin_loader(data.path()).unwrap();
+    loader.accept(&manifest, &[]).unwrap();
+    Grants::new(&data.path().join("plugins"))
+        .set("DEMO", None)
+        .unwrap();
+    assert_eq!(held(data.path()), None);
+}
+
+#[test]
+fn accepting_keeps_the_switches_changed_meanwhile() {
+    let (data, manifest) = installed();
+    let asking = open_plugin_loader(data.path()).unwrap();
+    open_plugin_loader(data.path())
+        .unwrap()
+        .disable("demo")
+        .unwrap();
+    let other = PluginManifest {
+        name: "other".into(),
+        ..manifest
+    };
+    asking.accept(&other, &[]).unwrap();
+    let states = data.path().join("plugins").join("plugin-state.json");
+    let states = std::fs::read_to_string(states).unwrap();
+    assert!(states.contains("\"demo\": false"), "{states}");
+}
+
+#[test]
 fn an_unreadable_file_of_grants_accepts_nothing() {
     let (data, manifest) = installed();
     let loader = open_plugin_loader(data.path()).unwrap();

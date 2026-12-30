@@ -170,6 +170,60 @@ async fn script_runs_without_an_optional_permission_and_can_tell() {
     }
 }
 
+/// `source` as `demo`, asking for `manifest`, without `refused`.
+fn without(
+    manifest: &PluginManifest,
+    refused: &[Permission],
+    source: &str,
+) -> Vec<(LoadedPlugin, std::collections::HashMap<String, String>)> {
+    let plugin = LoadedPlugin {
+        manifest: manifest.without(refused),
+        path: std::env::temp_dir(),
+        code: source.as_bytes().to_vec(),
+        enabled: true,
+        instance_id: uuid::Uuid::new_v4(),
+    };
+    vec![(plugin, Default::default())]
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_loses_at_once_what_the_user_takes_back() {
+    let manifest = manifest(
+        "",
+        "optional_permissions = [\"appearance\", \"interface\"]\n",
+    )
+    .unwrap();
+    let marking = r#"export default (dx) => {
+        if (dx.permissions.has("appearance")) dx.style({ element: "a" }, { hidden: true });
+    };"#;
+    let running =
+        PluginProxyInterceptor::from_plugins(without(&manifest, &[Permission::Interface], marking))
+            .await
+            .unwrap();
+    assert_eq!(running.scenes().await.len(), 1);
+
+    // Both need the same part of the host: only the permissions tell them apart.
+    let swapped = without(&manifest, &[Permission::Appearance], marking);
+    running.sync(swapped).await.unwrap();
+    assert!(running.scenes().await.is_empty());
+
+    // A plugin that fails to start with less does not stay on with more.
+    let insisting = r#"export default (dx) => {
+        if (!dx.permissions.has("appearance")) throw new Error("no");
+    };"#;
+    running
+        .sync(without(&manifest, &[], insisting))
+        .await
+        .unwrap();
+    assert_eq!(running.plugin_names(), ["demo"]);
+    running
+        .sync(without(&manifest, &[Permission::Appearance], insisting))
+        .await
+        .unwrap();
+    assert!(running.plugin_names().is_empty());
+}
+
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_of_the_keep_deleted_plugin_keeps_and_marks() {

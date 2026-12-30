@@ -238,9 +238,7 @@ impl PluginLoader {
             plugin.enabled = enabled;
         }
 
-        let mut states = self.states.write();
-        states.insert(name.to_string(), enabled);
-        save_states(&self.state_path, &states)
+        self.store_state(name, enabled)
     }
 
     /// Get all loaded plugin manifests.
