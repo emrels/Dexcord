@@ -17,6 +17,8 @@
 //     version = "1.0.0"              # semantic version
 //     description = "Deleted messages stay on screen"
 //     author = "Someone"             # optional
+//     license = "GPL-3.0-only"       # optional, as are title, authors,
+//                                    # homepage, tags and [metadata]
 //     main = "main.js"               # the file with the default export
 //     permissions = ["messages", "appearance"]
 //

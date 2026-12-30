@@ -217,11 +217,11 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 
 | Field | Required | Default | Notes |
 |-------|----------|---------|-------|
-| `name` | Yes | — | Non-empty unique identifier; kebab-case recommended |
+| `name` | Yes | — | Unique identifier of letters, digits, `-` and `_`, at most 64; kebab-case recommended |
 | `version` | Yes | — | Semantic version, validated |
-| `description` | Yes | — | Required human-readable description (must be present in TOML; not length-validated) |
-| `author` | No | — | Optional metadata |
-| `repository` | No | — | Optional URL; a GitHub one enables the [update check](#update-check) |
+| `description` | Yes | — | One line, at most 300 characters |
+| `author` | No | — | At most 100 characters |
+| `repository` | No | — | Web address; a GitHub one enables the [update check](#update-check) |
 | `capabilities` | No | `[]` | Serde kebab-case capability names: `gateway`, `rest`, `ui`, `native`, `http`, `storage`, `timers`, `web-socket` (the WIT interface name remains `websocket`) |
 | `entry` | No | `"init"` | Runtime uses the final `::` segment as the WIT export name (`"my_plugin::init"` → `"init"`) |
 | `wasm_file` | No | — | Optional explicit component file name; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
@@ -231,6 +231,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `settings_schema` | No | — | JSON Schema subset as a TOML table/inline table |
 | `settings_version` | No | `1` | Raise when stored settings must be migrated; see below |
 | `default_settings` | No | — | Optional defaults table |
+| `title`, `long_description`, `authors`, `license`, `homepage`, `tags`, `changelog`, `min_dexcord_version`, `[metadata]` | No | — | See [About a plugin](#about-a-plugin) |
 
 Example:
 
@@ -256,6 +257,37 @@ additionalProperties = false
 type = "string"
 default = "value"
 ```
+
+### About a plugin
+
+Optional, for people to read; none of it gives a plugin any right.
+
+| Field | Holds |
+|-------|-------|
+| `title` | Name shown to people, at most 64 characters; `name` stays what the plugin is known by |
+| `long_description` | Up to 8000 characters, in several lines |
+| `authors` | Up to 8 of `{ name, url }`, beside or instead of `author`; `url` is optional |
+| `license` | At most 64 characters, such as an SPDX identifier |
+| `homepage` | Web address |
+| `tags` | Up to 8, each up to 24 small letters, digits and `-` |
+| `changelog` | Up to 8000 characters |
+| `min_dexcord_version` | The oldest Dexcord the plugin runs on; an older one does not load it |
+| `[metadata]` | The plugin's own values, at most 8 KiB as JSON; no dates |
+
+```toml
+title = "My Plugin"
+authors = [{ name = "Your Name", url = "https://example.com" }]
+license = "GPL-3.0-only"
+tags = ["chat"]
+min_dexcord_version = "0.1.0"
+
+[metadata]
+emoji = "wave"
+```
+
+Every text of a manifest may go to a terminal or the screen, setting titles and defaults included: a manifest with control characters, line separators or characters that change the reading direction in them is refused (line breaks and tabs are allowed in the two long texts and in setting values). Web addresses are `http://` or `https://`, at most 300 characters.
+
+Keys come before the first `[table]` of a TOML file, or they belong to that table. `min_dexcord_version` and the rest of this section are stored and checked; `dexcli plugin info` and the menu do not show the new ones yet, and a plugin cannot read them yet.
 
 ### Settings
 

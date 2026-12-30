@@ -3,7 +3,8 @@
 use clap::Subcommand;
 use dexcli::{new_plugin, open_plugin_loader, permission_warning, print_updates, uninstall_plugin};
 use dexcore::DexResult;
-use dexplugin::manifest::{resolve_code_path, PluginManifest};
+use dexplugin::manifest::{printable, resolve_code_path, PluginManifest};
+use dexplugin::runtime::WIT_VERSION;
 use std::path::PathBuf;
 
 #[derive(Subcommand)]
@@ -119,6 +120,13 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 println!("Invalid manifest: {e}");
                 return Ok(());
             }
+            if !manifest.is_compatible(WIT_VERSION) {
+                println!(
+                    "Plugin '{}' needs another API version or a newer Dexcord; not installed",
+                    manifest.name
+                );
+                return Ok(());
+            }
 
             // A script is kept under its own name, a component as plugin.wasm.
             let code_path = match resolve_code_path(&source_path, &manifest) {
@@ -184,7 +192,12 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 let values = loader.runtime_settings(&name);
                 for field in loader.setting_fields(&name) {
                     let value = values.get(&field.key).map_or("", String::as_str);
-                    println!("Setting:     {} = {} ({})", field.key, value, field.label);
+                    println!(
+                        "Setting:     {} = {} ({})",
+                        field.key,
+                        printable(value),
+                        field.label
+                    );
                 }
             } else {
                 println!("Plugin '{}' not found", name);

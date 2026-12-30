@@ -1,5 +1,6 @@
 //! Plugin manifest and metadata.
 
+mod about;
 mod directory;
 mod script;
 
@@ -7,6 +8,7 @@ use crate::capability::{Capability, Permission};
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 
+pub use about::{printable, About, Author};
 pub use directory::{load_plugins_from_dir, resolve_code_path, LoadedPlugin};
 use script::Declared;
 
@@ -21,6 +23,10 @@ pub struct PluginManifest {
 
     /// Human-readable description
     pub description: String,
+
+    /// What else the plugin says about itself.
+    #[serde(flatten)]
+    pub about: About,
 
     /// Author name
     pub author: Option<String>,
@@ -113,9 +119,14 @@ impl PluginManifest {
         }
 
         let content = std::fs::read_to_string(&manifest_path)?;
-        let mut manifest: PluginManifest = toml::from_str(&content)?;
+        // A parse error quotes the file, which may hold anything.
+        let unread = |e: toml::de::Error| {
+            let lines: Vec<_> = e.to_string().lines().map(printable).collect();
+            DexError::plugin(format!("Manifest is not valid: {}", lines.join("\n")))
+        };
+        let mut manifest: PluginManifest = toml::from_str(&content).map_err(unread)?;
         manifest.take_permissions()?;
-        let declared: Declared = toml::from_str(&content)?;
+        let declared: Declared = toml::from_str(&content).map_err(unread)?;
         manifest.declare_settings(declared.settings)?;
         Ok(manifest)
     }
@@ -130,7 +141,7 @@ impl PluginManifest {
         if !is_plugin_name(&self.name) {
             return Err(DexError::plugin(format!(
                 "Plugin name '{}' may hold letters, digits, - and _",
-                self.name
+                self.name.escape_debug()
             )));
         }
 
@@ -149,31 +160,32 @@ impl PluginManifest {
         // Validate semantic versions up front so compatibility checks are meaningful.
         if let Err(e) = semver::Version::parse(&self.version) {
             return Err(DexError::Plugin {
-                message: format!("Plugin version '{}' is not valid semver: {e}", self.version),
+                message: format!(
+                    "Plugin version '{}' is not valid semver: {e}",
+                    printable(&self.version)
+                ),
             });
         }
         if let Err(e) = semver::Version::parse(&self.min_api_version) {
             return Err(DexError::Plugin {
                 message: format!(
                     "min_api_version '{}' is not valid semver: {e}",
-                    self.min_api_version
+                    printable(&self.min_api_version)
                 ),
             });
         }
         if let Some(max) = &self.max_api_version {
             if let Err(e) = semver::Version::parse(max) {
                 return Err(DexError::Plugin {
-                    message: format!("max_api_version '{max}' is not valid semver: {e}"),
+                    message: format!(
+                        "max_api_version '{}' is not valid semver: {e}",
+                        printable(max)
+                    ),
                 });
             }
         }
 
-        // Validate capabilities
-        for cap in &self.capabilities {
-            let _ = cap.description(); // Just to check it's valid
-        }
-
-        Ok(())
+        self.check_texts()
     }
 
     /// Resolve the component export name from the manifest entry.
@@ -195,8 +207,18 @@ impl PluginManifest {
         has(Permission::Storage) && (has(Permission::Messages) || has(Permission::Outgoing))
     }
 
-    /// Check if plugin is compatible with current API version.
+    /// Check if plugin is compatible with current API version, and with this
+    /// Dexcord.
     pub fn is_compatible(&self, api_version: &str) -> bool {
+        if let Some(oldest) = &self.about.min_dexcord_version {
+            let this = semver::Version::parse(env!("CARGO_PKG_VERSION"));
+            let new_enough = semver::Version::parse(oldest)
+                .is_ok_and(|oldest| this.is_ok_and(|this| this >= oldest));
+            if !new_enough {
+                return false;
+            }
+        }
+
         let (Ok(api), Ok(min)) = (
             semver::Version::parse(api_version),
             semver::Version::parse(&self.min_api_version),

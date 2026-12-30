@@ -117,6 +117,7 @@ fn manifest(name: &str, capabilities: &[Capability]) -> PluginManifest {
         name: name.to_string(),
         version: "0.1.0".to_string(),
         description: "test".to_string(),
+        about: Default::default(),
         author: None,
         repository: None,
         capabilities: capabilities.to_vec(),
