@@ -60,6 +60,8 @@ This runs:
 
 **Never weaken, skip, or silence a check to make it pass.**
 
+So that the computer stays usable meanwhile, the script runs below normal priority with fewer compilers and tests at once than cargo would (it leaves two cores free and caps the number by free memory, but never runs fewer than two). `-FullSpeed` turns this off, as does running in CI; `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` set by you are kept.
+
 ### Continuous Integration
 
 GitHub Actions workflows under `.github/workflows/`. The Windows build jobs of CI and coverage keep compiled dependencies between runs with `Swatinem/rust-cache`; releases build from scratch:

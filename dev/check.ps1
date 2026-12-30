@@ -10,11 +10,17 @@ This script runs:
 4. cargo test --manifest-path dev/Cargo.toml (run tests in dev/, if any)
 
 All checks must pass. Never weaken, skip, or silence a check to make it pass.
+
+Outside CI it leaves room for the rest of the computer: it runs below normal
+priority, which cargo's programs inherit, and runs fewer of them at once.
+-FullSpeed turns this off. CARGO_BUILD_JOBS and RUST_TEST_THREADS, if set, are
+kept.
 #>
 
 param(
     [switch]$Verbose,
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$FullSpeed
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,9 +58,36 @@ function Invoke-Cargo {
     [pscustomobject]@{ Output = $output; ExitCode = $exitCode }
 }
 
+# How many compilers, linkers or tests to run at once: two cores stay free and
+# each gets about a gigabyte of the memory free now, but never fewer than two.
+function Get-Jobs {
+    $jobs = [Environment]::ProcessorCount - 2
+    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    if ($os) {
+        # FreePhysicalMemory is in KB.
+        $jobs = [Math]::Min($jobs, [int][Math]::Floor($os.FreePhysicalMemory / 1MB))
+    }
+    [Math]::Max(2, $jobs)
+}
+
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Definition | Split-Path -Parent
 Push-Location $repoRoot
+$shell = Get-Process -Id $PID
+$priority = $shell.PriorityClass
+$limited = @()
 try {
+    if (-not ($FullSpeed -or $env:CI)) {
+        $shell.PriorityClass = "BelowNormal"
+        $jobs = Get-Jobs
+        foreach ($name in "CARGO_BUILD_JOBS", "RUST_TEST_THREADS") {
+            if (-not (Test-Path "Env:$name")) {
+                Set-Item "Env:$name" $jobs
+                $limited += $name
+            }
+        }
+        Write-Host "Below normal priority, $jobs at a time, to leave the computer usable (-FullSpeed turns this off)"
+    }
+
     Write-Status "Dexcord Quality Gate"
     Write-Host "Repository: $repoRoot"
 
@@ -111,5 +144,10 @@ try {
     Write-Success "All quality checks passed!"
 }
 finally {
+    # The script may run in the user's own shell: leave it as it was.
+    foreach ($name in $limited) {
+        Remove-Item "Env:$name"
+    }
+    $shell.PriorityClass = $priority
     Pop-Location
 }
