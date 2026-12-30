@@ -21,6 +21,7 @@ name = "dexcord-keep-deleted"
 version = "0.2.0"
 description = "Deleted messages stay on screen, marked in red"
 main = "main.js"
+api = 2
 permissions = ["messages", "appearance"]
 ```
 
@@ -233,6 +234,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 
 | Field | Required | Default | Notes |
 |-------|----------|---------|-------|
+| `api` | No | `2` | Script plugins only: the [script API version](#api-versioning) the plugin is written for |
 | `name` | Yes | — | Unique identifier of letters, digits, `-` and `_`, at most 64; kebab-case recommended |
 | `version` | Yes | — | Semantic version, validated |
 | `description` | Yes | — | One line, at most 300 characters |
@@ -336,6 +338,10 @@ check_updates = true
 A repository that holds several plugins has one latest release, so their versions must move together.
 
 ### API Versioning
+
+Script plugins declare `api` (today `2`, also what a manifest without it means). A plugin written for another version is not loaded or installed, and the reason says which side needs the update. Within a version things are only added; removing a member, or changing what it does, makes a new version. Once Dexcord has releases, the version before keeps working for at least one of them.
+
+Component plugins declare a range of WIT versions instead:
 
 - The runtime ships WIT version `0.1.0` (`dexplugin::runtime::WIT_VERSION`).
 - `min_api_version` is inclusive: `api >= min_api_version`.

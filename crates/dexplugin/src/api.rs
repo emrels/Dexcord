@@ -6,6 +6,31 @@
 
 use crate::capability::Permission;
 
+/// The version of the API described here, as `api` in a manifest names it.
+/// Within a version things are only added: removing one, or changing what it
+/// does, makes a new version.
+pub const SCRIPT_API: u32 = 2;
+
+/// What a manifest without `api` is written for. It never moves.
+const ASSUMED_API: u32 = 2;
+
+/// Why a script plugin written for API `declared` cannot run here, if it
+/// cannot.
+pub fn refusal(declared: Option<u32>) -> Option<String> {
+    let wanted = declared.unwrap_or(ASSUMED_API);
+    if wanted == SCRIPT_API {
+        return None;
+    }
+    let advice = if wanted > SCRIPT_API {
+        "update Dexcord"
+    } else {
+        "the plugin needs an update"
+    };
+    Some(format!(
+        "written for script API {wanted}, this Dexcord has {SCRIPT_API}: {advice}"
+    ))
+}
+
 /// An event `dx.on` takes.
 #[derive(Debug, Clone, Copy)]
 pub struct Event {

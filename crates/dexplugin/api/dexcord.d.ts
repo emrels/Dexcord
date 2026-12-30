@@ -20,6 +20,7 @@
 //     license = "GPL-3.0-only"       # optional, as are title, authors,
 //                                    # homepage, tags and [metadata]
 //     main = "main.js"               # the file with the default export
+//     api = 2                        # the version of this file
 //     permissions = ["messages", "appearance"]
 //
 //     [settings.from]                # one table per setting, any number
