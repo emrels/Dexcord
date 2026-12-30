@@ -8,7 +8,7 @@ use crate::capability::{Capability, Permission};
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 
-pub use about::{About, Author};
+pub use about::{printable, About, Author};
 pub use directory::{load_plugins_from_dir, resolve_code_path, LoadedPlugin};
 use script::Declared;
 
@@ -119,9 +119,14 @@ impl PluginManifest {
         }
 
         let content = std::fs::read_to_string(&manifest_path)?;
-        let mut manifest: PluginManifest = toml::from_str(&content)?;
+        // A parse error quotes the file, which may hold anything.
+        let unread = |e: toml::de::Error| {
+            let lines: Vec<_> = e.to_string().lines().map(printable).collect();
+            DexError::plugin(format!("Manifest is not valid: {}", lines.join("\n")))
+        };
+        let mut manifest: PluginManifest = toml::from_str(&content).map_err(unread)?;
         manifest.take_permissions()?;
-        let declared: Declared = toml::from_str(&content)?;
+        let declared: Declared = toml::from_str(&content).map_err(unread)?;
         manifest.declare_settings(declared.settings)?;
         Ok(manifest)
     }
@@ -155,21 +160,27 @@ impl PluginManifest {
         // Validate semantic versions up front so compatibility checks are meaningful.
         if let Err(e) = semver::Version::parse(&self.version) {
             return Err(DexError::Plugin {
-                message: format!("Plugin version '{}' is not valid semver: {e}", self.version),
+                message: format!(
+                    "Plugin version '{}' is not valid semver: {e}",
+                    printable(&self.version)
+                ),
             });
         }
         if let Err(e) = semver::Version::parse(&self.min_api_version) {
             return Err(DexError::Plugin {
                 message: format!(
                     "min_api_version '{}' is not valid semver: {e}",
-                    self.min_api_version
+                    printable(&self.min_api_version)
                 ),
             });
         }
         if let Some(max) = &self.max_api_version {
             if let Err(e) = semver::Version::parse(max) {
                 return Err(DexError::Plugin {
-                    message: format!("max_api_version '{max}' is not valid semver: {e}"),
+                    message: format!(
+                        "max_api_version '{}' is not valid semver: {e}",
+                        printable(max)
+                    ),
                 });
             }
         }

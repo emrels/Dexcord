@@ -217,6 +217,13 @@ fn a_manifest_with_hostile_texts_is_refused() {
         format!("[metadata]\nbig = \"{long}\""),
         "[metadata]\nwhen = 2026-12-30".to_string(),
         "[metadata]\nwhen = [{ at = 10:00:00 }]".to_string(),
+        "title = \"a\\u200eb\"".to_string(),
+        "author = \"a\\u2028b\"".to_string(),
+        "long_description = \"seen\\rhidden\"".to_string(),
+        format!("changelog = \"{}\"", "\\n".repeat(8001)),
+        "entry = \"a\\u001b[2J::init\"".to_string(),
+        "[settings_schema]\ntype = \"object\"\n[settings_schema.properties.a]\ntype = \"string\"\ntitle = \"a\\nb\"".to_string(),
+        "[default_settings]\na = \"\\u001b[2J\"".to_string(),
     ];
     for case in cases {
         let shown: String = case.chars().take(80).collect();
@@ -235,4 +242,24 @@ fn a_refused_name_is_not_printed_as_it_is() {
     let manifest = PluginManifest::load_from_dir(dir.path()).unwrap();
     let why = manifest.validate().unwrap_err().to_string();
     assert!(!why.contains('\u{1b}'), "{why:?}");
+}
+
+#[test]
+fn an_unreadable_manifest_is_not_quoted_as_it_is() {
+    // A raw escape in the file, and an unknown field named with one.
+    let cases = [
+        "title = \"\u{1b}[2J\"",
+        "authors = [{ name = \"a\", \"\\u001b[2J\" = 1 }]",
+        "version = \"\\u001b[2J\"",
+    ];
+    for case in cases {
+        let why = described(case).unwrap_err().to_string();
+        assert!(!why.contains('\u{1b}'), "{why:?}");
+    }
+}
+
+#[test]
+fn long_texts_may_use_windows_line_endings() {
+    let manifest = described("long_description = \"a\\r\\nb\"").unwrap();
+    assert_eq!(manifest.about.long_description.as_deref(), Some("a\r\nb"));
 }

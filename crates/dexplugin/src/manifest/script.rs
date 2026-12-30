@@ -103,7 +103,8 @@ impl PluginManifest {
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
             if key.is_empty() || !key.chars().all(plain) {
                 return refuse(format!(
-                    "the setting name \"{key}\" may hold letters, digits, - and _"
+                    "the setting name \"{}\" may hold letters, digits, - and _",
+                    key.escape_debug()
                 ));
             }
             let title = setting.title.unwrap_or_else(|| key.clone());

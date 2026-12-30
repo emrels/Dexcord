@@ -285,7 +285,7 @@ min_dexcord_version = "0.1.0"
 emoji = "wave"
 ```
 
-These fields, `name`, `description` and `author` go to terminals and the screen: a manifest with control characters or characters that turn the reading direction in them is refused (line breaks and tabs are allowed in the two long texts). Web addresses are `http://` or `https://`, at most 300 characters.
+Every text of a manifest may go to a terminal or the screen, setting titles and defaults included: a manifest with control characters, line separators or characters that change the reading direction in them is refused (line breaks and tabs are allowed in the two long texts and in setting values). Web addresses are `http://` or `https://`, at most 300 characters.
 
 Keys come before the first `[table]` of a TOML file, or they belong to that table. `min_dexcord_version` and the rest of this section are stored and checked; `dexcli plugin info` and the menu do not show the new ones yet, and a plugin cannot read them yet.
 

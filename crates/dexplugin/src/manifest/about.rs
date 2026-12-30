@@ -54,10 +54,29 @@ pub struct Author {
     pub url: Option<String>,
 }
 
-/// Whether `c` would change how other text shows: a control character, or one
-/// that turns the reading direction around.
+/// Whether `c` would change how other text shows: a control character, one
+/// that ends a line, or one that changes the reading direction.
 fn disturbs(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061c}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
+}
+
+/// `text` with what would disturb a terminal written out, to print what a
+/// manifest or a setting holds. Line breaks are written out too.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| match disturbs(c) {
+            true => c.escape_default().to_string(),
+            false => c.to_string(),
+        })
+        .collect()
 }
 
 fn line(what: &str, text: &str, most: usize) -> Result<(), String> {
@@ -70,12 +89,35 @@ fn line(what: &str, text: &str, most: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn lines(what: &str, text: &str) -> Result<(), String> {
-    let kept: String = text
-        .chars()
-        .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
-        .collect();
-    line(what, &kept, MAX_TEXT)
+/// Like [`line`], but in several lines. A carriage return counts only before a
+/// line feed: alone it would let text overwrite a line.
+fn lines(what: &str, text: &str, most: usize) -> Result<(), String> {
+    if text.chars().count() > most {
+        return Err(format!("{what} is longer than {most} characters"));
+    }
+    let plain = text.replace("\r\n", "\n");
+    if plain.chars().any(|c| disturbs(c) && c != '\n' && c != '\t') {
+        return Err(format!("{what} holds a control character"));
+    }
+    Ok(())
+}
+
+/// The strings of a settings schema or of default values, its keys included.
+fn settings_texts(value: &Value) -> Result<(), String> {
+    let checked = |text: &str| lines("a setting's text", text, MAX_TEXT);
+    match value {
+        Value::String(text) => checked(text),
+        Value::Array(items) => items.iter().try_for_each(settings_texts),
+        Value::Object(object) => object.iter().try_for_each(|(key, value)| {
+            line("a setting's name", key, MAX_AUTHOR)?;
+            match (key.as_str(), value) {
+                // A name shown beside a control is one line.
+                ("title", Value::String(title)) => line("a setting's title", title, MAX_AUTHOR),
+                _ => settings_texts(value),
+            }
+        }),
+        _ => Ok(()),
+    }
 }
 
 fn address(what: &str, url: &str) -> Result<(), String> {
@@ -110,6 +152,19 @@ impl PluginManifest {
 
     fn texts(&self) -> Result<(), String> {
         line("the name", &self.name, MAX_NAME)?;
+        line("the entry", &self.entry, MAX_AUTHOR)?;
+        if let Some(main) = &self.main {
+            line("`main`", main, MAX_AUTHOR)?;
+        }
+        if let Some(file) = &self.wasm_file {
+            line("`wasm_file`", file, MAX_AUTHOR)?;
+        }
+        for value in [&self.settings_schema, &self.default_settings]
+            .into_iter()
+            .flatten()
+        {
+            settings_texts(value)?;
+        }
         line("the description", &self.description, MAX_LINE)?;
         if let Some(author) = &self.author {
             line("the author", author, MAX_AUTHOR)?;
@@ -122,7 +177,7 @@ impl PluginManifest {
             line("the title", title, MAX_NAME)?;
         }
         if let Some(text) = &about.long_description {
-            lines("the long description", text)?;
+            lines("the long description", text, MAX_TEXT)?;
         }
         if about.authors.len() > MAX_AUTHORS {
             return Err(format!("more than {MAX_AUTHORS} authors"));
@@ -154,7 +209,7 @@ impl PluginManifest {
             ));
         }
         if let Some(text) = &about.changelog {
-            lines("the changelog", text)?;
+            lines("the changelog", text, MAX_TEXT)?;
         }
         if let Some(version) = &about.min_dexcord_version {
             semver::Version::parse(version)
