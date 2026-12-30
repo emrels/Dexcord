@@ -23,6 +23,10 @@ description = "Deleted messages stay on screen, marked in red"
 main = "main.js"
 api = 2
 permissions = ["messages", "appearance"]
+
+[reasons]
+messages = "To hear of deletions and keep those messages on screen"
+appearance = "To mark the kept messages in red"
 ```
 
 ```js
@@ -58,6 +62,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read` or `outgoing` writes is thrown away |
+| `dx.permissions.has(name)` | none | Whether the plugin holds a permission; an optional one may have been refused |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
 | `dx.storage.get` / `set` / `delete` | `storage` | Values kept between runs. See below |
 
@@ -76,6 +81,17 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `storage` | low | keep data on this computer |
 
 Two combinations are warned of: `storage` with `messages.read` or `outgoing` (it could keep copies of messages), and `appearance` with `interface` (it could imitate Discord's warnings). Nothing asks you to accept them yet.
+
+A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions`, and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. Refusing an optional permission is not offered yet: today a plugin holds everything it lists, and `dx.permissions.has` is how it will tell.
+
+```toml
+permissions = ["messages.read"]
+optional_permissions = ["storage"]
+
+[reasons]
+"messages.read" = "To find the words you chose"
+storage = "To remember them between runs"
+```
 
 **A message on its way out**
 
@@ -235,6 +251,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | Field | Required | Default | Notes |
 |-------|----------|---------|-------|
 | `api` | No | `2` | Script plugins only: the [script API version](#api-versioning) the plugin is written for |
+| `permissions`, `optional_permissions`, `reasons` | No | — | Script plugins only: what they ask for and why; see [Script Plugins](#script-plugins) |
 | `name` | Yes | — | Unique identifier of letters, digits, `-` and `_`, at most 64; kebab-case recommended |
 | `version` | Yes | — | Semantic version, validated |
 | `description` | Yes | — | One line, at most 300 characters |

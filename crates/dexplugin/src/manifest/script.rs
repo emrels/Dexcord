@@ -73,7 +73,7 @@ impl PluginManifest {
             Err(DexError::plugin(format!("Plugin '{name}': {why}")))
         };
         let Some(main) = &self.main else {
-            if !self.permissions.is_empty() {
+            if !self.held().is_empty() || !self.reasons.is_empty() {
                 return refuse("permissions are for a plugin with `main`".to_string());
             }
             return Ok(());
@@ -87,22 +87,79 @@ impl PluginManifest {
             return refuse("a plugin with `main` lists permissions, not capabilities".to_string());
         }
         // Deletions are told to those that read messages: alone, the right to
-        // keep one could never be used.
-        if permission::allows(&self.permissions, Permission::MessagesKeep)
-            && !permission::allows(&self.permissions, Permission::MessagesRead)
-        {
+        // keep one could never be used. What is required cannot lean on what
+        // may be refused.
+        let held = self.held();
+        let lacks_reading = |permissions: &[Permission]| {
+            permission::allows(permissions, Permission::MessagesKeep)
+                && !permission::allows(permissions, Permission::MessagesRead)
+        };
+        if lacks_reading(&self.permissions) || lacks_reading(&held) {
             return refuse("\"messages.keep\" needs \"messages.read\" as well".to_string());
         }
-        for permission in &self.permissions {
-            match permission.capability() {
-                Some(capability) => self.capabilities.push(capability),
-                None => {
-                    return refuse(format!(
-                        "the permission \"{}\" is not available yet",
-                        permission.name()
-                    ));
-                }
+        if let Some(twice) = (self.optional_permissions.iter())
+            .find(|optional| permission::allows(&self.permissions, **optional))
+        {
+            return refuse(format!(
+                "the permission \"{}\" is both required and optional",
+                twice.name()
+            ));
+        }
+        for permission in &held {
+            if permission.capability().is_none() {
+                return refuse(format!(
+                    "the permission \"{}\" is not available yet",
+                    permission.name()
+                ));
             }
+        }
+        self.capabilities = held.iter().filter_map(|p| p.capability()).collect();
+        Ok(())
+    }
+
+    /// Everything it may use while the user refuses nothing: what it requires
+    /// and what it can do without.
+    pub fn held(&self) -> Vec<Permission> {
+        let mut held = self.permissions.clone();
+        held.extend(&self.optional_permissions);
+        held
+    }
+
+    /// The plugin as it runs once the user has refused `refused` of what it can
+    /// do without. What it requires stays.
+    pub fn without(&self, refused: &[Permission]) -> Self {
+        let mut manifest = self.clone();
+        manifest
+            .optional_permissions
+            .retain(|permission| !refused.contains(permission));
+        if manifest.main.is_some() {
+            manifest.capabilities = (manifest.held().iter())
+                .filter_map(|permission| permission.capability())
+                .collect();
+        }
+        manifest
+    }
+
+    /// Every permission a plugin asks for comes with its author's reason.
+    pub(super) fn check_reasons(&self) -> DexResult<()> {
+        let refuse = |why: String| {
+            let name = self.name.escape_debug();
+            Err(DexError::plugin(format!("Plugin '{name}': {why}")))
+        };
+        let held = self.held();
+        if let Some(silent) = (held.iter()).find(|p| !self.reasons.contains_key(p.name())) {
+            return refuse(format!(
+                "[reasons] does not say why it needs \"{}\"",
+                silent.name()
+            ));
+        }
+        if let Some(unasked) = (self.reasons.keys())
+            .find(|reason| !held.iter().any(|permission| permission.name() == *reason))
+        {
+            return refuse(format!(
+                "[reasons] explains \"{}\", which is not asked for",
+                unasked.escape_debug()
+            ));
         }
         Ok(())
     }

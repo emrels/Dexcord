@@ -95,3 +95,68 @@ fn keeping_cannot_be_asked_for_without_reading() {
         assert!(load(enough).is_ok(), "{enough}");
     }
 }
+
+/// The manifest of a script plugin with `rest` in it, loaded and validated.
+fn validated(rest: &str) -> dexcore::DexResult<dexplugin::manifest::PluginManifest> {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("dexcord-plugin.toml"),
+        format!(
+            "name = \"o\"\nversion = \"1.0.0\"\ndescription = \"d\"\nmain = \"main.js\"\n{rest}"
+        ),
+    )
+    .unwrap();
+    let manifest = dexplugin::manifest::PluginManifest::load_from_dir(dir.path())?;
+    manifest.validate()?;
+    Ok(manifest)
+}
+
+#[test]
+fn an_optional_permission_can_be_refused_and_a_required_one_cannot() {
+    use dexplugin::capability::Capability;
+    let manifest = validated(
+        "permissions = [\"appearance\"]\noptional_permissions = [\"storage\"]\n\
+         [reasons]\nappearance = \"a\"\nstorage = \"s\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        manifest.held(),
+        [Permission::Appearance, Permission::Storage]
+    );
+    assert_eq!(manifest.capabilities, [Capability::Ui, Capability::Storage]);
+
+    let refused = manifest.without(&[Permission::Storage, Permission::Appearance]);
+    assert_eq!(refused.held(), [Permission::Appearance]);
+    assert_eq!(refused.capabilities, [Capability::Ui]);
+}
+
+#[test]
+fn every_permission_has_its_author_s_reason() {
+    let long = "r".repeat(201);
+    for rest in [
+        "permissions = [\"storage\"]\n".to_string(),
+        "optional_permissions = [\"storage\"]\n".to_string(),
+        "[reasons]\nstorage = \"unasked\"\n".to_string(),
+        format!("permissions = [\"storage\"]\n[reasons]\nstorage = \"{long}\"\n"),
+        "permissions = [\"storage\"]\n[reasons]\nstorage = \"a\\nPermission:  none\"\n".to_string(),
+    ] {
+        assert!(validated(&rest).is_err(), "{rest}");
+    }
+}
+
+#[test]
+fn optional_permissions_cannot_contradict_the_required_ones() {
+    let reasons =
+        "[reasons]\nmessages = \"m\"\n\"messages.read\" = \"r\"\n\"messages.keep\" = \"k\"\n";
+    for (required, optional) in [
+        ("\"messages\"", "\"messages.read\""),
+        ("\"messages.read\"", "\"messages.read\""),
+        // What is required may not lean on what can be refused.
+        ("\"messages.keep\"", "\"messages.read\""),
+    ] {
+        let rest =
+            format!("permissions = [{required}]\noptional_permissions = [{optional}]\n{reasons}");
+        let why = validated(&rest).unwrap_err().to_string();
+        assert!(!why.contains("[reasons]"), "{required} {optional}: {why}");
+    }
+}

@@ -16,6 +16,8 @@ const MAX_NAME: usize = 64;
 const MAX_AUTHOR: usize = 100;
 /// Longest description and address.
 const MAX_LINE: usize = 300;
+/// Longest reason for a permission.
+const MAX_REASON: usize = 200;
 /// Longest long description and changelog.
 const MAX_TEXT: usize = 8000;
 /// Most authors and tags.
@@ -166,6 +168,9 @@ impl PluginManifest {
             settings_texts(value)?;
         }
         line("the description", &self.description, MAX_LINE)?;
+        for reason in self.reasons.values() {
+            line("a permission's reason", reason, MAX_REASON)?;
+        }
         if let Some(author) = &self.author {
             line("the author", author, MAX_AUTHOR)?;
         }

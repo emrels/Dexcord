@@ -268,6 +268,7 @@
     log: Object.freeze({ info: log(INFO), warn: log(WARN), error: log(ERROR) }),
     icons: Object.freeze({ replace: missing("icons.replace") }),
     ui: Object.freeze({ slot, menu: openMenu }),
+    permissions: Object.freeze({ has: (permission) => ask("permissions.has", { permission: String(permission) }) }),
     settings: Object.freeze({ get: (key) => ask("settings.get", { key: String(key) }) }),
     storage: Object.freeze({
       get: (key) => ask("storage.get", { key: String(key) }),

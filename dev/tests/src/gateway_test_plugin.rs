@@ -124,6 +124,8 @@ fn manifest(name: &str, capabilities: &[Capability]) -> PluginManifest {
         api: None,
         main: None,
         permissions: Vec::new(),
+        optional_permissions: Vec::new(),
+        reasons: Default::default(),
         entry: "init".to_string(),
         wasm_file: None,
         min_api_version: "0.1.0".to_string(),

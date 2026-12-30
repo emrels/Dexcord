@@ -42,7 +42,8 @@ pub fn new_plugin(folder: &Path, typed: bool) -> DexResult<String> {
     };
     let manifest = format!(
         "name = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"What this plugin does\"\n\
-         main = \"{main}\"\napi = {SCRIPT_API}\npermissions = [\"interface\"]\n"
+         main = \"{main}\"\napi = {SCRIPT_API}\npermissions = [\"interface\"]\n\n\
+         [reasons]\ninterface = \"To show its button in the title bar\"\n"
     );
     std::fs::create_dir_all(folder)?;
     for (file, content) in [
@@ -59,24 +60,31 @@ pub fn new_plugin(folder: &Path, typed: bool) -> DexResult<String> {
 /// What `plugin install` and `plugin info` say of what a script plugin asks
 /// for: each permission with its risk, the riskiest first, then the warnings.
 pub fn permission_lines(manifest: &PluginManifest) -> Vec<String> {
-    let asked = PERMISSIONS
+    let held = manifest.held();
+    let mut lines = Vec::new();
+    for entry in PERMISSIONS
         .iter()
-        .filter(|entry| manifest.permissions.contains(&entry.permission));
-    let mut lines: Vec<String> = asked
-        .map(|entry| {
-            let risk = match entry.risk {
-                RiskLevel::Low => "low",
-                RiskLevel::Medium => "medium",
-                RiskLevel::High => "high",
-                RiskLevel::Critical => "critical",
-            };
-            format!(
-                "Permission:  {} ({risk}): this plugin can {}",
-                entry.name, entry.tells
-            )
-        })
-        .collect();
-    let warned = permission::warnings(&manifest.permissions);
+        .filter(|entry| held.contains(&entry.permission))
+    {
+        let risk = match entry.risk {
+            RiskLevel::Low => "low",
+            RiskLevel::Medium => "medium",
+            RiskLevel::High => "high",
+            RiskLevel::Critical => "critical",
+        };
+        let optional = match manifest.optional_permissions.contains(&entry.permission) {
+            true => ", optional",
+            false => "",
+        };
+        lines.push(format!(
+            "Permission:  {} ({risk}{optional}): this plugin can {}",
+            entry.name, entry.tells
+        ));
+        if let Some(reason) = manifest.reasons.get(entry.name) {
+            lines.push(format!("             its author says: {reason}"));
+        }
+    }
+    let warned = permission::warnings(&held);
     lines.extend(warned.into_iter().map(|why| format!("Warning:     {why}")));
     lines
 }

@@ -9,6 +9,7 @@ use crate::capability::{Capability, Permission};
 use crate::permission;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub use about::{printable, About, Author};
 pub use directory::{load_plugins_from_dir, resolve_code_path, LoadedPlugin};
@@ -52,6 +53,14 @@ pub struct PluginManifest {
     /// What a script plugin asks for; its capabilities follow from these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions: Vec<Permission>,
+
+    /// What it can also do without: the user may refuse these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub optional_permissions: Vec<Permission>,
+
+    /// The author's reason for each permission, by its name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reasons: BTreeMap<String, String>,
 
     /// Entry point function (WASM export name)
     #[serde(default = "default_entry")]
@@ -218,6 +227,7 @@ impl PluginManifest {
             }
         }
 
+        self.check_reasons()?;
         self.check_texts()
     }
 
@@ -236,8 +246,8 @@ impl PluginManifest {
     /// Whether a script plugin could write what it reads of messages to its
     /// storage.
     pub fn may_keep_messages(&self) -> bool {
-        permission::sees_messages(&self.permissions)
-            && permission::allows(&self.permissions, Permission::Storage)
+        let held = self.held();
+        permission::sees_messages(&held) && permission::allows(&held, Permission::Storage)
     }
 
     /// Check if plugin is compatible with current API version, and with this

@@ -67,6 +67,12 @@ const MEMBERS: &[(&str, &str, &str, &str)] = &[
     ("ui.remove", "Interface", "slot(", "`dx.ui.slot("),
     ("ui.menu", "Interface", "menu(", "`dx.ui.menu("),
     ("ui.menu.close", "Interface", "menu(", "`dx.ui.menu("),
+    (
+        "permissions.has",
+        "Permissions",
+        "has(",
+        "`dx.permissions.has(",
+    ),
     ("settings.get", "Settings", "get<", "`dx.settings.get("),
     ("storage.get", "Storage", "get<", "`dx.storage.get`"),
     ("storage.set", "Storage", "set(", "`dx.storage.get` / `set`"),
