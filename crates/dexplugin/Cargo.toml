@@ -17,3 +17,4 @@ wasmtime = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
 semver = { workspace = true }
+sha2 = { workspace = true }

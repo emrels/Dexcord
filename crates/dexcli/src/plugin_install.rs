@@ -1,0 +1,133 @@
+//! Installing a plugin from a folder, removing it, and what is told of how it
+//! was installed.
+
+use dexcore::{DexError, DexResult};
+use dexplugin::manifest::{
+    is_plugin_name, printable, resolve_code_path, LoadedPlugin, PluginManifest,
+};
+use dexplugin::record::{InstallRecord, InstallRecords};
+use dexplugin::runtime::WIT_VERSION;
+use std::path::{Path, PathBuf};
+
+/// The manifest and code file of the plugin in `folder`, if it can be run.
+fn read(folder: &Path) -> DexResult<(PluginManifest, PathBuf)> {
+    let manifest = PluginManifest::load_from_dir(folder)?;
+    manifest.validate()?;
+    if !manifest.is_compatible(WIT_VERSION) {
+        return Err(DexError::plugin(format!(
+            "Plugin '{}' needs another API version or a newer Dexcord",
+            manifest.name
+        )));
+    }
+    let code = resolve_code_path(folder, &manifest).ok_or_else(|| {
+        DexError::plugin(match &manifest.main {
+            Some(main) => format!("No script file {main} found"),
+            None => "No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)".to_string(),
+        })
+    })?;
+    Ok((manifest, code))
+}
+
+/// Copy the plugin in `source` under `data_dir` and record what was installed.
+/// Returns the manifest of the installed copy. Nothing is left of a plugin that
+/// does not install.
+pub fn install_plugin(data_dir: &Path, source: &Path) -> DexResult<PluginManifest> {
+    let (manifest, code) = read(source)?;
+    let target = data_dir.join("plugins").join(&manifest.name);
+    if target.exists() {
+        return Err(DexError::plugin(format!(
+            "Plugin '{}' already installed. Use uninstall first.",
+            manifest.name
+        )));
+    }
+    // One of a plugin whose folder was deleted by hand.
+    let records = InstallRecords::new(data_dir);
+    records.remove(&manifest.name)?;
+
+    let copy = || -> DexResult<PluginManifest> {
+        std::fs::create_dir_all(&target)?;
+        std::fs::copy(
+            source.join("dexcord-plugin.toml"),
+            target.join("dexcord-plugin.toml"),
+        )?;
+        // A script is kept under its own name, a component as plugin.wasm.
+        let name = manifest.main.as_deref().unwrap_or("plugin.wasm");
+        std::fs::copy(&code, target.join(name))?;
+        // What is recorded and shown is read from the copy: the source may
+        // have changed since it was first read.
+        let (installed, _) = read(&target)?;
+        if installed.name != manifest.name {
+            return Err(DexError::plugin("the plugin changed while it was copied"));
+        }
+        let record = InstallRecord::new(source, &target, &installed)?;
+        records.save(&installed.name, &record)?;
+        Ok(installed)
+    };
+    let installed = copy();
+    if installed.is_err() {
+        if let Err(e) = std::fs::remove_dir_all(&target) {
+            tracing::warn!("Failed to remove {}: {e}", target.display());
+        }
+    }
+    installed
+}
+
+/// Remove an installed plugin's folder, and with it what it stored, and the
+/// record of its installation; its settings stay. Returns whether there was a
+/// folder.
+pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
+    // It names a folder to delete: nothing outside the plugins' own.
+    if !is_plugin_name(name) {
+        return Ok(false);
+    }
+    let folder = data_dir.join("plugins").join(name);
+    let installed = folder.is_dir();
+    if installed {
+        std::fs::remove_dir_all(folder)?;
+    }
+    InstallRecords::new(data_dir).remove(name)?;
+    Ok(installed)
+}
+
+/// What `plugin info` says of how `plugin` was installed.
+pub fn install_lines(data_dir: &Path, plugin: &LoadedPlugin) -> DexResult<Vec<String>> {
+    let name = &plugin.manifest.name;
+    let record = InstallRecords::new(data_dir).load(name)?;
+    // A record tells of the folder `install` made, not of another plugin of
+    // the same name, such as a built-in one.
+    let Some(record) = record.filter(|_| plugin.path == data_dir.join("plugins").join(name)) else {
+        return Ok(vec!["Installed:   not by Dexcord".to_string()]);
+    };
+    let changed = if record.changed(&plugin.path, &plugin.manifest) {
+        "yes: its manifest or code differs"
+    } else {
+        "no"
+    };
+    Ok(vec![
+        format!(
+            "Installed:   {} from {}",
+            day(record.installed),
+            printable(&record.source)
+        ),
+        format!("Changed:     {changed}"),
+    ])
+}
+
+/// The date `seconds` after 1970 falls on, in UTC, as `2026-12-30`.
+fn day(seconds: u64) -> String {
+    // Howard Hinnant's civil_from_days, for years that start in March.
+    let days = seconds / 86_400 + 719_468;
+    let era = days / 146_097;
+    let of_era = days % 146_097;
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_based = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * march_based + 2) / 5 + 1;
+    let month = if march_based < 10 {
+        march_based + 3
+    } else {
+        march_based - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}

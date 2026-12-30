@@ -6,18 +6,6 @@ use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest, API_DEFI
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Remove an installed plugin's folder, and with it what it stored; its
-/// settings stay. Returns whether there was one.
-pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
-    // It names a folder to delete: nothing outside the plugins' own.
-    let folder = data_dir.join("plugins").join(name);
-    if !is_plugin_name(name) || !folder.is_dir() {
-        return Ok(false);
-    }
-    std::fs::remove_dir_all(folder)?;
-    Ok(true)
-}
-
 /// Write a new script plugin into `folder`, which must not exist yet and whose
 /// name becomes the plugin's, in TypeScript if `typed`. Returns that name.
 pub fn new_plugin(folder: &Path, typed: bool) -> DexResult<String> {

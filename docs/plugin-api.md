@@ -224,7 +224,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `repository` | No | — | Web address; a GitHub one enables the [update check](#update-check) |
 | `capabilities` | No | `[]` | Serde kebab-case capability names: `gateway`, `rest`, `ui`, `native`, `http`, `storage`, `timers`, `web-socket` (the WIT interface name remains `websocket`) |
 | `entry` | No | `"init"` | Runtime uses the final `::` segment as the WIT export name (`"my_plugin::init"` → `"init"`) |
-| `wasm_file` | No | — | Optional explicit component file name; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
+| `wasm_file` | No | — | Optional explicit component file name, in the plugin's folder; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
 | `min_api_version` | No | `"0.1.0"` | Inclusive lower bound (`api >= min`) |
 | `max_api_version` | No | — | Optional exclusive upper bound (`api < max`) |
 | `enabled_by_default` | No | `true` | Auto-enable on install |
@@ -563,7 +563,7 @@ The intended flow is:
 
 1. Build a Component Model `.wasm` file
 2. Publish a release containing `dexcord-plugin.toml` and the `.wasm`
-3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies the manifest and component to the plugins data directory. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
+3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies the manifest and component to the plugins data directory, and records in `plugin-records/` where it came from, when, what it asked for and a hash of the two files, which `dexcli plugin info` shows. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
 4. Dexcord validates manifest, capabilities, and compatibility
 
 `dexcli plugin updates` asks GitHub for newer releases of installed plugins; it only reports them.
