@@ -1,4 +1,4 @@
-//! `check` and `status`: what there is, without changing anything.
+//! `check` and `status`: what there is.
 
 use dexcli::open_plugin_loader;
 use dexcore::{DexConfig, DexResult};
