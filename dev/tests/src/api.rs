@@ -41,7 +41,6 @@ fn the_definition_declares_the_events_of_the_table() {
             comment.contains(&format!("Permission: `{permission}`")),
             "{name} is declared without its permission: {comment}"
         );
-        assert!(GUIDE.contains(name.as_str()), "the guide leaves out {name}");
     }
 }
 
@@ -57,6 +56,96 @@ fn the_prelude_asks_only_for_listed_requests() {
     let listed: BTreeSet<&str> = REQUESTS.iter().map(|request| request.name).collect();
     assert_eq!(asked, listed);
     assert!(request_named("fetch").is_none());
+}
+
+/// Each request but `subscribe`, with the member that makes it: where the
+/// definition declares it and how the guide's table writes it.
+const MEMBERS: &[(&str, &str, &str, &str)] = &[
+    ("style.add", "Dexcord", "style(", "`dx.style("),
+    ("style.remove", "Dexcord", "style(", "`dx.style("),
+    ("ui.slot", "Interface", "slot(", "`dx.ui.slot("),
+    ("ui.remove", "Interface", "slot(", "`dx.ui.slot("),
+    ("ui.menu", "Interface", "menu(", "`dx.ui.menu("),
+    ("ui.menu.close", "Interface", "menu(", "`dx.ui.menu("),
+    ("settings.get", "Settings", "get<", "`dx.settings.get("),
+    ("storage.get", "Storage", "get<", "`dx.storage.get`"),
+    ("storage.set", "Storage", "set(", "`dx.storage.get` / `set`"),
+    ("storage.delete", "Storage", "delete(", "/ `delete`"),
+    ("log", "Log", "info(", "`dx.log.info`"),
+];
+
+/// The comment above `member` of `interface` in the definition.
+fn comment_of(interface: &str, member: &str) -> String {
+    let opening = format!("export interface {interface} ");
+    let mut lines = API_DEFINITION
+        .lines()
+        .skip_while(|line| !line.starts_with(&opening));
+    assert!(lines.next().is_some(), "there is no interface {interface}");
+    let mut comment = String::new();
+    for line in lines.take_while(|line| *line != "}") {
+        let line = line.trim();
+        if line.starts_with("/**") || line.starts_with('*') {
+            comment.push_str(line);
+            comment.push(' ');
+        } else if line.starts_with(member) || line.starts_with(&format!("readonly {member}")) {
+            return comment;
+        } else {
+            comment.clear();
+        }
+    }
+    panic!("{interface} has no member {member}");
+}
+
+/// The permission column of the guide's row for `written`.
+fn guide_permission(written: &str) -> &'static str {
+    let row = GUIDE
+        .lines()
+        .find(|line| line.starts_with('|') && line.contains(written))
+        .unwrap_or_else(|| panic!("the guide's table has no row for {written}"));
+    // A `\|` inside a cell does not end it.
+    let row = row.replace("\\|", " ");
+    row.split('|').nth(2).unwrap().trim().to_string().leak()
+}
+
+#[test]
+fn each_member_states_the_permission_the_table_asks_for() {
+    let named: BTreeSet<&str> = MEMBERS.iter().map(|member| member.0).collect();
+    let listed: BTreeSet<&str> = REQUESTS
+        .iter()
+        .map(|request| request.name)
+        .filter(|name| *name != "subscribe")
+        .collect();
+    assert_eq!(named, listed);
+
+    for (name, interface, member, written) in MEMBERS {
+        let comment = comment_of(interface, member);
+        match request_named(name).unwrap().permission {
+            Some(permission) => {
+                let permission = permission.name();
+                assert!(
+                    comment.contains(&format!("Permission: `{permission}`")),
+                    "{interface}.{member} is declared without {permission}: {comment}"
+                );
+                assert_eq!(
+                    guide_permission(written),
+                    format!("`{permission}`"),
+                    "{name}"
+                );
+            }
+            None => {
+                assert!(!comment.contains("Permission:"), "{name}: {comment}");
+                assert_eq!(guide_permission(written), "none", "{name}");
+            }
+        }
+    }
+    for event in EVENTS {
+        let written = match event.name {
+            "messageSend" => "`dx.on(\"messageSend\"",
+            name => name,
+        };
+        let permission = format!("`{}`", event.permission.name());
+        assert_eq!(guide_permission(written), permission, "{}", event.name);
+    }
 }
 
 #[test]
