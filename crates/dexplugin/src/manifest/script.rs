@@ -1,7 +1,8 @@
 //! What only a script plugin's manifest says: its file, its permissions and
 //! its settings.
 
-use super::PluginManifest;
+use super::{printable, PluginManifest};
+use crate::api;
 use crate::capability::Permission;
 use crate::permission;
 use crate::settings::validate_against_schema;
@@ -17,6 +18,27 @@ const MAX_SETTINGS: usize = 12;
 /// Longest title and text default of a setting, in characters.
 const MAX_TITLE: usize = 100;
 const MAX_DEFAULT: usize = 1000;
+
+/// What is read of a manifest before the rest of it is.
+#[derive(Deserialize)]
+pub(super) struct Written {
+    #[serde(default)]
+    name: String,
+    main: Option<String>,
+    api: Option<u32>,
+}
+
+impl Written {
+    pub(super) fn check_api(&self) -> DexResult<()> {
+        match self.main.as_ref().and_then(|_| api::refusal(self.api)) {
+            Some(why) => {
+                let name = printable(&self.name);
+                Err(DexError::plugin(format!("Plugin '{name}': {why}")))
+            }
+            None => Ok(()),
+        }
+    }
+}
 
 /// The `[settings.<key>]` tables of a script plugin's manifest.
 #[derive(Deserialize)]

@@ -4,6 +4,7 @@ mod about;
 mod directory;
 mod script;
 
+use crate::api;
 use crate::capability::{Capability, Permission};
 use crate::permission;
 use dexcore::{DexError, DexResult};
@@ -43,6 +44,10 @@ pub struct PluginManifest {
     /// WebAssembly component.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main: Option<String>,
+
+    /// The script API version a script plugin is written for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<u32>,
 
     /// What a script plugin asks for; its capabilities follow from these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -125,6 +130,10 @@ impl PluginManifest {
             let lines: Vec<_> = e.to_string().lines().map(printable).collect();
             DexError::plugin(format!("Manifest is not valid: {}", lines.join("\n")))
         };
+        // Another API version may have permissions and settings this one cannot
+        // read: say so before reading them.
+        let written: script::Written = toml::from_str(&content).map_err(unread)?;
+        written.check_api()?;
         let mut manifest: PluginManifest = toml::from_str(&content).map_err(unread)?;
         manifest.take_permissions()?;
         let declared: Declared = toml::from_str(&content).map_err(unread)?;
@@ -153,6 +162,20 @@ impl PluginManifest {
                     "`wasm_file` is a file in the plugin's folder",
                 ));
             }
+        }
+
+        match (&self.main, self.api) {
+            (Some(_), declared) => {
+                if let Some(why) = api::refusal(declared) {
+                    return Err(DexError::plugin(format!("Plugin '{}': {why}", self.name)));
+                }
+            }
+            (None, Some(_)) => {
+                return Err(DexError::plugin(
+                    "`api` is for a plugin with `main`; a component has min_api_version",
+                ));
+            }
+            (None, None) => {}
         }
 
         if self.version.is_empty() {

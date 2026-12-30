@@ -15,6 +15,7 @@ fn manifest(name: &str, capabilities: &[Capability], entry: &str) -> PluginManif
         author: None,
         repository: None,
         capabilities: capabilities.to_vec(),
+        api: None,
         main: None,
         permissions: Vec::new(),
         entry: entry.to_string(),

@@ -1,6 +1,7 @@
 //! Plugin discovery shared by the CLI commands.
 
 use dexcore::{DexError, DexResult};
+use dexplugin::api::SCRIPT_API;
 use dexplugin::capability::RiskLevel;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest, API_DEFINITION};
@@ -41,7 +42,7 @@ pub fn new_plugin(folder: &Path, typed: bool) -> DexResult<String> {
     };
     let manifest = format!(
         "name = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"What this plugin does\"\n\
-         main = \"{main}\"\npermissions = [\"interface\"]\n"
+         main = \"{main}\"\napi = {SCRIPT_API}\npermissions = [\"interface\"]\n"
     );
     std::fs::create_dir_all(folder)?;
     for (file, content) in [

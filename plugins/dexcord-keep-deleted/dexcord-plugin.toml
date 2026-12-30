@@ -4,5 +4,6 @@ description = "Deleted messages stay on screen, marked in red"
 author = "Dexcord Team"
 repository = "https://github.com/emrels/Dexcord"
 main = "main.js"
+api = 2
 permissions = ["messages", "appearance"]
 enabled_by_default = false

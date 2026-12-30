@@ -1,7 +1,7 @@
 //! The API's table against what else states the API: the definition plugin
 //! authors read, the engine's prelude and the guide.
 
-use dexplugin::api::{event_named, request_named, EVENTS, REQUESTS};
+use dexplugin::api::{event_named, refusal, request_named, EVENTS, REQUESTS, SCRIPT_API};
 use dexplugin::manifest::API_DEFINITION;
 use std::collections::BTreeSet;
 
@@ -162,5 +162,41 @@ fn the_definition_names_every_permission_of_the_table() {
             permission.name()
         );
         assert!(permission.capability().is_some());
+    }
+}
+
+#[test]
+fn a_plugin_for_another_api_version_is_refused_with_the_reason() {
+    let first = format!("// Dexcord plugin API, version {SCRIPT_API}.");
+    assert_eq!(API_DEFINITION.lines().next(), Some(first.as_str()));
+    assert_eq!(refusal(None), None);
+    assert_eq!(refusal(Some(SCRIPT_API)), None);
+    assert!(refusal(Some(SCRIPT_API + 1))
+        .unwrap()
+        .contains("update Dexcord"));
+    assert!(refusal(Some(1)).unwrap().contains("plugin needs an update"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let validated = |rest: &str| {
+        std::fs::write(
+            dir.path().join("dexcord-plugin.toml"),
+            format!("name = \"v\"\nversion = \"1.0.0\"\ndescription = \"d\"\n{rest}"),
+        )
+        .unwrap();
+        dexplugin::manifest::PluginManifest::load_from_dir(dir.path())?.validate()
+    };
+    assert!(validated("main = \"main.js\"\napi = 2\n").is_ok());
+    let newer = validated("main = \"main.js\"\napi = 3\n").unwrap_err();
+    assert!(newer.to_string().contains("script API 3"), "{newer}");
+    assert!(validated("api = 2\n").is_err());
+
+    // The reason is the version, not what this one cannot read of the rest.
+    for rest in [
+        "permissions = [\"presence\"]\n",
+        "permissions = [\"network\"]\n",
+        "[settings.a]\ntype = \"color\"\ndefault = \"\"\n",
+    ] {
+        let why = validated(&format!("main = \"main.js\"\napi = 3\n{rest}")).unwrap_err();
+        assert!(why.to_string().contains("update Dexcord"), "{why}");
     }
 }

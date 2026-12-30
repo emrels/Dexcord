@@ -91,6 +91,7 @@ async fn interceptor(capability: Capability, wat: &str) -> PluginProxyIntercepto
             author: None,
             repository: None,
             capabilities: vec![capability],
+            api: None,
             main: None,
             permissions: Vec::new(),
             entry: "init".into(),
