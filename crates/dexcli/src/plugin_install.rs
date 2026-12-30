@@ -7,6 +7,7 @@ use dexplugin::manifest::{
     is_plugin_name, printable, resolve_code_path, LoadedPlugin, PluginManifest,
 };
 use dexplugin::order::Order;
+use dexplugin::package;
 use dexplugin::record::{InstallRecord, InstallRecords};
 use dexplugin::runtime::WIT_VERSION;
 use std::path::{Path, PathBuf};
@@ -58,6 +59,13 @@ pub fn install_plugin(data_dir: &Path, source: &Path) -> DexResult<PluginManifes
         // A script is kept under its own name, a component as plugin.wasm.
         let name = manifest.main.as_deref().unwrap_or("plugin.wasm");
         std::fs::copy(&code, target.join(name))?;
+        for (module, content) in package::modules(source, &manifest)? {
+            let file = target.join(module);
+            if let Some(folder) = file.parent() {
+                std::fs::create_dir_all(folder)?;
+            }
+            std::fs::write(file, content)?;
+        }
         // What is recorded and shown is read from the copy: the source may
         // have changed since it was first read.
         let (installed, _) = read(&target)?;

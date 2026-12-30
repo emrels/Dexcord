@@ -30,6 +30,7 @@ fn plugin(folder: &Path, source: &str) -> LoadedPlugin {
         manifest: manifest(r#""storage""#, "").unwrap(),
         path: folder.to_path_buf(),
         code: source.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     }

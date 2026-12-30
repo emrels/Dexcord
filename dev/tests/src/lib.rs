@@ -76,6 +76,7 @@ mod permission;
 #[cfg(test)]
 mod plugin_order;
 #[cfg(test)]
+mod plugin_package;
 mod plugin_panels;
 #[cfg(test)]
 mod plugin_privacy;

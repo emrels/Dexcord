@@ -5,6 +5,7 @@ use super::host::{log_line, now_millis, truncate_message};
 use super::{PluginState, SCRIPT_ENGINE_FILE, SCRIPT_ENGINE_VARIABLE};
 use crate::script::Effect;
 use dexcore::{DexError, DexResult};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use wasmtime::component::{Component, Linker};
@@ -64,11 +65,12 @@ pub(super) fn linker(engine: &Engine) -> DexResult<Linker<PluginState>> {
     Ok(linker)
 }
 
-/// The JavaScript a script's TypeScript comes to.
+/// The JavaScript the TypeScript of `file` comes to.
 async fn strip_types(
     store: &mut Store<PluginState>,
     instance: &wasmtime::component::Instance,
     name: &str,
+    file: &str,
     source: String,
 ) -> DexResult<String> {
     let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
@@ -83,33 +85,38 @@ async fn strip_types(
     stripped.map_err(|why| {
         // None of the file has run, so this holds only what is written in it.
         let why = truncate_message(&why).escape_debug().to_string();
-        DexError::plugin(format!("Plugin '{name}' did not start: {why}"))
+        DexError::plugin(format!("Plugin '{name}' did not start: {file}: {why}"))
     })
 }
 
-/// Run a script plugin's file, which registers its handlers and rules.
+/// Run a script plugin's `main` file, which registers its handlers and rules.
+/// `files` holds it and what it can import.
 pub(super) async fn load_script(
     store: &mut Store<PluginState>,
     instance: &wasmtime::component::Instance,
     name: &str,
-    source: String,
-    typed: bool,
+    main: String,
+    files: BTreeMap<String, String>,
 ) -> DexResult<()> {
     let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
     let left = store.get_fuel().map_err(failed)?;
     store
         .set_fuel(left.saturating_add(LOAD_FUEL))
         .map_err(failed)?;
-    let source = if typed {
-        strip_types(store, instance, name, source).await?
-    } else {
-        source
-    };
+    let mut stripped = Vec::with_capacity(files.len());
+    for (file, source) in files {
+        let source = if file.ends_with(".ts") {
+            strip_types(store, instance, name, &file, source).await?
+        } else {
+            source
+        };
+        stripped.push((file, source));
+    }
     let load = instance
-        .get_typed_func::<(String,), (String,)>(&mut *store, "load")
+        .get_typed_func::<(String, Vec<(String, String)>), (String,)>(&mut *store, "load")
         .map_err(failed)?;
     let (why,) = load
-        .call_async(&mut *store, (source,))
+        .call_async(&mut *store, (main, stripped))
         .await
         .map_err(failed)?;
     load.post_return_async(&mut *store).await.map_err(failed)?;

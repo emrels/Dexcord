@@ -58,7 +58,7 @@ pub struct Author {
 
 /// Whether `c` would change how other text shows: a control character, one
 /// that ends a line, or one that changes the reading direction.
-fn disturbs(c: char) -> bool {
+pub(crate) fn disturbs(c: char) -> bool {
     c.is_control()
         || matches!(
             c,

@@ -11,6 +11,7 @@ use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub(crate) use about::disturbs;
 pub use about::{printable, About, Author};
 pub use directory::{load_plugins_from_dir, resolve_code_path, LoadedPlugin};
 use script::Declared;

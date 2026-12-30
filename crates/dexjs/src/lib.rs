@@ -3,7 +3,9 @@
 
 use rquickjs::{Context, Ctx, Function, Module, Object, Persistent, Runtime, Value};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
+mod modules;
 mod typescript;
 mod wasi;
 
@@ -33,8 +35,8 @@ impl Guest for Engine {
         typescript::strip(source)
     }
 
-    fn load(source: String) -> String {
-        match start(source) {
+    fn load(main: String, files: Vec<(String, String)>) -> String {
+        match start(main, files.into_iter().collect()) {
             Ok(loaded) => {
                 LOADED.with(|slot| *slot.borrow_mut() = Some(loaded));
                 String::new()
@@ -62,13 +64,15 @@ impl Guest for Engine {
     }
 }
 
-fn start(source: String) -> Result<Loaded, String> {
+fn start(main: String, files: BTreeMap<String, String>) -> Result<Loaded, String> {
+    let source = files.get(&main).cloned().ok_or("there is no main file")?;
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
+    modules::provide(&runtime, files);
     runtime.set_memory_limit(MEMORY);
     runtime.set_max_stack_size(STACK);
     let context = Context::full(&runtime).map_err(|e| e.to_string())?;
     let dispatch = context.with(|ctx| {
-        let dispatch = run(&ctx, source).map_err(|error| describe(&ctx, error))?;
+        let dispatch = run(&ctx, main, source).map_err(|error| describe(&ctx, error))?;
         run_jobs(&ctx);
         Ok::<_, String>(dispatch)
     })?;
@@ -79,13 +83,18 @@ fn start(source: String) -> Result<Loaded, String> {
     })
 }
 
-/// Evaluate the plugin's module and hand its default export the `dx` object.
-fn run<'js>(ctx: &Ctx<'js>, source: String) -> rquickjs::Result<Persistent<Function<'static>>> {
+/// Evaluate the plugin's main module and hand its default export the `dx`
+/// object.
+fn run<'js>(
+    ctx: &Ctx<'js>,
+    main: String,
+    source: String,
+) -> rquickjs::Result<Persistent<Function<'static>>> {
     let prepare: Function = ctx.eval(include_str!("prelude.js"))?;
     let ask = Function::new(ctx.clone(), |request: String| host(&request))?;
     let parts: Object = prepare.call((ask,))?;
 
-    let (module, evaluated) = Module::declare(ctx.clone(), "plugin", source)?.eval()?;
+    let (module, evaluated) = Module::declare(ctx.clone(), main, source)?.eval()?;
     evaluated.finish::<()>()?;
     let plugin: Function = module.get("default")?;
     let returned: Value = plugin.call((parts.get::<_, Object>("dx")?,))?;

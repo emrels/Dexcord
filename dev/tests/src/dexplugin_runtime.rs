@@ -36,6 +36,7 @@ fn loaded(name: &str, capabilities: &[Capability], wat: &str) -> LoadedPlugin {
         manifest: manifest(name, capabilities, "init"),
         path: std::path::PathBuf::from("."),
         code: wat.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: Uuid::new_v4(),
     }

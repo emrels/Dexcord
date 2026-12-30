@@ -36,9 +36,10 @@ const MAX_MESSAGE: usize = 64 * 1024;
 /// What a script plugin is running with.
 #[derive(Debug, Clone)]
 pub(crate) struct Script {
-    pub(crate) source: String,
-    /// Whether the file is TypeScript.
-    pub(crate) typed: bool,
+    /// The file that runs, by its path in the plugin's folder.
+    pub(crate) main: String,
+    /// It and the files it can import, by those paths.
+    pub(crate) files: BTreeMap<String, String>,
     permissions: Vec<Permission>,
     /// Its settings, as the types its manifest declares.
     settings: Map<String, Value>,
@@ -132,15 +133,15 @@ pub(crate) enum Effect {
 
 impl Script {
     pub(crate) fn new(
-        source: String,
-        typed: bool,
+        main: String,
+        files: BTreeMap<String, String>,
         permissions: Vec<Permission>,
         settings: Map<String, Value>,
         storage: Storage,
     ) -> Self {
         Self {
-            source,
-            typed,
+            main,
+            files,
             permissions,
             settings,
             storage,
@@ -155,8 +156,8 @@ impl Script {
     /// The same plugin with nothing done yet, for a restart.
     pub(crate) fn fresh(&self) -> Self {
         let mut fresh = Self::new(
-            self.source.clone(),
-            self.typed,
+            self.main.clone(),
+            self.files.clone(),
             self.permissions.clone(),
             self.settings.clone(),
             self.storage.clone(),

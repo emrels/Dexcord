@@ -107,6 +107,7 @@ async fn interceptor(capability: Capability, wat: &str) -> PluginProxyIntercepto
         },
         path: ".".into(),
         code: wat.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

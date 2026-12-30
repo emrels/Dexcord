@@ -2,6 +2,7 @@
 
 use super::PluginManifest;
 use dexcore::DexResult;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -12,6 +13,8 @@ pub struct LoadedPlugin {
     pub path: PathBuf,
     /// The component, or the source of a script plugin.
     pub code: Vec<u8>,
+    /// The script files that one can import, by their path in the folder.
+    pub modules: BTreeMap<String, Vec<u8>>,
     pub enabled: bool,
     pub instance_id: Uuid,
 }
@@ -75,10 +78,19 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
                     }
                 };
 
+                let modules = match crate::package::modules(&path, &manifest) {
+                    Ok(modules) => modules,
+                    Err(e) => {
+                        tracing::warn!("Failed to read plugin {}: {}", manifest.name, e);
+                        continue;
+                    }
+                };
+
                 let loaded = LoadedPlugin {
                     manifest,
                     path,
                     code,
+                    modules,
                     enabled: true, // Default to enabled for direct loading
                     instance_id: Uuid::new_v4(),
                 };

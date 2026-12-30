@@ -4,6 +4,7 @@
 
 use crate::capability::{Capability, Permission};
 use crate::manifest::{is_plugin_name, resolve_code_path, PluginManifest};
+use crate::package;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -55,16 +56,23 @@ impl InstallRecord {
 }
 
 /// SHA-256, in hexadecimal, of what Dexcord runs of the plugin in `folder`: its
-/// manifest and its code. What a plugin stores is not part of it.
+/// manifest, its code and the files that code can import. What a plugin stores
+/// is not part of it.
 pub fn content_hash(folder: &Path, manifest: &PluginManifest) -> DexResult<String> {
     let code = resolve_code_path(folder, manifest)
         .ok_or_else(|| DexError::plugin(format!("No code in {}", folder.display())))?;
     let mut hash = Sha256::new();
-    for file in [folder.join("dexcord-plugin.toml"), code] {
-        let content = std::fs::read(file)?;
-        // The length first, so that no two pairs of files read alike.
+    // The length first, so that no two sets of files read alike.
+    let mut add = |content: &[u8]| {
         hash.update((content.len() as u64).to_le_bytes());
-        hash.update(&content);
+        hash.update(content);
+    };
+    for file in [folder.join("dexcord-plugin.toml"), code] {
+        add(&std::fs::read(file)?);
+    }
+    for (name, content) in package::modules(folder, manifest)? {
+        add(name.as_bytes());
+        add(&content);
     }
     Ok(hash
         .finalize()

@@ -142,6 +142,7 @@ fn loaded(name: &str, capabilities: &[Capability], wat: &str) -> LoadedPlugin {
         manifest: manifest(name, capabilities),
         path: PathBuf::from("."),
         code: wat.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: Uuid::new_v4(),
     }
@@ -267,6 +268,7 @@ async fn gateway_test_plugin_component_modifies_and_suppresses_c2s_frames() {
         manifest,
         path: PathBuf::from(&component_path),
         code: wasm_bytes,
+        modules: Default::default(),
         enabled: true,
         instance_id: Uuid::new_v4(),
     };
@@ -357,6 +359,7 @@ async fn logger_plugin_component_loads_and_handles_gateway_frames() {
         manifest,
         path: PathBuf::from(&component_path),
         code: wasm_bytes,
+        modules: Default::default(),
         enabled: true,
         instance_id: Uuid::new_v4(),
     };

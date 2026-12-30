@@ -3,6 +3,7 @@
     "strict": true,
     "noEmit": true,
     "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "target": "ES2022",
     "lib": ["ES2022"],
