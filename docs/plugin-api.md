@@ -58,9 +58,12 @@ With a build from source, build the engine once first (**Running one**, below). 
 |--------|------------|-------|
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep` (without it, it throws and Dexcord logs that); it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
+| `dx.on("stop", handler)` | none | Just before the plugin is switched off or restarted. See [Stopping](#stopping) |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
+| `dx.setTimeout(run, ms)` | none | Run once, later. See [Timers](#timers) below |
+| `dx.setInterval(run, ms)` | none | Run again and again until removed |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read` or `outgoing` writes is thrown away |
 | `dx.permissions.has(name)` | none | Whether the plugin holds a permission; an optional one may have been refused |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
@@ -137,6 +140,29 @@ dx.storage.delete("old");
 
 `get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin uninstall` deletes them with the folder, so a plugin updated by uninstalling and installing starts empty. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages.read` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message.
 
+#### Timers
+
+```js
+export default (dx) => {
+  const every = dx.setInterval(() => dx.log.info("a minute passed"), 60_000);
+  dx.setTimeout(() => every.remove(), 3_600_000);
+};
+```
+
+A timer takes from 1000 milliseconds (a second) to 86400000 (a day); anything else throws, as does a seventeenth timer at once. Both return a subscription whose `remove()` cancels it. Timers that fall due together run in one call, which shares one instruction budget, and a plugin is called for them at most once a second, so a run can be late; runs missed while the plugin was busy are not made up. A handler that throws is logged and the others still run; one that runs out of the budget restarts the plugin, and its timers with it. After a call of the plugin has failed, its timers wait a minute. Timers live only while the plugin runs: they are gone when it is switched off or reloads, and when Dexcord closes. A menu cannot be opened from one, that takes a press. No permission is needed.
+
+#### Stopping
+
+```js
+export default (dx) => {
+  let presses = dx.storage.get("presses") ?? 0;
+  dx.ui.slot("titleBar", () => ({ type: "button", label: "Count", onPress: () => presses++ }));
+  dx.on("stop", () => dx.storage.set("presses", presses));
+};
+```
+
+The `stop` handler runs when the user switches the plugin off, and before it starts again because its settings, files or permissions changed; what it saves is there for the plugin that follows. It is **not** called when something the plugin could do has been taken from it, when it is uninstalled or has failed, or when Discord or Dexcord closes, so save what matters as it happens and treat `stop` as a last chance. It has the budget of any call and nothing runs after it. If the new version then cannot start, the old one is started over. No permission is needed (saving takes `storage`).
+
 **A button in the title bar or the message box**
 
 ```js
@@ -197,7 +223,7 @@ Apart from the message fields, using one throws an error.
 - A plugin never sees a Gateway frame or changes one. Dexcord reads the frame, calls the handlers with the fields of the event, and drops a deletion itself when one of them kept the message.
 - Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, or when it throws, which only rejects its promise: what it asked before that stands. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
 - With several plugins, they are called in turn, in the order of their names: once one has kept a message, those after it are not told of that deletion; a message one has changed reaches the next as changed, and one it cancelled reaches no other.
-- Only the file named by `main` is read. It cannot `import` another, and it has no files, network, environment or timers.
+- Only the file named by `main` is read. It cannot `import` another, and it has no files, network or environment.
 
 **TypeScript**: a `main` ending in `.ts` runs as it is, with no build step. The engine blanks the types out inside the sandbox, so an error names the line and column of your own file (a mistake in the TypeScript is logged even for a plugin whose other reasons are hidden). Nothing is type-checked there; your editor does that with the `tsconfig.json` of `plugin new --typescript`. Only syntax that is nothing but a type can be used: `enum`, `namespace` with values and constructor parameter properties are refused, and an import of types is written `import type { … }`, not `import { type … }`.
 
@@ -214,9 +240,9 @@ Apart from the message fields, using one throws an error.
 - `plugins/dexcord-keep-deleted/` is a [script plugin](#script-plugins) that keeps a deleted message on screen on a red background. It uses ids only, marks the newest 256, and also keeps messages you delete yourself. Without the native layer (`--no-native`, or a Discord version that is not verified) the messages still stay but **look like any other**. It is off until enabled.
 - `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
 - `ui` plugins draw through `set-scene` (see [Plugin UI](#plugin-ui)). The `native` capability has no host interface; plugins that declare it are rejected. Plugin drawing is verified on the real client (2026-12-26, `dexcord-panel`).
-- `dexcli proxy` and `launch` load every enabled plugin that has the `gateway` or `rest` capability; a plugin that fails to instantiate is logged and skipped.
+- `dexcli proxy` and `launch` load every enabled script plugin, and every enabled component that has the `gateway`, `rest` or `ui` capability; a plugin that fails to instantiate is logged and skipped.
 - A running proxy looks at the plugin and settings directories every two seconds and, once they have stayed the same that long, applies what changed: enabled or disabled, installed, removed or reconfigured. Only changed plugins restart; what such a plugin held in memory is gone. If the new version cannot start, the running one stays.
-- A plugin that traps is restarted on its next event, keeping its settings and storage, and is left stopped after three failures in a row. The event that trapped it passes through unchanged. Each event gets 500 units of fuel per byte (at most 2,000,000,000) on top of the fixed budget.
+- A plugin that traps is restarted on its next event (a script that has set timers, within a second), keeping its settings and storage, and is left stopped after three failures in a row. The event that trapped it passes through unchanged. Each event gets 500 units of fuel per byte (at most 2,000,000,000) on top of the fixed budget.
 
 ## What Plugins Never See
 

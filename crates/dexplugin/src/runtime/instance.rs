@@ -31,6 +31,10 @@ pub struct PluginInstance {
     /// Failed calls since the last successful one. A trap poisons the
     /// instance, so the next call starts a new one.
     pub(super) failures: u32,
+    /// The instance can take no more calls: the next one starts a new one.
+    pub(super) poisoned: bool,
+    /// It was told that it is being stopped: it takes no more events.
+    pub(super) stopped: bool,
 }
 
 impl std::fmt::Debug for PluginInstance {
@@ -69,12 +73,12 @@ impl PluginInstance {
     /// Whether the plugin takes calls to a function with the given name.
     pub fn has_export(&mut self, func_name: &str) -> bool {
         // A stopped plugin takes no more events.
-        if self.failures >= MAX_FAILURES {
+        if self.failures >= MAX_FAILURES || self.stopped {
             return false;
         }
         if let Some(script) = &self.store.data().script {
             return match func_name {
-                GATEWAY_MESSAGE_EXPORT => script.reads_messages(),
+                GATEWAY_MESSAGE_EXPORT => script.hears_gateway(),
                 UI_EVENT_EXPORT => script.has_interface(),
                 _ => false,
             };
@@ -123,7 +127,7 @@ impl PluginInstance {
                 "Plugin '{plugin}' is stopped after {MAX_FAILURES} failures in a row"
             )));
         }
-        if self.failures > 0 {
+        if self.poisoned {
             self.restart().await?;
         }
         let extra = (bytes as u64)
@@ -139,7 +143,7 @@ impl PluginInstance {
         let result = match called {
             Ok(result) => result,
             Err(e) => {
-                self.failures += 1;
+                self.poison();
                 if self.failures == MAX_FAILURES {
                     error!(plugin = %plugin, "Plugin stopped after repeated failures");
                     // Its buttons would no longer answer.
@@ -154,7 +158,7 @@ impl PluginInstance {
         // Required by the component model after every successful call. Errors
         // here mean the instance is poisoned, so surface them to the caller.
         func.post_return_async(&mut self.store).await.map_err(|e| {
-            self.failures += 1;
+            self.poison();
             DexError::plugin(format!(
                 "Plugin '{plugin}' failed post-return for '{func_name}': {e:#}"
             ))
@@ -164,8 +168,17 @@ impl PluginInstance {
         Ok(result)
     }
 
+    /// Count a failed call, after which the instance can take no other.
+    fn poison(&mut self) {
+        self.failures += 1;
+        self.poisoned = true;
+        if let Some(script) = self.store.data_mut().script.as_mut() {
+            script.timers.failed();
+        }
+    }
+
     /// Replace a poisoned instance, keeping its settings and storage.
-    async fn restart(&mut self) -> DexResult<()> {
+    pub(super) async fn restart(&mut self) -> DexResult<()> {
         let old = self.store.data();
         let state = PluginState {
             manifest: old.manifest.clone(),
@@ -189,8 +202,9 @@ impl PluginInstance {
         .await
         {
             Ok((store, instance)) => {
-                warn!(plugin = %self.manifest_name(), "Restarted a plugin after a failed call");
+                warn!(plugin = %self.manifest_name(), "Restarted a plugin");
                 (self.store, self.instance) = (store, instance);
+                self.poisoned = false;
                 Ok(())
             }
             Err(e) => {

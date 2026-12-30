@@ -80,6 +80,10 @@ mod plugin_privacy;
 #[cfg(test)]
 mod script_plugins;
 #[cfg(test)]
+mod script_stop;
+#[cfg(test)]
+mod script_timers;
+#[cfg(test)]
 mod setting_fields;
 #[cfg(test)]
 mod settings;

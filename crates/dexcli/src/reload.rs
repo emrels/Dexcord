@@ -1,6 +1,6 @@
 //! Applies plugin changes to a running proxy.
 
-use crate::plugins::{configured_plugins, open_plugin_loader};
+use crate::plugins::{configured_plugins, granted_permissions, open_plugin_loader};
 use dexplugin::storage::is_storage_file;
 use dexproxy::PluginProxyInterceptor;
 use std::path::{Path, PathBuf};
@@ -61,7 +61,12 @@ pub async fn watch_plugins(
         }
         applied = last.clone();
         let result = match open_plugin_loader(&data_dir) {
-            Ok(loader) => interceptor.sync(configured_plugins(&loader)).await,
+            Ok(loader) => {
+                let granted = granted_permissions(&loader);
+                interceptor
+                    .sync_granted(configured_plugins(&loader), &granted)
+                    .await
+            }
             Err(e) => Err(e),
         };
         match result {

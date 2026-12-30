@@ -36,11 +36,13 @@ fn the_definition_declares_the_events_of_the_table() {
     let listed: Vec<_> = EVENTS.iter().map(|event| event.name).collect();
     assert_eq!(names, listed);
     for (name, comment) in &declared {
-        let permission = event_named(name).unwrap().permission.name();
-        assert!(
-            comment.contains(&format!("Permission: `{permission}`")),
-            "{name} is declared without its permission: {comment}"
-        );
+        match event_named(name).unwrap().permission {
+            Some(permission) => assert!(
+                comment.contains(&format!("Permission: `{}`", permission.name())),
+                "{name} is declared without its permission: {comment}"
+            ),
+            None => assert!(!comment.contains("Permission:"), "{name}: {comment}"),
+        }
     }
 }
 
@@ -58,6 +60,16 @@ fn the_prelude_asks_only_for_listed_requests() {
     assert!(request_named("fetch").is_none());
 }
 
+#[test]
+fn the_prelude_names_only_listed_events() {
+    // What the engine is called with besides the events `dx.on` takes.
+    let own = ["press", "menuClosed", "timer"];
+    let named = PRELUDE.split(r#"event === ""#).skip(1);
+    for name in named.filter_map(|rest| rest.split('"').next()) {
+        assert!(own.contains(&name) || event_named(name).is_some(), "{name}");
+    }
+}
+
 /// Each request but `subscribe`, with the member that makes it: where the
 /// definition declares it and how the guide's table writes it.
 const MEMBERS: &[(&str, &str, &str, &str)] = &[
@@ -67,6 +79,8 @@ const MEMBERS: &[(&str, &str, &str, &str)] = &[
     ("ui.remove", "Interface", "slot(", "`dx.ui.slot("),
     ("ui.menu", "Interface", "menu(", "`dx.ui.menu("),
     ("ui.menu.close", "Interface", "menu(", "`dx.ui.menu("),
+    ("timer.set", "Dexcord", "setTimeout(", "`dx.setTimeout("),
+    ("timer.clear", "Dexcord", "setInterval(", "`dx.setInterval("),
     (
         "permissions.has",
         "Permissions",
@@ -147,9 +161,12 @@ fn each_member_states_the_permission_the_table_asks_for() {
     for event in EVENTS {
         let written = match event.name {
             "messageSend" => "`dx.on(\"messageSend\"",
+            "stop" => "`dx.on(\"stop\"",
             name => name,
         };
-        let permission = format!("`{}`", event.permission.name());
+        let permission = event
+            .permission
+            .map_or_else(|| "none".to_string(), |p| format!("`{}`", p.name()));
         assert_eq!(guide_permission(written), permission, "{}", event.name);
     }
 }
@@ -158,7 +175,7 @@ fn each_member_states_the_permission_the_table_asks_for() {
 fn the_definition_names_every_permission_of_the_table() {
     let listed = EVENTS
         .iter()
-        .map(|event| event.permission)
+        .filter_map(|event| event.permission)
         .chain(REQUESTS.iter().filter_map(|request| request.permission));
     for permission in listed {
         let row = format!("// | `{}`", permission.name());

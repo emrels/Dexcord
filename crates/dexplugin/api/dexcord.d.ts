@@ -39,7 +39,7 @@
 //
 // | Permission      | What it allows                                           |
 // |-----------------|----------------------------------------------------------|
-// | (none)          | log, settings                                            |
+// | (none)          | log, settings, timers                                    |
 // | `appearance`    | Change how Discord looks                                 |
 // | `interface`     | Add its own buttons and menus                            |
 // | `messages`      | Both of the next two                                     |
@@ -85,6 +85,23 @@ export interface Dexcord {
    */
   style(target: Target, style: Style): Subscription;
 
+  /**
+   * Run `run` once, `ms` milliseconds from now: from 1000 (a second) to
+   * 86400000 (a day), anything else throws. A plugin has at most 16 timers at
+   * once. Timers that fall due together run in one call, which shares one
+   * instruction budget, and a plugin is called for them at most once a second,
+   * so one can run late. After a call of the plugin failed, its timers wait a
+   * minute. Timers end when the plugin stops.
+   */
+  setTimeout(run: () => void, ms: number): Subscription;
+
+  /**
+   * The same, again every `ms` milliseconds until removed. Runs missed while
+   * the plugin was busy are not made up. It does not open menus: that takes a
+   * press.
+   */
+  setInterval(run: () => void, ms: number): Subscription;
+
   readonly ui: Interface;
   readonly permissions: Permissions;
   readonly settings: Settings;
@@ -123,6 +140,14 @@ export interface Events {
    * Permission: `outgoing`.
    */
   messageSend: MessageDraft;
+  /**
+   * The plugin is about to stop: the user switched it off, or it is to start
+   * again with new settings or new files. Save what should outlive it; what it
+   * shows goes anyway. Not told when something it could do was taken from it,
+   * when it is uninstalled or has failed, or when Discord or Dexcord closes,
+   * so do not leave all saving to this. Every plugin may hear it.
+   */
+  stop: Record<string, never>;
 }
 
 /**

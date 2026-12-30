@@ -5,6 +5,8 @@
 //! `api/dexcord.d.ts`, the engine's prelude and the guide in step with it.
 
 use crate::capability::Permission;
+use crate::script::messages::{created, deleted, updated};
+use serde_json::Value;
 
 /// The version of the API described here, as `api` in a manifest names it.
 /// Within a version things are only added: removing one, or changing what it
@@ -35,8 +37,30 @@ pub fn refusal(declared: Option<u32>) -> Option<String> {
 #[derive(Debug, Clone, Copy)]
 pub struct Event {
     pub name: &'static str,
-    pub permission: Permission,
+    /// `None` for what every plugin may hear.
+    pub permission: Option<Permission>,
+    pub(crate) source: Source,
 }
+
+/// Where an event comes from, and so what it carries and may be answered.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Source {
+    /// Gateway frames of these types from the server. `read` gives, for each
+    /// thing a frame tells of, its id and what handlers are given. `keeps`
+    /// says whether a handler may answer that the thing is to stay.
+    Gateway {
+        frames: &'static [&'static str],
+        read: Reader,
+        keeps: bool,
+    },
+    /// What the user is sending: a handler may change it or stop it.
+    Outgoing,
+    /// Dexcord itself: nothing is answered.
+    Dexcord,
+}
+
+/// Reads the `d` of a frame into what handlers are given.
+pub(crate) type Reader = fn(&Value) -> Vec<(String, Value)>;
 
 /// A request the engine makes for a member of `dx`.
 #[derive(Debug, Clone, Copy)]
@@ -47,8 +71,20 @@ pub struct Request {
     pub permission: Option<Permission>,
 }
 
-const fn event(name: &'static str, permission: Permission) -> Event {
-    Event { name, permission }
+const fn event(name: &'static str, permission: Permission, source: Source) -> Event {
+    Event {
+        name,
+        permission: Some(permission),
+        source,
+    }
+}
+
+const fn gateway(frames: &'static [&'static str], read: Reader) -> Source {
+    Source::Gateway {
+        frames,
+        read,
+        keeps: false,
+    }
 }
 
 const fn free(name: &'static str) -> Request {
@@ -66,10 +102,31 @@ const fn needs(name: &'static str, permission: Permission) -> Request {
 }
 
 pub const EVENTS: &[Event] = &[
-    event("messageCreate", Permission::MessagesRead),
-    event("messageUpdate", Permission::MessagesRead),
-    event("messageDelete", Permission::MessagesRead),
-    event("messageSend", Permission::Outgoing),
+    event(
+        "messageCreate",
+        Permission::MessagesRead,
+        gateway(&["MESSAGE_CREATE"], created),
+    ),
+    event(
+        "messageUpdate",
+        Permission::MessagesRead,
+        gateway(&["MESSAGE_UPDATE"], updated),
+    ),
+    event(
+        "messageDelete",
+        Permission::MessagesRead,
+        Source::Gateway {
+            frames: &["MESSAGE_DELETE", "MESSAGE_DELETE_BULK"],
+            read: deleted,
+            keeps: true,
+        },
+    ),
+    event("messageSend", Permission::Outgoing, Source::Outgoing),
+    Event {
+        name: "stop",
+        permission: None,
+        source: Source::Dexcord,
+    },
 ];
 
 pub const REQUESTS: &[Request] = &[
@@ -80,6 +137,8 @@ pub const REQUESTS: &[Request] = &[
     needs("ui.remove", Permission::Interface),
     needs("ui.menu", Permission::Interface),
     needs("ui.menu.close", Permission::Interface),
+    free("timer.set"),
+    free("timer.clear"),
     free("permissions.has"),
     free("settings.get"),
     needs("storage.get", Permission::Storage),

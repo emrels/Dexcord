@@ -147,7 +147,7 @@ The menu offers color themes; choosing one carries Discord and the menu over to 
 
 ## Plugins
 
-A plugin is a folder with a manifest and one readable `.ts` or `.js` file. Its manifest lists the permissions it needs; without any, it can only write to the log and read its settings.
+A plugin is a folder with a manifest and one readable `.ts` or `.js` file. Its manifest lists the permissions it needs; without any, it can only write to the log, read its settings and set timers.
 
 | Permission | What it allows |
 |------------|----------------|

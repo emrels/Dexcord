@@ -3,9 +3,10 @@
 use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
 use super::{GATEWAY_MESSAGE_EXPORT, REST_REQUEST_EXPORT, REST_RESPONSE_EXPORT, UI_EVENT_EXPORT};
-use crate::script::{keeps, refused_keep, verdict, MessageEvent, SendVerdict};
+use crate::script::{keeps, refused_keep, verdict, GatewayEvent, SendVerdict};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::DexResult;
+use tokio::time::Instant;
 use tracing::{error, warn};
 
 impl PluginInstance {
@@ -37,21 +38,19 @@ impl PluginInstance {
         direction: &str,
         payload: &str,
     ) -> DexResult<String> {
-        let event = (direction == "s2c")
-            .then(|| MessageEvent::parse(payload))
-            .flatten()
-            .filter(|event| {
-                let script = self.store.data().script.as_ref();
-                script.is_some_and(|script| script.subscribes(event.name))
-            });
+        let script = self.store.data().script.as_ref();
+        let event = script
+            .filter(|_| direction == "s2c")
+            .and_then(|script| GatewayEvent::parse(payload, |name| script.subscribes(name)));
         let Some(event) = event else {
             return Ok(payload.to_string());
         };
         let may_keep = (self.store.data().script.as_ref()).is_some_and(|script| script.may_keep());
         let mut kept = Vec::new();
-        for (id, mut data) in event.data() {
+        let name = event.event.name;
+        for (id, mut data) in event.told() {
             // The engine refuses `keep()` without it; only this decides.
-            if event.name == "messageDelete" {
+            if event.keeps() {
                 data["mayKeep"] = may_keep.into();
             }
             let data = data.to_string();
@@ -59,13 +58,13 @@ impl PluginInstance {
             let answer = self
                 .call_sized::<(String, String), (String,)>(
                     "dispatch",
-                    (event.name.to_string(), data),
+                    (name.to_string(), data),
                     bytes,
                 )
                 .await;
             match answer {
                 Ok((answer,)) => {
-                    if event.name == "messageDelete" && may_keep && keeps(&answer) {
+                    if event.keeps() && may_keep && keeps(&answer) {
                         kept.push(id);
                     }
                     if !may_keep && refused_keep(&answer) {
@@ -90,6 +89,7 @@ impl PluginInstance {
     /// Whether this is a script that is asked about messages being sent.
     pub fn takes_message_send(&self) -> bool {
         self.failures < MAX_FAILURES
+            && !self.stopped
             && (self.store.data().script.as_ref())
                 .is_some_and(|script| script.subscribes("messageSend"))
     }
@@ -160,6 +160,83 @@ impl PluginInstance {
         self.call_sized::<(String, String), (String,)>("dispatch", (name.to_string(), data), bytes)
             .await?;
         Ok(())
+    }
+
+    /// When this plugin is next to be called for a timer, if at all.
+    pub fn next_timer(&self) -> Option<Instant> {
+        if self.failures >= MAX_FAILURES || self.stopped {
+            return None;
+        }
+        let timers = &self.store.data().script.as_ref()?.timers;
+        if self.poisoned {
+            timers.again()
+        } else {
+            timers.next()
+        }
+    }
+
+    /// Run the timers that are due. Nothing happens before [`Self::next_timer`].
+    pub async fn on_timers(&mut self) -> DexResult<()> {
+        if self.next_timer().is_none_or(|next| next > Instant::now()) {
+            return Ok(());
+        }
+        // A failed instance is replaced first, and its timers with it.
+        if self.poisoned {
+            if let Some(script) = self.store.data_mut().script.as_mut() {
+                script.timers.mark();
+            }
+            return self.restart().await;
+        }
+        let script = self.store.data_mut().script.as_mut();
+        let ids = script.map_or_else(Vec::new, |script| script.timers.take_due());
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let data = serde_json::json!({ "ids": ids }).to_string();
+        let bytes = data.len();
+        self.call_sized::<(String, String), (String,)>(
+            "dispatch",
+            ("timer".to_string(), data),
+            bytes,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Whether it is a script that asked to be told before it is stopped, and
+    /// still can be.
+    pub fn wants_stop(&self) -> bool {
+        self.failures < MAX_FAILURES
+            && !self.poisoned
+            && !self.stopped
+            && (self.store.data().script.as_ref()).is_some_and(|script| script.subscribes("stop"))
+    }
+
+    /// Tell a plugin that wants to know that it is being stopped. It takes no
+    /// events after this.
+    pub async fn stop(&mut self) -> DexResult<()> {
+        if !self.wants_stop() {
+            return Ok(());
+        }
+        let told = self
+            .call_sized::<(String, String), (String,)>(
+                "dispatch",
+                ("stop".to_string(), "{}".to_string()),
+                0,
+            )
+            .await;
+        self.stopped = true;
+        told.map(|_| ())
+    }
+
+    /// A plugin told to stop is to go on after all. It starts over at once: it
+    /// has put away what it had, and may show nothing that could call it again.
+    pub async fn resume(&mut self) -> DexResult<()> {
+        if !std::mem::take(&mut self.stopped) {
+            return Ok(());
+        }
+        self.poisoned = true;
+        self.restart().await
     }
 
     /// Invoke `on-rest-request`. An empty result leaves the request unchanged.

@@ -28,6 +28,10 @@
   let menu = null;
   let lastMenu = 0;
 
+  // What each timer is to run, by its number.
+  const timers = new Map();
+  let lastTimer = 0;
+
   // The levels of Dexcord's log.
   const INFO = 2;
   const WARN = 3;
@@ -207,6 +211,32 @@
     }
   };
 
+  const timer = (member, repeat) => (run, ms) => {
+    if (typeof run !== "function") throw new TypeError(`${member}() needs a function`);
+    const id = ++lastTimer;
+    ask("timer.set", { id, ms: typeof ms === "number" ? ms : null, repeat });
+    timers.set(id, { run, repeat });
+    return {
+      remove() {
+        if (timers.delete(id)) ask("timer.clear", { id });
+      },
+    };
+  };
+
+  const tick = (ids) => {
+    for (const id of ids) {
+      // One run before it may have removed it.
+      const due = timers.get(id);
+      if (due === undefined) continue;
+      if (!due.repeat) timers.delete(id);
+      try {
+        due.run();
+      } catch (error) {
+        log(ERROR)(`a timer's handler threw: ${error}`);
+      }
+    }
+  };
+
   // Each handler sees what the ones before it made of the message.
   const sendMessage = (fields) => {
     let content = fields.content;
@@ -270,6 +300,8 @@
     ui: Object.freeze({ slot, menu: openMenu }),
     permissions: Object.freeze({ has: (permission) => ask("permissions.has", { permission: String(permission) }) }),
     settings: Object.freeze({ get: (key) => ask("settings.get", { key: String(key) }) }),
+    setTimeout: timer("setTimeout", false),
+    setInterval: timer("setInterval", true),
     storage: Object.freeze({
       get: (key) => ask("storage.get", { key: String(key) }),
       set(key, value) {
@@ -296,6 +328,10 @@
         menu = null;
         ask("ui.menu.close", {});
       }
+      return "{}";
+    }
+    if (event === "timer") {
+      tick(fields.ids);
       return "{}";
     }
     if (event === "messageSend") return sendMessage(fields);
