@@ -4,6 +4,8 @@
 //! targets one crate's public API.
 
 #[cfg(test)]
+mod api;
+#[cfg(test)]
 mod capability;
 #[cfg(test)]
 mod config;
