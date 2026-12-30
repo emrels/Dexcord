@@ -24,31 +24,35 @@ impl PluginLoader {
                 return Err(DexError::plugin(format!("'{name}' is named twice")));
             }
         }
-        // One never accepted and never placed gets its place when accepted.
-        let placed = self.order.read();
-        let rest = (self.in_order().into_iter())
-            .map(|manifest| manifest.name)
-            .filter(|name| !first.contains(name))
-            .filter(|name| placed.contains(name) || self.granted(name).is_some());
+        // What has a place keeps it, also while it cannot be loaded; one never
+        // accepted and never placed gets its place when accepted.
+        let names = self.order.read();
+        let rest = (self.with_the_accepted(names).into_iter()).filter(|name| !first.contains(name));
         let names: Vec<String> = first.iter().cloned().chain(rest).collect();
         self.order.write(&names)
     }
 
-    /// Give `name`, about to be accepted, the last place, unless it has one.
+    /// Give `name`, which is accepted or about to be, a place if it has none:
+    /// the last, or its own among those accepted before there was an order.
     pub(super) fn join_order(&self, name: &str) -> DexResult<()> {
-        let mut names = self.order.read();
-        if names.iter().any(|placed| placed == name) {
-            return Ok(());
+        let placed = self.order.read();
+        let had = placed.len();
+        let mut names = self.with_the_accepted(placed);
+        if !names.iter().any(|placed| placed == name) {
+            names.push(name.to_string());
         }
-        // Those accepted before there was an order go by name, ahead of it.
-        let mut earlier: Vec<String> = (self.plugins().into_iter())
-            .map(|manifest| manifest.name)
-            .filter(|other| other != name && !names.contains(other))
-            .filter(|other| self.granted(other).is_some())
-            .collect();
-        earlier.sort();
-        names.extend(earlier);
-        names.push(name.to_string());
-        self.order.write(&names)
+        match names.len() == had {
+            true => Ok(()),
+            false => self.order.write(&names),
+        }
+    }
+
+    /// `names`, followed by what is accepted and has no place in them, by name:
+    /// the places those have as long as nobody gave them others.
+    fn with_the_accepted(&self, mut names: Vec<String>) -> Vec<String> {
+        let mut unplaced = self.grants.accepted();
+        unplaced.retain(|name| !names.contains(name));
+        names.extend(unplaced);
+        names
     }
 }

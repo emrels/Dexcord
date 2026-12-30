@@ -50,6 +50,10 @@ impl PluginLoader {
     /// until accepted. Returns whether anything had been accepted.
     pub fn revoke(&self, name: &str) -> DexResult<bool> {
         let had = self.grants.get(name).is_some_and(|grant| !grant.refused);
+        if had {
+            // So that accepting it again finds it where it was.
+            self.join_order(name)?;
+        }
         self.grants.set(name, Some(Grant::no()))?;
         Ok(had)
     }

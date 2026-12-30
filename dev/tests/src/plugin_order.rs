@@ -107,9 +107,41 @@ fn those_accepted_before_there_was_an_order_go_by_name() {
     accept(data.path(), "mid");
     assert_eq!(running(data.path()), ["abc", "zed", "mid"]);
 
+    // Accepting one of them again, also after taking it back, leaves it there.
+    accept(data.path(), "abc");
+    assert_eq!(running(data.path()), ["abc", "zed", "mid"]);
+    std::fs::remove_file(data.path().join("plugins").join("plugin-order.json")).unwrap();
+    accept(data.path(), "abc");
+    assert_eq!(running(data.path()), ["abc", "mid", "zed"]);
+    std::fs::remove_file(data.path().join("plugins").join("plugin-order.json")).unwrap();
+    open_plugin_loader(data.path())
+        .unwrap()
+        .revoke("abc")
+        .unwrap();
+    accept(data.path(), "abc");
+    assert_eq!(running(data.path()), ["abc", "mid", "zed"]);
+
     // A file of the order that cannot be read orders by name.
     std::fs::write(data.path().join("plugins").join("plugin-order.json"), "{").unwrap();
     assert_eq!(running(data.path()), ["abc", "mid", "zed"]);
+}
+
+#[test]
+fn one_that_cannot_be_loaded_keeps_its_place() {
+    let data = installed(&["a", "b", "c"]);
+    for name in ["a", "b", "c"] {
+        accept(data.path(), name);
+    }
+    let manifest = data
+        .path()
+        .join("plugins")
+        .join("a")
+        .join("dexcord-plugin.toml");
+    let written = std::fs::read(&manifest).unwrap();
+    std::fs::write(&manifest, "not a manifest").unwrap();
+    put_first(data.path(), &["c"]).unwrap();
+    std::fs::write(&manifest, written).unwrap();
+    assert_eq!(running(data.path()), ["c", "a", "b"]);
 }
 
 #[test]

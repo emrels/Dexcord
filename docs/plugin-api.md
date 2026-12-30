@@ -232,7 +232,7 @@ The user has one order of plugins. A plugin takes the last place when it is firs
 | Two plugins | What happens |
 |-------------|--------------|
 | hear the same event | Both are called, the first first |
-| hear of a deletion, one or both calling `keep()` | Every plugin is told of it; the message stays if any of them keeps it |
+| hear of a deletion, one or both calling `keep()` | Every script plugin is told of it (unless a compiled plugin before it drops the frame); the message stays if any of them keeps it |
 | handle the same message being sent | The first is asked first and the next sees what it made of it; once one cancels, no other is asked |
 | colour the same element or message | The first wins; a rule for one message goes over a rule for every element of a name |
 | hide the same thing | It is hidden: no plugin shows what another hides |
