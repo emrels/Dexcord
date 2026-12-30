@@ -2,7 +2,9 @@
 
 use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
-use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest, API_DEFINITION};
+use dexplugin::manifest::{
+    is_plugin_name, printable, LoadedPlugin, PluginManifest, API_DEFINITION,
+};
 use dexplugin::record::InstallRecords;
 use std::collections::HashMap;
 use std::path::Path;
@@ -35,7 +37,7 @@ pub fn install_lines(data_dir: &Path, manifest: &PluginManifest) -> DexResult<Ve
         format!(
             "Installed:   {} from {}",
             day(record.installed),
-            record.source
+            printable(&record.source)
         ),
         format!("Changed:     {changed}"),
     ])
