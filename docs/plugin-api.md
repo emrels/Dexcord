@@ -14,7 +14,7 @@ The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
 
 ## Script Plugins
 
-A script plugin is a folder with a manifest and one readable `.ts` or `.js` file. It runs in QuickJS inside the Wasm sandbox. The whole API is described, type by type, in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts); this is all of `plugins/dexcord-keep-deleted/`:
+A script plugin is a folder with a manifest and readable `.ts` or `.js` files. It runs in QuickJS inside the Wasm sandbox. The whole API is described, type by type, in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts); this is all of `plugins/dexcord-keep-deleted/`:
 
 ```toml
 name = "dexcord-keep-deleted"
@@ -50,7 +50,7 @@ dexcli plugin new --typescript my-plugin
 dexcli plugin install my-plugin   # a running proxy loads it within seconds
 ```
 
-With a build from source, build the engine once first (**Running one**, below). The folder also gets `dexcord.d.ts` and `jsconfig.json`, with which an editor such as VS Code checks `main.js` against the API as you type; `tsc -p my-plugin/jsconfig.json` does the same. Its button shows in the title bar once Discord runs under `dexcli launch`. `install` asks you to accept what it needs, copies the manifest and `main.js` only, and refuses a plugin that is installed: after a change run `dexcli plugin uninstall my-plugin` and install again, or edit the installed copy under `plugins/` in the data directory, which the proxy reloads.
+With a build from source, build the engine once first (**Running one**, below). The folder also gets `dexcord.d.ts` and `jsconfig.json`, with which an editor such as VS Code checks `main.js` against the API as you type; `tsc -p my-plugin/jsconfig.json` does the same. Its button shows in the title bar once Discord runs under `dexcli launch`. `install` asks you to accept what it needs, copies only [the files a plugin is made of](#files-of-a-plugin), and refuses a plugin that is installed: after a change run `dexcli plugin uninstall my-plugin` and install again, or edit the installed copy under `plugins/` in the data directory, which the proxy reloads.
 
 **What works today**
 
@@ -223,7 +223,38 @@ Apart from the message fields, using one throws an error.
 - A plugin never sees a Gateway frame or changes one. Dexcord reads the frame, calls the handlers with the fields of the event, and drops a deletion itself when one of them kept the message.
 - Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, or when it throws, which only rejects its promise: what it asked before that stands. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
 - With several plugins, they are called in turn, in the user's [order](#order-of-plugins).
-- Only the file named by `main` is read. It cannot `import` another, and it has no files, network or environment.
+- It can `import` [its own files](#files-of-a-plugin) and nothing else, and it has no files, network or environment.
+
+#### Files of a plugin
+
+`main` is the file that runs, named exactly as it is on disk; it may not be a `.d.ts` file. Every `.ts` and `.js` file of the folder is part of the plugin, and one imports another by a path from itself, with the extension:
+
+```ts
+import { greet } from "./lib/greet.ts";
+import type { Settings } from "../types.ts";
+```
+
+Nothing else can be imported: no package, and no path out of the folder. `.d.ts` files, files and folders whose name begins with a dot, `node_modules` and links are not part of the plugin. A plugin may have 64 script files of 2 MiB together. Every `.ts` file has to parse, imported or not.
+
+#### Sharing
+
+```bash
+dexcli plugin pack my-plugin                 # writes my-plugin-0.1.0.zip here
+dexcli plugin install my-plugin-0.1.0.zip    # or a folder
+```
+
+Packing and installing take only these:
+
+| File | Limit |
+|------|-------|
+| `dexcord-plugin.toml`, at the top | 64 KiB |
+| The script files above, or the component as `plugin.wasm` | 2 MiB of scripts |
+| `README.md`, `LICENSE`, `LICENSE.md`, `LICENSE.txt`, at the top | 256 KiB each |
+| The PNG file the manifest names as `icon`, at the top | 256 KiB |
+
+A link in the place of one of these files is refused, not followed: it could lead to a file that was never meant to be shared. Any tool may make the `.zip`, Windows PowerShell's `Compress-Archive` included, as long as `dexcord-plugin.toml` is at its top.
+
+An archive is at most 32 MiB, also unpacked, and lists at most 512 files. Other files in it are left out; one that names a place outside its folder, a device or the same file twice is refused whole. An archive is not signed: it is as trustworthy as whoever you got it from, and `install` asks you to accept what it needs like any other.
 
 #### Order of plugins
 
@@ -240,7 +271,7 @@ The user has one order of plugins. A plugin takes the last place when it is firs
 
 **TypeScript**: a `main` ending in `.ts` runs as it is, with no build step. The engine blanks the types out inside the sandbox, so an error names the line and column of your own file (a mistake in the TypeScript is logged even for a plugin whose other reasons are hidden). Nothing is type-checked there; your editor does that with the `tsconfig.json` of `plugin new --typescript`. Only syntax that is nothing but a type can be used: `enum`, `namespace` with values and constructor parameter properties are refused, and an import of types is written `import type { … }`, not `import { type … }`.
 
-**Running one**: build the engine once with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs), then `dexcli plugin install plugins/dexcord-keep-deleted` and accept what it asks for.
+**Running one**: build the engine with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs; build it again after updating Dexcord, as the two change together), then `dexcli plugin install plugins/dexcord-keep-deleted` and accept what it asks for.
 
 ## Current Status
 
@@ -304,6 +335,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `repository` | No | — | Web address; a GitHub one enables the [update check](#update-check) |
 | `capabilities` | No | `[]` | Serde kebab-case capability names: `gateway`, `rest`, `ui`, `native`, `http`, `storage`, `timers`, `web-socket` (the WIT interface name remains `websocket`) |
 | `entry` | No | `"init"` | Runtime uses the final `::` segment as the WIT export name (`"my_plugin::init"` → `"init"`) |
+| `icon` | No | — | A PNG file at the top of the plugin's folder, at most 256 KiB; shipped with it, not shown anywhere yet |
 | `wasm_file` | No | — | Optional explicit component file name, in the plugin's folder; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
 | `min_api_version` | No | `"0.1.0"` | Inclusive lower bound (`api >= min`) |
 | `max_api_version` | No | — | Optional exclusive upper bound (`api < max`) |
@@ -639,7 +671,7 @@ wasm-tools validate "$out\dexcord_logger.component.wasm"
 
 Output: core modules (`dexcord_gateway_test.wasm`, `dexcord_logger.wasm`) and validated Component Model components (`dexcord_gateway_test.component.wasm`, `dexcord_logger.component.wasm`, header `00 61 73 6d 0d 00 01 00`). Install a locally built component as `plugin.wasm` beside `dexcord-plugin.toml` under `<Data>\plugins\<name>\`; see [docs/phoenix-validation.md](phoenix-validation.md) for the real-client validation setup.
 
-CI builds and validates both plugin components. The `dexcli plugin install` command copies the manifest and component `.wasm` to the data directory for local use.
+CI builds and validates both plugin components. The `dexcli plugin install` command copies the manifest and component `.wasm`, with the README, license and icon if there are, to the data directory for local use.
 
 ## Distribution
 
@@ -647,7 +679,7 @@ The intended flow is:
 
 1. Build a Component Model `.wasm` file
 2. Publish a release containing `dexcord-plugin.toml` and the `.wasm`
-3. Install through the CLI using `dexcli plugin install <path-to-plugin-dir>` (implemented); copies the manifest and component to the plugins data directory, and records in `plugin-records/` where it came from, when, what it asked for and a hash of the two files, which `dexcli plugin info` shows. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
+3. Install through the CLI using `dexcli plugin install <plugin-dir or .zip>` (implemented; see [Sharing](#sharing)); copies the plugin's files to the plugins data directory, and records in `plugin-records/` where it came from, when, what it asked for and a hash of the manifest and code, which `dexcli plugin info` shows. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
 4. Dexcord validates manifest, capabilities, and compatibility
 
 `dexcli plugin updates` asks GitHub for newer releases of installed plugins; it only reports them.

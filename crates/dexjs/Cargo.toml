@@ -13,7 +13,7 @@ description = "The JavaScript engine plugins run in, as a WebAssembly component"
 crate-type = ["cdylib"]
 
 [dependencies]
-rquickjs = "0.15"
+rquickjs = { version = "0.15", features = ["loader"] }
 swc_common = "28"
 swc_ts_fast_strip = "62"
 wit-bindgen = "0.64"

@@ -173,6 +173,7 @@ fn info_says_how_a_plugin_was_installed_and_uninstall_forgets() {
         manifest: manifest.clone(),
         path: folder.clone(),
         code: Vec::new(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

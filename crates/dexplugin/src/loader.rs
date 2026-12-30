@@ -176,6 +176,14 @@ impl PluginLoader {
                 }
             };
 
+            let modules = match crate::package::modules(&path, &manifest) {
+                Ok(modules) => modules,
+                Err(e) => {
+                    tracing::warn!("Failed to read plugin {}: {}", manifest.name, e);
+                    continue;
+                }
+            };
+
             let enabled = self
                 .states
                 .read()
@@ -187,6 +195,7 @@ impl PluginLoader {
                 manifest: manifest.clone(),
                 path,
                 code,
+                modules,
                 enabled,
                 instance_id: Uuid::new_v4(),
             };

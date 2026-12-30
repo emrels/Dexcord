@@ -68,7 +68,7 @@ cargo build --release --workspace
 
 ### 2. Build the plugin engine (once)
 
-Plugins run in a JavaScript engine that is built separately. The script downloads the WASI SDK (about 650 MB) the first time.
+Plugins run in a JavaScript engine that is built separately. The script downloads the WASI SDK (about 650 MB) the first time. Run it again after updating Dexcord: the engine and Dexcord change together.
 
 ```powershell
 cargo install wasm-tools --version 1.264.0 --locked
@@ -148,7 +148,7 @@ The menu offers color themes; choosing one carries Discord and the menu over to 
 
 ## Plugins
 
-A plugin is a folder with a manifest and one readable `.ts` or `.js` file. Its manifest lists the permissions it needs; without any, it can only write to the log, read its settings and set timers.
+A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its manifest lists the permissions it needs; without any, it can only write to the log, read its settings and set timers.
 
 | Permission | What it allows |
 |------------|----------------|
@@ -172,7 +172,7 @@ Write your own:
 .\target\release\dexcli.exe plugin install my-plugin
 ```
 
-Add `--typescript` for TypeScript. The guide is [docs/plugin-api.md](docs/plugin-api.md), and every type is described in [`dexcord.d.ts`](crates/dexplugin/api/dexcord.d.ts).
+Add `--typescript` for TypeScript. To share it, `plugin pack my-plugin` writes a `.zip` that `plugin install` takes. The guide is [docs/plugin-api.md](docs/plugin-api.md), and every type is described in [`dexcord.d.ts`](crates/dexplugin/api/dexcord.d.ts).
 
 ## Removing Dexcord
 

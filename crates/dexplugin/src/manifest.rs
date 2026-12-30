@@ -10,7 +10,9 @@ use crate::permission;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::io::Read;
 
+pub(crate) use about::disturbs;
 pub use about::{printable, About, Author};
 pub use directory::{load_plugins_from_dir, resolve_code_path, LoadedPlugin};
 use script::Declared;
@@ -120,6 +122,10 @@ pub fn is_plugin_name(name: &str) -> bool {
     !name.is_empty() && name.chars().all(plain)
 }
 
+/// Largest manifest that is read. A manifest comes with a stranger's plugin, and
+/// parsing one takes many times its size in memory.
+const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+
 /// The definition of the API script plugins are written against.
 pub const API_DEFINITION: &str = include_str!("../api/dexcord.d.ts");
 
@@ -133,7 +139,18 @@ impl PluginManifest {
             });
         }
 
-        let content = std::fs::read_to_string(&manifest_path)?;
+        let mut bytes = Vec::new();
+        let file = std::fs::File::open(&manifest_path)?;
+        // One byte more than may be, so that a longer one shows.
+        let size = file.take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut bytes)?;
+        if size as u64 > MAX_MANIFEST_BYTES {
+            return Err(DexError::plugin(format!(
+                "Manifest is over {} KiB",
+                MAX_MANIFEST_BYTES >> 10
+            )));
+        }
+        let content =
+            String::from_utf8(bytes).map_err(|_| DexError::plugin("Manifest is not UTF-8 text"))?;
         // A parse error quotes the file, which may hold anything.
         let unread = |e: toml::de::Error| {
             let lines: Vec<_> = e.to_string().lines().map(printable).collect();

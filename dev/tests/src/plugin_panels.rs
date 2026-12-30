@@ -129,6 +129,7 @@ async fn panel_plugin_opens_its_window_through_the_pipe() {
         manifest: PluginManifest::load_from_dir(&dir).unwrap(),
         path: dir,
         code: std::fs::read(std::env::var("DEXCORD_PANEL_WASM").unwrap()).unwrap(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

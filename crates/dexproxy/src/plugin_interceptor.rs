@@ -12,7 +12,7 @@ use dexplugin::runtime::{
     PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
 };
 use dexplugin::storage::PluginStorages;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 use tracing::{debug, error, warn};
@@ -48,6 +48,8 @@ struct Slot {
 #[derive(PartialEq)]
 struct Origin {
     wasm: Vec<u8>,
+    /// What a script can import.
+    modules: BTreeMap<String, Vec<u8>>,
     settings: HashMap<String, String>,
     capabilities: Vec<Capability>,
     permissions: Vec<Permission>,
@@ -169,6 +171,7 @@ impl PluginProxyInterceptor {
             let reads_rest = capabilities.contains(&Capability::Rest);
             let origin = Origin {
                 wasm: plugin.code.clone(),
+                modules: plugin.modules.clone(),
                 settings: settings.clone(),
                 capabilities,
                 permissions: plugin.manifest.held(),

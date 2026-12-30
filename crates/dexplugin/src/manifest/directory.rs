@@ -2,6 +2,7 @@
 
 use super::PluginManifest;
 use dexcore::DexResult;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -12,6 +13,8 @@ pub struct LoadedPlugin {
     pub path: PathBuf,
     /// The component, or the source of a script plugin.
     pub code: Vec<u8>,
+    /// The script files that one can import, by their path in the folder.
+    pub modules: BTreeMap<String, Vec<u8>>,
     pub enabled: bool,
     pub instance_id: Uuid,
 }
@@ -75,10 +78,19 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
                     }
                 };
 
+                let modules = match crate::package::modules(&path, &manifest) {
+                    Ok(modules) => modules,
+                    Err(e) => {
+                        tracing::warn!("Failed to read plugin {}: {}", manifest.name, e);
+                        continue;
+                    }
+                };
+
                 let loaded = LoadedPlugin {
                     manifest,
                     path,
                     code,
+                    modules,
                     enabled: true, // Default to enabled for direct loading
                     instance_id: Uuid::new_v4(),
                 };
@@ -101,7 +113,14 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
 /// The file a plugin's code is in: its script, or its component.
 pub fn resolve_code_path(dir: &Path, manifest: &PluginManifest) -> Option<PathBuf> {
     if let Some(main) = &manifest.main {
-        return Some(dir.join(main)).filter(|path| path.is_file());
+        // By its very name, and no link: Windows would also open `Main.js` for
+        // `main.js`, which would then be one file taken for two.
+        return (std::fs::read_dir(dir).ok()?.flatten())
+            .find(|entry| {
+                entry.file_name() == main.as_str()
+                    && entry.file_type().is_ok_and(|kind| kind.is_file())
+            })
+            .map(|entry| entry.path());
     }
     let mut candidates = Vec::new();
     if let Some(name) = &manifest.wasm_file {

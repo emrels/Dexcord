@@ -61,6 +61,7 @@ async fn run(manifest: PluginManifest, source: &str) -> dexcore::DexResult<Plugi
         manifest,
         path: std::env::temp_dir(),
         code: source.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };
@@ -180,6 +181,7 @@ fn without(
         manifest: manifest.without(refused),
         path: std::env::temp_dir(),
         code: source.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };
@@ -235,6 +237,7 @@ async fn script_of_the_keep_deleted_plugin_keeps_and_marks() {
         code: std::fs::read(resolve_code_path(&dir, &manifest).unwrap()).unwrap(),
         manifest,
         path: dir,
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };
@@ -659,6 +662,7 @@ async fn script_reads_its_settings_with_their_types() {
         manifest: manifest("", SETTINGS).unwrap(),
         path: std::env::temp_dir(),
         code: READ.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };
@@ -835,6 +839,7 @@ async fn start_storing(
         manifest: manifest(permissions, "").unwrap(),
         path: folder.to_path_buf(),
         code: source.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };
@@ -1033,6 +1038,7 @@ async fn script_of_a_new_plugin_shows_its_button_and_counts() {
         manifest: PluginManifest::load_from_dir(&folder).unwrap(),
         code: std::fs::read(folder.join("main.js")).unwrap(),
         path: folder,
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

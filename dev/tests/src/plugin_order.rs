@@ -199,6 +199,7 @@ fn script(name: &str, keeps: &str) -> (LoadedPlugin, std::collections::HashMap<S
         manifest,
         path: std::env::temp_dir(),
         code: source.into_bytes(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

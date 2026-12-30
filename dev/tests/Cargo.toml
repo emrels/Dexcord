@@ -11,6 +11,7 @@ name = "dexcord_tests"
 path = "src/lib.rs"
 
 [dependencies]
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 dexcore = { workspace = true }
 dexproxy = { workspace = true }
 dexplugin = { workspace = true }

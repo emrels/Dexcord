@@ -3,16 +3,15 @@
 
 use dexcore::{DexError, DexResult};
 use dexplugin::grant::Grants;
-use dexplugin::manifest::{
-    is_plugin_name, printable, resolve_code_path, LoadedPlugin, PluginManifest,
-};
+use dexplugin::manifest::{is_plugin_name, printable, LoadedPlugin, PluginManifest};
 use dexplugin::order::Order;
+use dexplugin::package;
 use dexplugin::record::{InstallRecord, InstallRecords};
 use dexplugin::runtime::WIT_VERSION;
 use std::path::{Path, PathBuf};
 
-/// The manifest and code file of the plugin in `folder`, if it can be run.
-fn read(folder: &Path) -> DexResult<(PluginManifest, PathBuf)> {
+/// The manifest of the plugin in `folder`, if it can be run.
+fn read(folder: &Path) -> DexResult<PluginManifest> {
     let manifest = PluginManifest::load_from_dir(folder)?;
     manifest.validate()?;
     if !manifest.is_compatible(WIT_VERSION) {
@@ -21,20 +20,51 @@ fn read(folder: &Path) -> DexResult<(PluginManifest, PathBuf)> {
             manifest.name
         )));
     }
-    let code = resolve_code_path(folder, &manifest).ok_or_else(|| {
-        DexError::plugin(match &manifest.main {
-            Some(main) => format!("No script file {main} found"),
-            None => "No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)".to_string(),
-        })
-    })?;
-    Ok((manifest, code))
+    Ok(manifest)
 }
 
-/// Copy the plugin in `source` under `data_dir` and record what was installed.
-/// Returns the manifest of the installed copy. Nothing is left of a plugin that
-/// does not install.
+/// Copy the plugin in `source`, a folder or a `.zip` of one, under `data_dir`
+/// and record what was installed. Returns the manifest of the installed copy.
+/// Nothing is left of a plugin that does not install.
 pub fn install_plugin(data_dir: &Path, source: &Path) -> DexResult<PluginManifest> {
-    let (manifest, code) = read(source)?;
+    if !source.is_file() {
+        return install_folder(data_dir, source, source);
+    }
+    // Unpacked where no plugin is loaded from, and gone when done.
+    let staging = data_dir.join("plugin-staging");
+    let folder = staging.join(std::process::id().to_string());
+    let installed = remove_folder(&folder)
+        .and_then(|()| package::unpack(source, &folder))
+        .and_then(|()| install_folder(data_dir, &folder, source));
+    if let Err(e) = remove_folder(&folder) {
+        tracing::warn!("Failed to remove {}: {e}", folder.display());
+    }
+    installed
+}
+
+fn remove_folder(folder: &Path) -> DexResult<()> {
+    match std::fs::remove_dir_all(folder) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Write the plugin in `folder` to a `.zip` at `out`, or in the current folder
+/// under its name and version. Returns where.
+pub fn pack_plugin(folder: &Path, out: Option<&Path>) -> DexResult<PathBuf> {
+    let manifest = read(folder)?;
+    let out = match out {
+        Some(out) => out.to_path_buf(),
+        None => PathBuf::from(format!("{}-{}.zip", manifest.name, manifest.version)),
+    };
+    package::pack(folder, &manifest, &out)?;
+    Ok(out)
+}
+
+/// [`install_plugin`] for a folder; `source` is what the user named.
+fn install_folder(data_dir: &Path, folder: &Path, source: &Path) -> DexResult<PluginManifest> {
+    let manifest = read(folder)?;
+    let files = package::package_files(folder, &manifest)?;
     let target = data_dir.join("plugins").join(&manifest.name);
     if target.exists() {
         return Err(DexError::plugin(format!(
@@ -50,17 +80,16 @@ pub fn install_plugin(data_dir: &Path, source: &Path) -> DexResult<PluginManifes
     Order::new(&data_dir.join("plugins")).forget(&manifest.name)?;
 
     let copy = || -> DexResult<PluginManifest> {
-        std::fs::create_dir_all(&target)?;
-        std::fs::copy(
-            source.join("dexcord-plugin.toml"),
-            target.join("dexcord-plugin.toml"),
-        )?;
-        // A script is kept under its own name, a component as plugin.wasm.
-        let name = manifest.main.as_deref().unwrap_or("plugin.wasm");
-        std::fs::copy(&code, target.join(name))?;
+        for (name, path) in &files {
+            let file = target.join(name);
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::copy(path, file)?;
+        }
         // What is recorded and shown is read from the copy: the source may
         // have changed since it was first read.
-        let (installed, _) = read(&target)?;
+        let installed = read(&target)?;
         if installed.name != manifest.name {
             return Err(DexError::plugin("the plugin changed while it was copied"));
         }

@@ -21,7 +21,7 @@ pub use host::{
     UI_INTERFACE, WEBSOCKET_INTERFACE,
 };
 pub use instance::PluginInstance;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 use tracing::debug;
 use wasmtime::component::{Component, Linker};
@@ -196,25 +196,27 @@ impl PluginRuntime {
                 ))
             })?;
 
-        let (component, linker, script) = if plugin.manifest.main.is_some() {
-            let source = String::from_utf8(plugin.code.clone()).map_err(|_| {
-                DexError::plugin(format!(
-                    "Plugin '{}': the script is not UTF-8 text",
-                    plugin.manifest.name
-                ))
-            })?;
+        let (component, linker, script) = if let Some(main) = &plugin.manifest.main {
+            let text = |file: &String, source: &[u8]| {
+                String::from_utf8(source.to_vec()).map_err(|_| {
+                    DexError::plugin(format!(
+                        "Plugin '{}': the script {file} is not UTF-8 text",
+                        plugin.manifest.name
+                    ))
+                })
+            };
+            let mut files = BTreeMap::new();
+            for (file, source) in &plugin.modules {
+                files.insert(file.clone(), text(file, source)?);
+            }
+            files.insert(main.clone(), text(main, &plugin.code)?);
             let values = typed_settings(&plugin.manifest, &settings);
             let permissions = plugin.manifest.held();
             let storage = self
                 .options
                 .storages
                 .open(&plugin.manifest.name, &plugin.path);
-            let typed = plugin
-                .manifest
-                .main
-                .as_ref()
-                .is_some_and(|main| main.ends_with(".ts"));
-            let script = Script::new(source, typed, permissions, values, storage);
+            let script = Script::new(main.clone(), files, permissions, values, storage);
             (
                 script_host::engine_component(&self.engine)?,
                 script_host::linker(&self.engine)?,
@@ -288,9 +290,9 @@ async fn start(
         .data()
         .script
         .as_ref()
-        .map(|s| (s.source.clone(), s.typed));
-    if let Some((source, typed)) = file {
-        let loaded = script_host::load_script(&mut store, &instance, &name, source, typed).await;
+        .map(|s| (s.main.clone(), s.files.clone()));
+    if let Some((main, files)) = file {
+        let loaded = script_host::load_script(&mut store, &instance, &name, main, files).await;
         save_storage(&store);
         loaded?;
         return Ok((store, instance));

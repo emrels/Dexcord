@@ -187,6 +187,7 @@ async fn script_without_gateway_or_interface_runs_its_timers_in_the_proxy() {
         manifest: manifest(r#""storage""#, "").unwrap(),
         path: folder.path().to_path_buf(),
         code: source.as_bytes().to_vec(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };

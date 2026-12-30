@@ -23,6 +23,7 @@ async fn run_with(uri: &str, settings: &[(&str, &str)], body: &[u8]) -> RestRequ
         manifest,
         path: dir,
         code: std::fs::read(component).unwrap(),
+        modules: Default::default(),
         enabled: true,
         instance_id: uuid::Uuid::new_v4(),
     };
