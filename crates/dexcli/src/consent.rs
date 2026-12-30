@@ -2,15 +2,18 @@
 
 use crate::plugins::permission_lines;
 use dexplugin::capability::{Capability, Permission, RiskLevel};
+use dexplugin::grant::Grant;
 use dexplugin::manifest::PluginManifest;
 use dexplugin::permission::PERMISSIONS;
 use std::io::{self, BufRead, Write};
 
-/// Show what `manifest` asks for on `out` and read the answers from `answers`.
-/// Returns the optional permissions the user refused, or `None` if the plugin
-/// was not accepted. Anything but a yes is a no, the end of `answers` included.
+/// Show what `manifest` asks for on `out` and read the answers from `answers`;
+/// `held` is what was accepted of the plugin before. Returns the optional
+/// permissions the user refused, or `None` if the plugin was not accepted.
+/// Anything but a yes is a no, the end of `answers` included.
 pub fn ask_consent(
     manifest: &PluginManifest,
+    held: Option<&Grant>,
     answers: &mut impl BufRead,
     out: &mut impl Write,
 ) -> io::Result<Option<Vec<Permission>>> {
@@ -18,6 +21,16 @@ pub fn ask_consent(
     if script {
         for line in permission_lines(manifest) {
             writeln!(out, "{line}")?;
+        }
+        for entry in PERMISSIONS.iter().filter(|entry| {
+            manifest.held().contains(&entry.permission)
+                && held.is_some_and(|g| g.exceeded_by(manifest, entry.permission))
+        }) {
+            let name = entry.name;
+            writeln!(
+                out,
+                "Needs more:  {name}, which you have not allowed before"
+            )?;
         }
     } else {
         writeln!(out, "Compiled code: what it does cannot be read.")?;

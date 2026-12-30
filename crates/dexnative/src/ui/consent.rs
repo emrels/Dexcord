@@ -44,6 +44,19 @@ pub struct Asked {
     pub sensitive: bool,
     /// The name of another one without which this one is of no use.
     pub needs: Option<String>,
+    /// The plugin came to need it after the user's last answer.
+    pub added: bool,
+}
+
+impl Asked {
+    /// What the question says of it. The plugin's own page, where a row has a
+    /// fixed height, shows `tells` alone.
+    pub fn line(&self) -> String {
+        match self.added {
+            true => format!("Not allowed before: {}", self.tells),
+            false => self.tells.clone(),
+        }
+    }
 }
 
 /// Everything one plugin asks for.
@@ -190,7 +203,7 @@ impl Consent {
         let request = self.asking()?;
         let heights: Vec<f32> = (request.asked.iter())
             .map(|asked| {
-                let lines = wrap(&asked.tells, PER_LINE).len() + reason_lines(asked).len();
+                let lines = wrap(&asked.line(), PER_LINE).len() + reason_lines(asked).len();
                 LINE * lines as f32 + 20.0
             })
             .collect();

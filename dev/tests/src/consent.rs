@@ -110,13 +110,49 @@ fn a_manifest_that_asks_for_more_needs_accepting_again() {
         Some(vec![Permission::Appearance, Permission::Storage])
     );
 
-    // Something more that it needs: it does not run.
+    // Something more that it needs: it does not run, and the question says
+    // which part is more than was allowed.
     write(
         data.path(),
         "permissions = [\"appearance\", \"outgoing\"]\n\
          [reasons]\nappearance = \"a\"\noutgoing = \"o\"\n",
     );
     assert_eq!(held(data.path()), None);
+    let loader = open_plugin_loader(data.path()).unwrap();
+    let manifest = loader.get("demo").unwrap();
+    let before = loader.granted("demo").unwrap();
+    assert!(before.exceeded_by(&manifest, Permission::Outgoing));
+    assert!(!before.exceeded_by(&manifest, Permission::Appearance));
+    let mut out = Vec::new();
+    let answers = &mut "y\ny\n".as_bytes();
+    let refused = ask_consent(&manifest, Some(&before), answers, &mut out).unwrap();
+    let said = String::from_utf8(out).unwrap();
+    assert!(said.contains("Needs more:  outgoing,"), "{said}");
+    assert!(!said.contains("Needs more:  appearance"), "{said}");
+
+    // Accepted, it runs with what it now asks for.
+    loader.accept(&manifest, &refused.unwrap()).unwrap();
+    assert_eq!(
+        held(data.path()),
+        Some(vec![Permission::Appearance, Permission::Outgoing])
+    );
+}
+
+#[test]
+fn an_action_added_to_one_that_was_allowed_is_told_apart() {
+    let data = tempdir().unwrap();
+    let ask = |name: &str| {
+        write(
+            data.path(),
+            &format!("permissions = [\"{name}\"]\n[reasons]\n\"{name}\" = \"m\"\n"),
+        );
+        let loader = open_plugin_loader(data.path()).unwrap();
+        loader.get("demo").unwrap()
+    };
+    let before = Grant::of(&ask("messages.read"), &[]);
+    let after = ask("messages");
+    assert!(!before.exceeded_by(&after, Permission::MessagesRead));
+    assert!(before.exceeded_by(&after, Permission::MessagesKeep));
 }
 
 #[test]
@@ -178,7 +214,7 @@ fn an_unreadable_file_of_grants_accepts_nothing() {
 /// What is asked on the terminal, and what the answers make of it.
 fn asked(manifest: &PluginManifest, answers: &str) -> (Option<Vec<Permission>>, String) {
     let mut out = Vec::new();
-    let refused = ask_consent(manifest, &mut answers.as_bytes(), &mut out).unwrap();
+    let refused = ask_consent(manifest, None, &mut answers.as_bytes(), &mut out).unwrap();
     (refused, String::from_utf8(out).unwrap())
 }
 

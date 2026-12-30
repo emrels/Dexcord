@@ -28,6 +28,7 @@ pub fn request(manifest: &PluginManifest, held: Option<&Grant>) -> ConsentReques
             sensitive: matches!(entry.risk, RiskLevel::High | RiskLevel::Critical),
             needs: (entry.permission == Permission::MessagesKeep)
                 .then(|| Permission::MessagesRead.name().to_string()),
+            added: held.is_some_and(|grant| grant.exceeded_by(manifest, entry.permission)),
         })
         .collect();
     if !script {
@@ -51,6 +52,7 @@ fn compiled(capability: &Capability) -> Asked {
         optional: false,
         on: false,
         needs: None,
+        added: false,
         sensitive: matches!(
             capability,
             Capability::Gateway | Capability::Rest | Capability::Native

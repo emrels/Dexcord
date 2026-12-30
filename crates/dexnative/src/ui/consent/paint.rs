@@ -70,7 +70,7 @@ impl Consent {
                 out.push(Quad::fill(bar, AMBER).rounded(1.5));
             }
             let mut baseline = block.y + 23.0;
-            for line in wrap(&asked.tells, PER_LINE) {
+            for line in wrap(&asked.line(), PER_LINE) {
                 let at = (block.x + 18.0, baseline);
                 text.draw(&line, at, 14.0, block.w - 82.0, TEXT, out);
                 baseline += LINE;

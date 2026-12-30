@@ -51,6 +51,13 @@ impl Grant {
         }
     }
 
+    /// Whether `manifest` needs `permission`, or a part of it, that was not
+    /// accepted: what the user is told apart when asked again.
+    pub fn exceeded_by(&self, manifest: &PluginManifest, permission: Permission) -> bool {
+        let needed = (manifest.permissions.iter()).any(|needed| needed.includes(permission));
+        needed && !permission::allows(&self.permissions, permission)
+    }
+
     /// The manifest `manifest`'s plugin runs with: without the optional
     /// permissions that were not accepted. `None` if it needs more than was,
     /// or nothing was.
