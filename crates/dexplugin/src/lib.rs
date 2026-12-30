@@ -6,6 +6,7 @@ pub mod fields;
 pub mod grant;
 pub mod loader;
 pub mod manifest;
+pub mod order;
 pub mod permission;
 pub mod record;
 pub mod runtime;

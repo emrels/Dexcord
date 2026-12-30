@@ -6,6 +6,7 @@ use dexplugin::grant::Grants;
 use dexplugin::manifest::{
     is_plugin_name, printable, resolve_code_path, LoadedPlugin, PluginManifest,
 };
+use dexplugin::order::Order;
 use dexplugin::record::{InstallRecord, InstallRecords};
 use dexplugin::runtime::WIT_VERSION;
 use std::path::{Path, PathBuf};
@@ -46,6 +47,7 @@ pub fn install_plugin(data_dir: &Path, source: &Path) -> DexResult<PluginManifes
     let records = InstallRecords::new(data_dir);
     records.remove(&manifest.name)?;
     Grants::new(&data_dir.join("plugins")).set(&manifest.name, None)?;
+    Order::new(&data_dir.join("plugins")).forget(&manifest.name)?;
 
     let copy = || -> DexResult<PluginManifest> {
         std::fs::create_dir_all(&target)?;
@@ -90,6 +92,7 @@ pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
     }
     InstallRecords::new(data_dir).remove(name)?;
     Grants::new(&data_dir.join("plugins")).set(name, None)?;
+    Order::new(&data_dir.join("plugins")).forget(name)?;
     Ok(installed)
 }
 

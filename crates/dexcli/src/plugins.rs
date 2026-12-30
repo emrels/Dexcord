@@ -101,15 +101,11 @@ pub fn open_plugin_loader(data_dir: &Path) -> DexResult<PluginLoader> {
     Ok(loader)
 }
 
-/// Plugins that are to run: switched on and accepted, ordered by name.
+/// Plugins that are to run: switched on and accepted, in the user's order.
 pub fn enabled_plugins(loader: &PluginLoader) -> Vec<LoadedPlugin> {
-    let mut plugins: Vec<LoadedPlugin> = loader
-        .plugins()
-        .iter()
+    (loader.in_order().iter())
         .filter_map(|manifest| loader.runnable(&manifest.name))
-        .collect();
-    plugins.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
-    plugins
+        .collect()
 }
 
 /// The word `plugin list` and `status` use for a plugin.

@@ -98,6 +98,14 @@ impl Grants {
         self.all().remove(name)
     }
 
+    /// The plugins something is accepted of, by name.
+    pub fn accepted(&self) -> Vec<String> {
+        let all = self.all().into_iter();
+        all.filter(|(_, grant)| !grant.refused)
+            .map(|(name, _)| name)
+            .collect()
+    }
+
     /// Keep `grant` as what is accepted of `name`; `None` takes it back.
     pub fn set(&self, name: &str, grant: Option<Grant>) -> DexResult<()> {
         let mut all = self.all();

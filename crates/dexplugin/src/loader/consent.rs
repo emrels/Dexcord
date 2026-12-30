@@ -15,6 +15,7 @@ impl PluginLoader {
 
     /// Keep `grant`, what the user was shown and allowed, and switch `name` on.
     pub fn give(&self, name: &str, grant: Grant) -> DexResult<()> {
+        self.join_order(name)?;
         self.grants.set(name, Some(grant))?;
         if let Some(plugin) = self.plugins.write().get_mut(name) {
             plugin.enabled = true;
@@ -49,6 +50,10 @@ impl PluginLoader {
     /// until accepted. Returns whether anything had been accepted.
     pub fn revoke(&self, name: &str) -> DexResult<bool> {
         let had = self.grants.get(name).is_some_and(|grant| !grant.refused);
+        if had {
+            // So that accepting it again finds it where it was.
+            self.join_order(name)?;
+        }
         self.grants.set(name, Some(Grant::no()))?;
         Ok(had)
     }

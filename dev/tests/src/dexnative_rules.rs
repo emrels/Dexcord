@@ -68,7 +68,7 @@ fn rules_find_elements_by_name_and_messages_by_id() {
 }
 
 #[test]
-fn where_two_plugins_set_the_same_thing_the_later_name_wins() {
+fn where_two_plugins_set_the_same_thing_the_first_wins() {
     let red = r##"{"styles":[{"target":{"element":"a"},"background":"#ff0000","hidden":true}]}"##;
     let blue = r##"{"styles":[{"target":{"element":"a"},"background":"#0000ff"}]}"##;
     let look = rules(&[("zed", blue), ("alpha", red)])

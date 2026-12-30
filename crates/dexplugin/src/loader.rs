@@ -1,10 +1,12 @@
 //! Plugin loader and discovery.
 
 mod consent;
+mod order;
 
 use crate::fields::{effective_values, runtime_values, setting_fields, SettingField};
 use crate::grant::Grants;
 use crate::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
+use crate::order::Order;
 use crate::runtime::WIT_VERSION;
 use crate::settings::{replace_file, validate_against_schema, PluginSettings};
 use dexcore::{DexError, DexResult};
@@ -26,6 +28,7 @@ pub struct PluginLoader {
     states: RwLock<HashMap<String, bool>>,
     state_path: PathBuf,
     grants: Grants,
+    order: Order,
     settings: Arc<RwLock<PluginSettings>>,
 }
 
@@ -43,6 +46,7 @@ impl PluginLoader {
         let states = load_states(&state_path)?;
         let settings = Arc::new(RwLock::new(PluginSettings::new()));
         let grants = Grants::new(&plugins_dir);
+        let order = Order::new(&plugins_dir);
 
         Ok(Self {
             plugins_dir,
@@ -52,6 +56,7 @@ impl PluginLoader {
             states: RwLock::new(states),
             state_path,
             grants,
+            order,
             settings,
         })
     }

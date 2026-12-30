@@ -120,6 +120,7 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 | Change a plugin's settings | `dexcli plugin set <name> <key> <value>`; on/off settings, choices and bounded numbers also on its `⋯` page in the menu |
 | See what is installed | `dexcli plugin list` and `dexcli plugin info <name>` |
 | Remove a plugin | `dexcli plugin uninstall <name>` |
+| Choose which plugin goes first | `dexcli plugin order` shows the order, `dexcli plugin order <name>...` puts those first |
 | Look for newer plugin releases | `dexcli plugin updates` (asks GitHub) |
 | Undo plugins' hiding and colouring | `Ctrl+Alt+Shift+P` |
 | Menu and themes only, no certificate | `dexcli launch --no-proxy` |

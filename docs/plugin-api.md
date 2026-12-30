@@ -179,7 +179,7 @@ export default (dx) => {
 };
 ```
 
-`render` runs when `slot` is called and on `update()`, never per frame; `null` shows nothing. It may return a `button` (`label`, `onPress`), a `text`, or a `row` of them, side by side; other node types and other fields (`icon`, `tooltip`, `color`, `size`, `gap` and the like) are refused as not available yet. A button keeps its identity by its place in the slot, so a press made while the last drawing is still on screen reaches the button now in that place. Limits: 4 slots per plugin, 8 items per slot, 32 characters per label. In the title bar all plugins together get 320 logical pixels, at the message box 160; an item that does not fit is left out, in the order of plugin names. `titleBar` items sit after the back and forward arrows, at the left of the title bar. `composer` items sit after the emoji and other buttons of the message box, which gets narrower for them; with a thread open beside its channel both boxes have them (at most three boxes). Discord's layout makes the room; Dexcord draws the items and takes their presses. Without the native layer, on a Discord version that is not verified, or in full screen, nothing shows.
+`render` runs when `slot` is called and on `update()`, never per frame; `null` shows nothing. It may return a `button` (`label`, `onPress`), a `text`, or a `row` of them, side by side; other node types and other fields (`icon`, `tooltip`, `color`, `size`, `gap` and the like) are refused as not available yet. A button keeps its identity by its place in the slot, so a press made while the last drawing is still on screen reaches the button now in that place. Limits: 4 slots per plugin, 8 items per slot, 32 characters per label. In the title bar all plugins together get 320 logical pixels, at the message box 160; items are placed in the user's [order of plugins](#order-of-plugins), and one that does not fit is left out. `titleBar` items sit after the back and forward arrows, at the left of the title bar. `composer` items sit after the emoji and other buttons of the message box, which gets narrower for them; with a thread open beside its channel both boxes have them (at most three boxes). Discord's layout makes the room; Dexcord draws the items and takes their presses. Without the native layer, on a Discord version that is not verified, or in full screen, nothing shows.
 
 **A menu**
 
@@ -222,8 +222,21 @@ Apart from the message fields, using one throws an error.
 
 - A plugin never sees a Gateway frame or changes one. Dexcord reads the frame, calls the handlers with the fields of the event, and drops a deletion itself when one of them kept the message.
 - Handlers are synchronous. One that throws keeps nothing; rules it had already added and values it had already stored stay. An `async` handler counts as returned at its first `await`, or when it throws, which only rejects its promise: what it asked before that stands. One that runs out of its instruction budget is stopped, the plugin restarts with nothing remembered but its storage, and after three failures in a row it stays stopped.
-- With several plugins, they are called in turn, in the order of their names: once one has kept a message, those after it are not told of that deletion; a message one has changed reaches the next as changed, and one it cancelled reaches no other.
+- With several plugins, they are called in turn, in the user's [order](#order-of-plugins).
 - Only the file named by `main` is read. It cannot `import` another, and it has no files, network or environment.
+
+#### Order of plugins
+
+The user has one order of plugins. A plugin takes the last place when it is first accepted, so no name puts it ahead; `dexcli plugin order` shows the order, and `dexcli plugin order <name>...` puts the named ones first. A running Dexcord applies a change within seconds. A plugin cannot read or change it.
+
+| Two plugins | What happens |
+|-------------|--------------|
+| hear the same event | Both are called, the first first |
+| hear of a deletion, one or both calling `keep()` | Every script plugin is told of it (unless a compiled plugin before it drops the frame); the message stays if any of them keeps it |
+| handle the same message being sent | The first is asked first and the next sees what it made of it; once one cancels, no other is asked |
+| colour the same element or message | The first wins; a rule for one message goes over a rule for every element of a name |
+| hide the same thing | It is hidden: no plugin shows what another hides |
+| put items in a row that has no room for both | The first gets the room |
 
 **TypeScript**: a `main` ending in `.ts` runs as it is, with no build step. The engine blanks the types out inside the sandbox, so an error names the line and column of your own file (a mistake in the TypeScript is logged even for a plugin whose other reasons are hidden). Nothing is type-checked there; your editor does that with the `tsconfig.json` of `plugin new --typescript`. Only syntax that is nothing but a type can be used: `enum`, `namespace` with values and constructor parameter properties are refused, and an import of types is written `import type { … }`, not `import { type … }`.
 
