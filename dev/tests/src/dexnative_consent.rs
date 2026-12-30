@@ -14,6 +14,7 @@ fn asked(name: &str, optional: bool, sensitive: bool) -> Asked {
         on: false,
         sensitive,
         needs: None,
+        added: false,
     }
 }
 
@@ -376,4 +377,15 @@ fn dump_consent_frame() {
     };
     run(&mut menu, 2.0);
     dump(&menu);
+}
+
+#[test]
+fn what_an_update_added_is_said_to_be_new_in_the_question() {
+    let old = asked("outgoing", false, true);
+    let new = Asked {
+        added: true,
+        ..old.clone()
+    };
+    assert_eq!(old.line(), "It can outgoing.");
+    assert_eq!(new.line(), "Not allowed before: It can outgoing.");
 }

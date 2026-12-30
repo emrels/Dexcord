@@ -192,7 +192,13 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
 fn accept(loader: &PluginLoader, manifest: &PluginManifest) -> DexResult<()> {
     let name = &manifest.name;
     let mut answers = std::io::stdin().lock();
-    match ask_consent(manifest, &mut answers, &mut std::io::stdout())? {
+    let held = loader.granted(name);
+    match ask_consent(
+        manifest,
+        held.as_ref(),
+        &mut answers,
+        &mut std::io::stdout(),
+    )? {
         Some(refused) => {
             loader.accept(manifest, &refused)?;
             println!("Accepted: plugin '{name}' is on");
