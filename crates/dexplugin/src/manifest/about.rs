@@ -38,6 +38,8 @@ pub struct About {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub authors: Vec<Author>,
     pub license: Option<String>,
+    /// A PNG file of the plugin's folder that stands for it.
+    pub icon: Option<String>,
     pub homepage: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
@@ -181,6 +183,11 @@ impl PluginManifest {
             address("the repository", repository)?;
         }
         let about = &self.about;
+        if let Some(icon) = &about.icon {
+            if !crate::package::is_file_name(icon) || !icon.ends_with(".png") {
+                return Err("`icon` is a .png file in the plugin's folder".to_string());
+            }
+        }
         if let Some(title) = &about.title {
             line("the title", title, MAX_NAME)?;
         }

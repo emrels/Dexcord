@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 use dexcli::{
-    ask_consent, install_lines, install_plugin, new_plugin, open_plugin_loader, permission_lines,
-    print_updates, state_word, uninstall_plugin,
+    ask_consent, install_lines, install_plugin, new_plugin, open_plugin_loader, pack_plugin,
+    permission_lines, print_updates, state_word, uninstall_plugin,
 };
 use dexcore::DexResult;
 use dexplugin::loader::PluginLoader;
@@ -38,8 +38,16 @@ pub(crate) enum PluginCommands {
         typescript: bool,
     },
 
-    /// Install a plugin from file or URL
+    /// Install a plugin from a folder or a .zip of one
     Install { source: String },
+
+    /// Write a plugin's folder to a .zip to share
+    Pack {
+        folder: PathBuf,
+        /// The file to write; <name>-<version>.zip here if not given
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
 
     /// Uninstall a plugin
     Uninstall { name: String },
@@ -129,10 +137,6 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 println!("Source path '{}' does not exist", source);
                 return Ok(());
             }
-            if !source_path.is_dir() {
-                println!("Source path '{}' is not a directory", source);
-                return Ok(());
-            }
 
             match install_plugin(&dexcore::data_dir(), &source_path) {
                 Ok(manifest) => {
@@ -141,6 +145,10 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 }
                 Err(e) => println!("Not installed: {e}"),
             }
+        }
+        PluginCommands::Pack { folder, output } => {
+            let written = pack_plugin(&folder, output.as_deref())?;
+            println!("Wrote {}", written.display());
         }
         PluginCommands::Uninstall { name } => {
             if uninstall_plugin(&dexcore::data_dir(), &name)? {

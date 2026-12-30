@@ -2,10 +2,21 @@
 //! strangers: a file's name must not lead out of the plugin's folder, or be
 //! one Windows reads as something else.
 
-use crate::manifest::{disturbs, PluginManifest};
+mod archive;
+
+use crate::manifest::{disturbs, resolve_code_path, PluginManifest};
 use dexcore::{DexError, DexResult};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+pub use archive::{pack, unpack, MAX_ARCHIVE_BYTES, MAX_ENTRIES};
+
+/// What a plugin's folder may say of it beside its code.
+const DOCUMENTS: [&str; 4] = ["README.md", "LICENSE", "LICENSE.md", "LICENSE.txt"];
+/// Largest of those, and of an icon.
+pub const MAX_EXTRA_BYTES: u64 = 256 * 1024;
+/// How every PNG file begins.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Most script files a plugin may have.
 pub const MAX_SOURCE_FILES: usize = 64;
@@ -80,6 +91,83 @@ pub fn script_files(folder: &Path) -> DexResult<BTreeMap<String, PathBuf>> {
         }
     }
     Ok(files)
+}
+
+/// Whether a file of this path, written with `/`, can be one of a package.
+fn is_packaged(path: &str) -> bool {
+    let (folders, name) = match path.rsplit_once('/') {
+        Some((folders, name)) => (Some(folders), name),
+        None => (None, path),
+    };
+    if !folders.is_none_or(|folders| folders.split('/').all(is_plugin_folder)) {
+        return false;
+    }
+    is_file_name(name)
+        && (is_script(name)
+            || name.ends_with(".png")
+            || folders.is_none()
+                && (name == "dexcord-plugin.toml"
+                    || name == "plugin.wasm"
+                    || DOCUMENTS.contains(&name)))
+}
+
+/// The files the plugin of `manifest` in `folder` is made of, each by its path
+/// in a package and where it is now: the manifest, the code, and its README,
+/// license and icon. Nothing else of the folder is part of it.
+pub fn package_files(
+    folder: &Path,
+    manifest: &PluginManifest,
+) -> DexResult<Vec<(String, PathBuf)>> {
+    let code = resolve_code_path(folder, manifest).ok_or_else(|| {
+        DexError::plugin(match &manifest.main {
+            Some(main) => format!("No script file {main} found"),
+            None => "No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)".to_string(),
+        })
+    })?;
+    let mut files = vec![(
+        "dexcord-plugin.toml".to_string(),
+        folder.join("dexcord-plugin.toml"),
+    )];
+    // A script is kept under its own name, a component as plugin.wasm.
+    match &manifest.main {
+        Some(main) => {
+            files.push((main.clone(), code));
+            let others = script_files(folder)?.into_iter();
+            files.extend(others.filter(|(name, _)| name != main));
+        }
+        None => files.push(("plugin.wasm".to_string(), code)),
+    }
+    for name in DOCUMENTS {
+        let path = folder.join(name);
+        if path.is_file() {
+            extra(name, &path)?;
+            files.push((name.to_string(), path));
+        }
+    }
+    if let Some(icon) = &manifest.about.icon {
+        let path = folder.join(icon);
+        if !extra(icon, &path)?.starts_with(PNG) {
+            return Err(DexError::plugin(format!(
+                "The icon {icon} is not a PNG file"
+            )));
+        }
+        files.push((icon.clone(), path));
+    }
+    Ok(files)
+}
+
+/// What a file beside the code holds, if it is there and small enough.
+fn extra(name: &str, path: &Path) -> DexResult<Vec<u8>> {
+    let size = std::fs::metadata(path)
+        .map_err(|e| DexError::plugin(format!("Cannot read {name}: {e}")))?
+        .len();
+    if size > MAX_EXTRA_BYTES {
+        return Err(DexError::plugin(format!(
+            "{name} is over {} KiB",
+            MAX_EXTRA_BYTES >> 10
+        )));
+    }
+    Ok(std::fs::read(path)?)
 }
 
 /// What the script of `manifest`'s plugin in `folder` can import: its other

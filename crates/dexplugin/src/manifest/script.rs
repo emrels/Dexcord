@@ -80,7 +80,8 @@ impl PluginManifest {
         };
         // It is copied and read by this name: nothing outside the folder.
         let script = main.ends_with(".js") || main.ends_with(".ts");
-        if Path::new(main).file_name() != Some(main.as_ref()) || !script {
+        let named = crate::package::is_file_name(main);
+        if Path::new(main).file_name() != Some(main.as_ref()) || !named || !script {
             return refuse("`main` is a .js or .ts file in the plugin's folder".to_string());
         }
         if !self.capabilities.is_empty() {

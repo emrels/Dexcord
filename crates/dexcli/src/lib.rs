@@ -17,7 +17,7 @@ pub use launch::{
     crash_report_env, proxy_authority, proxy_command_args, proxy_server_arg,
     resolve_phoenix_executable, run_launch,
 };
-pub use plugin_install::{install_lines, install_plugin, uninstall_plugin};
+pub use plugin_install::{install_lines, install_plugin, pack_plugin, uninstall_plugin};
 pub use plugins::{
     configured_plugins, enabled_plugins, granted_permissions, new_plugin, open_plugin_loader,
     permission_lines, state_word,
