@@ -1,6 +1,7 @@
 //! Draws the management menu from inside Discord: entry detours capture and
 //! extend each GPUI frame, and a window subclass feeds it the mouse.
 
+mod host;
 mod input;
 mod paint;
 mod retheme;
@@ -30,6 +31,7 @@ use window::{client_size, scale};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+pub use host::update;
 pub use retheme::set_theme;
 pub use scenes::{set_scenes, take_presses, wait_for_press};
 pub use setup::install;

@@ -62,6 +62,27 @@ fn a_plugin_is_off_until_accepted_and_after_that_is_taken_back() {
 }
 
 #[test]
+fn the_user_is_asked_once_and_again_when_it_needs_more() {
+    let (data, manifest) = installed();
+    let loader = open_plugin_loader(data.path()).unwrap();
+    assert!(loader.awaits_answer("demo"));
+    assert!(!loader.awaits_answer("nobody"));
+
+    loader.revoke("demo").unwrap();
+    assert!(!loader.awaits_answer("demo"));
+    assert_eq!(held(data.path()), None);
+
+    loader.accept(&manifest, &[]).unwrap();
+    assert!(!loader.awaits_answer("demo"));
+    write(
+        data.path(),
+        "permissions = [\"outgoing\"]\n[reasons]\noutgoing = \"o\"\n",
+    );
+    let loader = open_plugin_loader(data.path()).unwrap();
+    assert!(loader.awaits_answer("demo"));
+}
+
+#[test]
 fn a_refused_permission_is_not_held() {
     let (data, manifest) = installed();
     let loader = open_plugin_loader(data.path()).unwrap();

@@ -104,7 +104,8 @@ pub(super) fn paint_frame() {
     // A plugin's menu is over everything but Dexcord's own. Without the bar it
     // hangs from, as in full screen or with no message box, it is closed: an
     // unseen menu must not take input.
-    if !bar.shown() || (popups.hangs_at_box() && boxes.is_empty()) {
+    let asking = menu.consent().asking().is_some();
+    if asking || !bar.shown() || (popups.hangs_at_box() && boxes.is_empty()) {
         if let Some(closed) = popups.dismiss() {
             scenes::press(closed);
         }

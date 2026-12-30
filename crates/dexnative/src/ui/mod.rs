@@ -2,6 +2,7 @@
 
 pub mod aura;
 pub mod composer;
+pub mod consent;
 pub mod frame;
 mod layout;
 pub mod menu;

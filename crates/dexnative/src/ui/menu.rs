@@ -4,6 +4,7 @@
 
 mod input;
 
+use super::consent::{Consent, ConsentRequest};
 use super::palette::{bounce, hue_between, BLURPLE};
 use super::settings_page::{Control, Setting, SettingValue};
 
@@ -26,7 +27,7 @@ pub(super) const TURN: f32 = 0.22;
 const CHANGE: f32 = 0.75;
 
 /// A plugin as the menu shows it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PluginRow {
     pub name: String,
     pub description: String,
@@ -51,6 +52,15 @@ pub enum MenuAction {
     },
     /// Index into the names given to [`Menu::with_themes`].
     SetTheme(usize),
+    /// Allow a plugin these of what its question showed, and switch it on.
+    Allow {
+        plugin: String,
+        granted: Vec<String>,
+    },
+    /// The question was answered with no.
+    Refuse {
+        plugin: String,
+    },
 }
 
 /// A value easing towards its target.
@@ -91,6 +101,8 @@ pub(super) struct Row {
 /// Title bar button plus the panel it opens in the middle of the window.
 pub struct Menu {
     pub(super) rows: Vec<Row>,
+    /// The questions plugins' permissions wait on.
+    pub(super) consent: Consent,
     pub(super) opened: bool,
     /// How folded into the button it is, in seconds of closing: `0` while
     /// open, [`CLOSE`] once closed.
@@ -124,18 +136,9 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(plugins: Vec<PluginRow>) -> Self {
-        let rows = plugins
-            .into_iter()
-            .map(|plugin| Row {
-                knob: Spring::at(f32::from(u8::from(plugin.enabled))),
-                hover: Spring::default(),
-                switched: BURST,
-                knobs: plugin.settings.iter().map(knob_of).collect(),
-                plugin,
-            })
-            .collect();
         Self {
-            rows,
+            rows: plugins.into_iter().map(row_of).collect(),
+            consent: Consent::default(),
             opened: false,
             folded: CLOSE,
             turned: TURN,
@@ -155,6 +158,46 @@ impl Menu {
             title_bar: true,
             reachable: true,
         }
+    }
+
+    /// Show `plugins` in place of the rows there were, as when one is
+    /// installed while Discord runs.
+    pub fn set_rows(&mut self, plugins: Vec<PluginRow>) {
+        let shown = self.page.and_then(|at| self.rows.get(at));
+        let shown = shown.map(|row| row.plugin.name.clone());
+        let mut old = std::mem::take(&mut self.rows);
+        self.rows = plugins
+            .into_iter()
+            .map(
+                |plugin| match old.iter().position(|r| r.plugin.name == plugin.name) {
+                    Some(at) => {
+                        let mut row = old.swap_remove(at);
+                        row.knob.target = f32::from(u8::from(plugin.enabled));
+                        row.knobs = plugin.settings.iter().map(knob_of).collect();
+                        row.plugin = plugin;
+                        row
+                    }
+                    None => row_of(plugin),
+                },
+            )
+            .collect();
+        self.page = shown.and_then(|name| self.rows.iter().position(|r| r.plugin.name == name));
+    }
+
+    /// Ask the user about these plugins' permissions, the first now.
+    pub fn ask(&mut self, requests: Vec<ConsentRequest>) {
+        self.consent.ask(requests);
+        self.idle = 0.0;
+    }
+
+    /// The questions waiting, for the host and tests to look at.
+    pub fn consent(&self) -> &Consent {
+        &self.consent
+    }
+
+    /// Whether the menu or a question holds everything below the title bar.
+    pub fn is_modal(&self) -> bool {
+        self.is_open() || self.consent.asking().is_some()
     }
 
     /// Whether the last input asks for the chime; answers once.
@@ -199,7 +242,7 @@ impl Menu {
     /// Whether nothing but the closed button is painted, which then belongs on
     /// the title bar's layer.
     pub fn is_only_a_button(&self) -> bool {
-        !self.opened && self.folded >= CLOSE
+        !self.opened && self.folded >= CLOSE && self.consent.asking().is_none()
     }
 
     /// Whether the menu is open, or opening. A closing one is not: it no
@@ -265,6 +308,7 @@ impl Menu {
             moving |= advance(&mut row.switched, dt, BURST);
         }
         moving |= advance(&mut self.turned, dt, TURN);
+        moving |= self.consent.tick(dt);
         moving |= advance(&mut self.themed, dt, CHANGE);
         // The frame that finishes closing puts the button back into the title
         // bar, so it still counts as moving.
@@ -290,6 +334,17 @@ fn advance(clock: &mut f32, dt: f32, end: f32) -> bool {
     let running = *clock < end;
     *clock = (*clock + dt).min(end);
     running
+}
+
+/// A row at rest.
+fn row_of(plugin: PluginRow) -> Row {
+    Row {
+        knob: Spring::at(f32::from(u8::from(plugin.enabled))),
+        hover: Spring::default(),
+        switched: BURST,
+        knobs: plugin.settings.iter().map(knob_of).collect(),
+        plugin,
+    }
 }
 
 fn knob_of(setting: &Setting) -> Spring {

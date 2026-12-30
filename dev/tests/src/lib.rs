@@ -25,6 +25,8 @@ mod dexnative_aura;
 #[cfg(test)]
 mod dexnative_composer;
 #[cfg(test)]
+mod dexnative_consent;
+#[cfg(test)]
 mod dexnative_frame;
 #[cfg(test)]
 mod dexnative_gate;

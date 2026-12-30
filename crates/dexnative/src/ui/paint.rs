@@ -2,7 +2,7 @@
 
 use super::aura::Aura;
 use super::layout::{HEADER, PADDING};
-use super::menu::{Menu, BURST, TURN};
+use super::menu::{Menu, BURST, CLOSE, TURN};
 use super::motion::bump;
 use super::palette::{smooth, Palette, Shift};
 use super::quad::{Hsla, Quad, Rect};
@@ -41,7 +41,7 @@ impl Menu {
         let first = out.len();
         let palette = self.palette();
         let button = self.button_rect();
-        let showing = !self.is_only_a_button();
+        let showing = self.opened || self.folded < CLOSE;
         if showing {
             Aura {
                 size: self.view,
@@ -70,6 +70,9 @@ impl Menu {
             }
             self.paint_sparks(palette, out);
         }
+        // Last, so that nothing is over it.
+        self.consent
+            .paint(self.view, self.pointer, palette, text, out);
         // GPUI sorts whatever it is given, seen or not.
         let mut index = 0;
         out.retain(|quad| {
