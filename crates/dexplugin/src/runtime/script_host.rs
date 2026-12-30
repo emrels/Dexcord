@@ -1,0 +1,144 @@
+//! Running a script plugin: the engine component, its two imports and loading
+//! the plugin's file.
+
+use super::host::{log_line, now_millis, truncate_message};
+use super::{PluginState, SCRIPT_ENGINE_FILE, SCRIPT_ENGINE_VARIABLE};
+use crate::script::Effect;
+use dexcore::{DexError, DexResult};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use wasmtime::component::{Component, Linker};
+use wasmtime::{Engine, Store, StoreContextMut};
+
+/// Extra fuel for loading a script's file. It is not measured by the file's
+/// size: what QuickJS takes to parse one grows faster than that. A file that
+/// loops uses it all up in about half a second.
+const LOAD_FUEL: u64 = 5_000_000_000;
+
+/// The compiled script engine, the same for every script plugin.
+pub(super) fn engine_component(engine: &Engine) -> DexResult<Component> {
+    static COMPILED: OnceLock<Component> = OnceLock::new();
+    if let Some(component) = COMPILED.get() {
+        return Ok(component.clone());
+    }
+    let path = std::env::var_os(SCRIPT_ENGINE_VARIABLE)
+        .map(PathBuf::from)
+        .or_else(|| {
+            Some(
+                std::env::current_exe()
+                    .ok()?
+                    .with_file_name(SCRIPT_ENGINE_FILE),
+            )
+        })
+        .unwrap_or_else(|| PathBuf::from(SCRIPT_ENGINE_FILE));
+    let component = std::fs::read(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| Component::new(engine, bytes).map_err(|e| format!("{e:#}")))
+        .map_err(|why| {
+            DexError::plugin(format!(
+                "Script plugins cannot run, no engine at {}: {why}",
+                path.display()
+            ))
+        })?;
+    Ok(COMPILED.get_or_init(|| component).clone())
+}
+
+/// What the script engine imports. It is the same for every script: what a
+/// plugin may do is decided for each request.
+pub(super) fn linker(engine: &Engine) -> DexResult<Linker<PluginState>> {
+    let mut linker = Linker::new(engine);
+    let failed = |e| DexError::plugin(format!("Failed to define the script host: {e}"));
+    let mut root = linker.root();
+    root.func_wrap(
+        "host",
+        |mut store: StoreContextMut<'_, PluginState>, (request,): (String,)| {
+            Ok((answer_script(store.data_mut(), &request),))
+        },
+    )
+    .map_err(failed)?;
+    root.func_wrap(
+        "now-millis",
+        |_store: StoreContextMut<'_, PluginState>, (): ()| Ok((now_millis(),)),
+    )
+    .map_err(failed)?;
+    Ok(linker)
+}
+
+/// The JavaScript a script's TypeScript comes to.
+async fn strip_types(
+    store: &mut Store<PluginState>,
+    instance: &wasmtime::component::Instance,
+    name: &str,
+    source: String,
+) -> DexResult<String> {
+    let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
+    let strip = instance
+        .get_typed_func::<(String,), (Result<String, String>,)>(&mut *store, "strip")
+        .map_err(failed)?;
+    let (stripped,) = strip
+        .call_async(&mut *store, (source,))
+        .await
+        .map_err(failed)?;
+    strip.post_return_async(&mut *store).await.map_err(failed)?;
+    stripped.map_err(|why| {
+        // None of the file has run, so this holds only what is written in it.
+        let why = truncate_message(&why).escape_debug().to_string();
+        DexError::plugin(format!("Plugin '{name}' did not start: {why}"))
+    })
+}
+
+/// Run a script plugin's file, which registers its handlers and rules.
+pub(super) async fn load_script(
+    store: &mut Store<PluginState>,
+    instance: &wasmtime::component::Instance,
+    name: &str,
+    source: String,
+    typed: bool,
+) -> DexResult<()> {
+    let failed = |e: wasmtime::Error| DexError::plugin(format!("Plugin '{name}' failed: {e:#}"));
+    let left = store.get_fuel().map_err(failed)?;
+    store
+        .set_fuel(left.saturating_add(LOAD_FUEL))
+        .map_err(failed)?;
+    let source = if typed {
+        strip_types(store, instance, name, source).await?
+    } else {
+        source
+    };
+    let load = instance
+        .get_typed_func::<(String,), (String,)>(&mut *store, "load")
+        .map_err(failed)?;
+    let (why,) = load
+        .call_async(&mut *store, (source,))
+        .await
+        .map_err(failed)?;
+    load.post_return_async(&mut *store).await.map_err(failed)?;
+    if why.is_empty() {
+        Ok(())
+    } else if store.data().manifest.may_keep_messages() {
+        // The reason may be made of a stored message.
+        Err(DexError::plugin(format!(
+            "Plugin '{name}' did not start; its reason is not shown, as it may hold a message"
+        )))
+    } else {
+        // The script wrote it: keep it short and on one line.
+        let why = truncate_message(&why).escape_debug().to_string();
+        Err(DexError::plugin(format!(
+            "Plugin '{name}' did not start: {why}"
+        )))
+    }
+}
+
+/// Carry out what a script asks for and give it the answer.
+fn answer_script(state: &mut PluginState, request: &str) -> String {
+    let Some(script) = state.script.as_mut() else {
+        return String::new();
+    };
+    let (answer, effect) = script.ask(request);
+    match effect {
+        Effect::None | Effect::Answer(_) => {}
+        Effect::Show(scene) => state.scene.set(scene),
+        Effect::Log { level, text } => log_line(level, &text),
+    }
+    answer
+}

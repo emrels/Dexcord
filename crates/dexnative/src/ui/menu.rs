@@ -2,6 +2,8 @@
 //!
 //! Pure logic in logical pixels; it knows nothing about how quads reach Discord.
 
+mod input;
+
 use super::palette::{bounce, hue_between, BLURPLE};
 use super::settings_page::{Control, Setting, SettingValue};
 
@@ -204,34 +206,6 @@ impl Menu {
         self.opened
     }
 
-    /// Whether a key message (its number and virtual key) stays with the menu.
-    /// While open it takes every press; releases pass, so no key Discord saw
-    /// go down stays held, and so does `Alt+F4`.
-    pub fn takes_key(&self, message: u32, key: usize) -> bool {
-        const KEY_DOWN: u32 = 0x100;
-        const CHAR: u32 = 0x102;
-        const DEAD_CHAR: u32 = 0x103;
-        const SYSTEM_KEY_DOWN: u32 = 0x104;
-        const SYSTEM_CHAR: u32 = 0x106;
-        const F4: usize = 0x73;
-        self.is_open()
-            && match message {
-                KEY_DOWN | CHAR | DEAD_CHAR | SYSTEM_CHAR => true,
-                SYSTEM_KEY_DOWN => key != F4,
-                _ => false,
-            }
-    }
-
-    /// What `Esc` does: leave a settings page, or else close the menu.
-    pub fn escape(&mut self) {
-        self.idle = 0.0;
-        if self.page.is_some() {
-            self.turn_to(None);
-        } else {
-            self.close();
-        }
-    }
-
     pub(super) fn turn_to(&mut self, page: Option<usize>) {
         self.page = page;
         self.turned = 0.0;
@@ -259,46 +233,6 @@ impl Menu {
         self.chime = true;
     }
 
-    /// Whether the menu owns this point, so Discord should not receive it.
-    /// While open it is modal below the title bar.
-    pub fn captures(&self, x: f32, y: f32) -> bool {
-        self.on_button(x, y) || (self.is_open() && y >= TITLE_BAR)
-    }
-
-    pub fn pointer_moved(&mut self, x: f32, y: f32) {
-        self.pointer = (x, y);
-        self.idle = 0.0;
-        let over_button = self.on_button(x, y);
-        self.button_hover.target = f32::from(u8::from(over_button));
-        let panel = self.panel_rect();
-        let (x, y) = self.panel_pointer();
-        let open = self.is_open() && self.page.is_none();
-        for (index, row) in self.rows.iter_mut().enumerate() {
-            let over = open && Self::row_rect(panel, index).contains(x, y);
-            row.hover.target = f32::from(u8::from(over));
-        }
-    }
-
-    /// Whether a press at this point does something, so the pointer shows it.
-    pub fn clickable(&self, x: f32, y: f32) -> bool {
-        if self.on_button(x, y) {
-            return true;
-        }
-        if !self.is_open() {
-            return false;
-        }
-        let panel = self.panel_rect();
-        let (x, y) = (x / self.fit(), y / self.fit());
-        if !panel.contains(x, y) {
-            return false;
-        }
-        if let Some(plugin) = self.page {
-            return self.clickable_on_page(plugin, x, y);
-        }
-        (0..self.themes.len()).any(|i| self.chip_rect(panel, i).contains(x, y))
-            || (0..self.rows.len()).any(|i| Self::row_rect(panel, i).contains(x, y))
-    }
-
     /// How far the change to a newly chosen theme is, while it goes on.
     pub fn theme_change(&self) -> Option<f32> {
         (self.themed < CHANGE).then_some(self.themed / CHANGE)
@@ -315,54 +249,6 @@ impl Menu {
             )),
             None => chosen,
         }
-    }
-
-    /// Handle a primary click. Clicking outside the open panel closes it.
-    pub fn click(&mut self, x: f32, y: f32) -> Option<MenuAction> {
-        self.idle = 0.0;
-        if self.on_button(x, y) {
-            if self.is_open() {
-                self.close();
-            } else {
-                self.open();
-            }
-            return None;
-        }
-        if !self.is_open() {
-            return None;
-        }
-        let panel = self.panel_rect();
-        let (x, y) = (x / self.fit(), y / self.fit());
-        if !panel.contains(x, y) {
-            self.close();
-            return None;
-        }
-        if let Some(plugin) = self.page {
-            return self.click_page(plugin, x, y);
-        }
-        let chip = (0..self.themes.len()).find(|i| self.chip_rect(panel, *i).contains(x, y));
-        if let Some(index) = chip {
-            if index == self.theme {
-                return None;
-            }
-            self.themed_from = self.shown_hue();
-            self.themed = 0.0;
-            self.theme = index;
-            return Some(MenuAction::SetTheme(index));
-        }
-        let index = (0..self.rows.len()).find(|i| Self::row_rect(panel, *i).contains(x, y))?;
-        if !self.rows[index].plugin.settings.is_empty() && self.options_rect(index).contains(x, y) {
-            self.turn_to(Some(index));
-            return None;
-        }
-        let row = &mut self.rows[index];
-        row.plugin.enabled = !row.plugin.enabled;
-        row.knob.target = f32::from(u8::from(row.plugin.enabled));
-        row.switched = 0.0;
-        Some(MenuAction::SetEnabled {
-            name: row.plugin.name.clone(),
-            enabled: row.plugin.enabled,
-        })
     }
 
     /// Advance animations; returns whether another frame is needed.
