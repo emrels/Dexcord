@@ -22,7 +22,7 @@
 //     main = "main.js"               # the file with the default export
 //     api = 2                        # the version of this file
 //     permissions = ["messages", "appearance"]
-//     optional_permissions = ["storage"]  # the user may refuse these
+//     optional_permissions = ["storage"]  # it can do without these
 //
 //     [reasons]                      # one line for every permission above
 //     messages = "To hear of deletions"

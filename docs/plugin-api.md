@@ -82,7 +82,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 
 Two combinations are warned of: `storage` with `messages.read` or `outgoing` (it could keep copies of messages), and `appearance` with `interface` (it could imitate Discord's warnings). Nothing asks you to accept them yet.
 
-A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions`, and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. Refusing an optional permission is not offered yet: today a plugin holds everything it lists, and `dx.permissions.has` is how it will tell.
+A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions` (which may overlap neither with them nor with each other, as `messages` does with `messages.read`), and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. Refusing an optional permission is not offered yet: today a plugin holds everything it lists, and `dx.permissions.has` is how it will tell.
 
 ```toml
 permissions = ["messages.read"]

@@ -97,13 +97,19 @@ impl PluginManifest {
         if lacks_reading(&self.permissions) || lacks_reading(&held) {
             return refuse("\"messages.keep\" needs \"messages.read\" as well".to_string());
         }
-        if let Some(twice) = (self.optional_permissions.iter())
-            .find(|optional| permission::allows(&self.permissions, **optional))
-        {
-            return refuse(format!(
-                "the permission \"{}\" is both required and optional",
-                twice.name()
-            ));
+        // Each optional one can be refused by itself: it shares nothing with
+        // another that is asked for.
+        for (at, optional) in self.optional_permissions.iter().enumerate() {
+            let others = self.optional_permissions.iter().skip(at + 1);
+            if let Some(other) =
+                (self.permissions.iter().chain(others)).find(|other| other.overlaps(*optional))
+            {
+                return refuse(format!(
+                    "the permissions \"{}\" and \"{}\" overlap, and one of them is optional",
+                    optional.name(),
+                    other.name()
+                ));
+            }
         }
         for permission in &held {
             if permission.capability().is_none() {
@@ -126,13 +132,24 @@ impl PluginManifest {
     }
 
     /// The plugin as it runs once the user has refused `refused` of what it can
-    /// do without. What it requires stays.
+    /// do without. What it requires stays. An optional permission goes whole if
+    /// any of it is refused.
     pub fn without(&self, refused: &[Permission]) -> Self {
         let mut manifest = self.clone();
         manifest
             .optional_permissions
-            .retain(|permission| !refused.contains(permission));
+            .retain(|optional| !refused.iter().any(|no| no.overlaps(*optional)));
+        // Without reading there is nothing to keep.
+        if !permission::allows(&manifest.held(), Permission::MessagesRead) {
+            manifest
+                .optional_permissions
+                .retain(|optional| *optional != Permission::MessagesKeep);
+        }
         if manifest.main.is_some() {
+            let held = manifest.held();
+            manifest
+                .reasons
+                .retain(|name, _| held.iter().any(|permission| permission.name() == name));
             manifest.capabilities = (manifest.held().iter())
                 .filter_map(|permission| permission.capability())
                 .collect();

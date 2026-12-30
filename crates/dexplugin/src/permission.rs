@@ -130,11 +130,20 @@ impl Permission {
             || (self == Permission::Messages
                 && matches!(other, Permission::MessagesRead | Permission::MessagesKeep))
     }
+
+    /// Whether the two share anything: one is the other, or holds it.
+    pub fn overlaps(self, other: Permission) -> bool {
+        self.includes(other) || other.includes(self)
+    }
 }
 
 /// Whether a plugin holding `held` may do what `wanted` allows.
 pub fn allows(held: &[Permission], wanted: Permission) -> bool {
-    held.iter().any(|permission| permission.includes(wanted))
+    // An area is also held action by action.
+    let by_actions = wanted == Permission::Messages
+        && allows(held, Permission::MessagesRead)
+        && allows(held, Permission::MessagesKeep);
+    by_actions || held.iter().any(|permission| permission.includes(wanted))
 }
 
 /// Whether what a plugin holds lets it see the text of messages.

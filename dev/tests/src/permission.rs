@@ -153,10 +153,41 @@ fn optional_permissions_cannot_contradict_the_required_ones() {
         ("\"messages.read\"", "\"messages.read\""),
         // What is required may not lean on what can be refused.
         ("\"messages.keep\"", "\"messages.read\""),
+        // Nor may an optional one hold what is required, or another one.
+        ("\"messages.read\"", "\"messages\""),
+        ("", "\"messages\", \"messages.read\""),
     ] {
         let rest =
             format!("permissions = [{required}]\noptional_permissions = [{optional}]\n{reasons}");
         let why = validated(&rest).unwrap_err().to_string();
         assert!(!why.contains("[reasons]"), "{required} {optional}: {why}");
     }
+}
+
+#[test]
+fn refusing_any_of_an_optional_permission_takes_all_it_lets() {
+    use Permission::*;
+    let whole =
+        validated("optional_permissions = [\"messages\"]\n[reasons]\nmessages = \"m\"\n").unwrap();
+    for refused in [Messages, MessagesRead, MessagesKeep] {
+        let left = whole.without(&[refused]);
+        assert_eq!(left.held(), []);
+        assert!(left.capabilities.is_empty() && left.reasons.is_empty());
+        left.validate().unwrap();
+    }
+
+    let parts = validated(
+        "optional_permissions = [\"messages.read\", \"messages.keep\"]\n\
+         [reasons]\n\"messages.read\" = \"r\"\n\"messages.keep\" = \"k\"\n",
+    )
+    .unwrap();
+    assert!(allows(&parts.held(), Messages));
+    assert_eq!(parts.without(&[MessagesKeep]).held(), [MessagesRead]);
+    assert_eq!(parts.without(&[MessagesRead]).held(), []);
+}
+
+#[test]
+fn a_reason_says_something() {
+    let rest = "permissions = [\"storage\"]\n[reasons]\nstorage = \"  \"\n";
+    assert!(validated(rest).is_err());
 }

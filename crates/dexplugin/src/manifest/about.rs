@@ -170,6 +170,9 @@ impl PluginManifest {
         line("the description", &self.description, MAX_LINE)?;
         for reason in self.reasons.values() {
             line("a permission's reason", reason, MAX_REASON)?;
+            if reason.trim().is_empty() {
+                return Err("a permission's reason says nothing".to_string());
+            }
         }
         if let Some(author) = &self.author {
             line("the author", author, MAX_AUTHOR)?;
