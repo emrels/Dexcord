@@ -7,7 +7,7 @@
 use super::PluginManifest;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// Longest one-line names: a plugin's name and title, a license.
@@ -56,6 +56,44 @@ pub struct About {
 pub struct Author {
     pub name: String,
     pub url: Option<String>,
+}
+
+impl PluginManifest {
+    /// What a script plugin is told of itself, as `dx.plugin`: what its
+    /// manifest says of it and the permissions of the manifest it runs with.
+    pub fn told(&self) -> Value {
+        let about = &self.about;
+        let authors: Vec<Value> = (self.author.iter())
+            .map(|name| json!({ "name": name }))
+            .chain(about.authors.iter().map(|author| match &author.url {
+                Some(url) => json!({ "name": author.name, "url": url }),
+                None => json!({ "name": author.name }),
+            }))
+            .collect();
+        let permissions: Vec<&str> = self.held().iter().map(|held| held.name()).collect();
+        let mut told = json!({
+            "name": self.name,
+            "version": self.version,
+            "description": self.description,
+            "authors": authors,
+            "tags": about.tags,
+            "metadata": about.metadata,
+            "permissions": permissions,
+        });
+        for (key, value) in [
+            ("title", &about.title),
+            ("longDescription", &about.long_description),
+            ("license", &about.license),
+            ("homepage", &about.homepage),
+            ("repository", &self.repository),
+            ("changelog", &about.changelog),
+        ] {
+            if let Some(value) = value {
+                told[key] = json!(value);
+            }
+        }
+        told
+    }
 }
 
 /// Whether `c` would change how other text shows: a control character, one

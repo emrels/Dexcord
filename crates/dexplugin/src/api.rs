@@ -140,6 +140,7 @@ pub const REQUESTS: &[Request] = &[
     free("timer.set"),
     free("timer.clear"),
     free("permissions.has"),
+    free("plugin.info"),
     free("settings.get"),
     needs("storage.get", Permission::Storage),
     needs("storage.set", Permission::Storage),

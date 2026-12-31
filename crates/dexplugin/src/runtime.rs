@@ -216,7 +216,8 @@ impl PluginRuntime {
                 .options
                 .storages
                 .open(&plugin.manifest.name, &plugin.path);
-            let script = Script::new(main.clone(), files, permissions, values, storage);
+            let told = plugin.manifest.told();
+            let script = Script::new(main.clone(), files, permissions, told, values, storage);
             (
                 script_host::engine_component(&self.engine)?,
                 script_host::linker(&self.engine)?,

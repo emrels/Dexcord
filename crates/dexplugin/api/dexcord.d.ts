@@ -39,7 +39,7 @@
 //
 // | Permission      | What it allows                                           |
 // |-----------------|----------------------------------------------------------|
-// | (none)          | log, settings, timers                                    |
+// | (none)          | log, settings, timers, its own manifest                  |
 // | `appearance`    | Change how Discord looks                                 |
 // | `interface`     | Add its own buttons and menus                            |
 // | `messages`      | Both of the next two                                     |
@@ -102,6 +102,12 @@ export interface Dexcord {
    * press.
    */
   setInterval(run: () => void, ms: number): Subscription;
+
+  /**
+   * What the plugin's manifest says of it and what it holds. It does not change
+   * while the plugin runs: a change starts it again.
+   */
+  readonly plugin: PluginInfo;
 
   readonly ui: Interface;
   readonly permissions: Permissions;
@@ -306,6 +312,31 @@ export type MenuNode =
   | { type: "divider" };
 
 // ------------------------------------------------------------------ data
+
+export interface PluginInfo {
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly title?: string;
+  readonly longDescription?: string;
+  /** `author` and `authors` of the manifest, in that order. */
+  readonly authors: readonly { readonly name: string; readonly url?: string }[];
+  readonly license?: string;
+  readonly homepage?: string;
+  readonly repository?: string;
+  readonly tags: readonly string[];
+  readonly changelog?: string;
+  /**
+   * The manifest's `[metadata]`, the plugin's own values. A whole number past
+   * 2^53 loses precision. Check what you read: it has no declared types.
+   */
+  readonly metadata: { readonly [key: string]: unknown };
+  /**
+   * The permissions it holds, as its manifest names them: without the optional
+   * ones the user refused. `permissions.has` answers for a single action.
+   */
+  readonly permissions: readonly PermissionName[];
+}
 
 export interface Permissions {
   /**

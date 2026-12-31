@@ -41,6 +41,8 @@ pub(crate) struct Script {
     /// It and the files it can import, by those paths.
     pub(crate) files: BTreeMap<String, String>,
     permissions: Vec<Permission>,
+    /// What it is told of itself.
+    told: Value,
     /// Its settings, as the types its manifest declares.
     settings: Map<String, Value>,
     /// What it keeps between runs.
@@ -97,6 +99,8 @@ enum Request {
     TimerClear { id: u64 },
     #[serde(rename = "permissions.has")]
     PermissionHeld { permission: String },
+    #[serde(rename = "plugin.info")]
+    PluginInfo {},
     #[serde(rename = "settings.get")]
     SettingGet { key: String },
     #[serde(rename = "storage.get")]
@@ -136,6 +140,7 @@ impl Script {
         main: String,
         files: BTreeMap<String, String>,
         permissions: Vec<Permission>,
+        told: Value,
         settings: Map<String, Value>,
         storage: Storage,
     ) -> Self {
@@ -143,6 +148,7 @@ impl Script {
             main,
             files,
             permissions,
+            told,
             settings,
             storage,
             events: BTreeSet::new(),
@@ -159,6 +165,7 @@ impl Script {
             self.main.clone(),
             self.files.clone(),
             self.permissions.clone(),
+            self.told.clone(),
             self.settings.clone(),
             self.storage.clone(),
         );
@@ -314,6 +321,7 @@ impl Script {
                 let held = permission::allows(&self.permissions, entry.permission);
                 Ok(Effect::Answer(held.into()))
             }
+            Request::PluginInfo {} => Ok(Effect::Answer(self.told.clone())),
             Request::SettingGet { key } => match self.settings.get(&key) {
                 Some(value) => Ok(Effect::Answer(value.clone())),
                 None => Err(format!(
