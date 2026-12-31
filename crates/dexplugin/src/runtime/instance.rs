@@ -1,13 +1,15 @@
 //! One running plugin: calling it within its budget and replacing it after a
 //! failed call.
 
-use super::{memory_limit, save_storage, start, PluginState};
+use super::budget::Limits;
+use super::{save_storage, start, PluginState};
 use super::{GATEWAY_MESSAGE_EXPORT, UI_EVENT_EXPORT};
 use crate::capability::Capability;
 use crate::script::Script;
 use dexcore::scene::Scene;
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
+use std::time::Instant;
 use tracing::{error, warn};
 use wasmtime::component::{Component, Linker};
 use wasmtime::Store;
@@ -70,10 +72,17 @@ impl PluginInstance {
             .contains(&capability)
     }
 
+    /// Whether it has run for more than its share of what all plugins may,
+    /// and is to be left alone for a while.
+    pub fn waits(&self) -> bool {
+        let state = self.store.data();
+        state.budget.waits(&state.manifest.name)
+    }
+
     /// Whether the plugin takes calls to a function with the given name.
     pub fn has_export(&mut self, func_name: &str) -> bool {
-        // A stopped plugin takes no more events.
-        if self.failures >= MAX_FAILURES || self.stopped {
+        // A stopped plugin takes no more events, one that waits none for now.
+        if self.failures >= MAX_FAILURES || self.stopped || self.waits() {
             return false;
         }
         if let Some(script) = &self.store.data().script {
@@ -127,8 +136,13 @@ impl PluginInstance {
                 "Plugin '{plugin}' is stopped after {MAX_FAILURES} failures in a row"
             )));
         }
+        let budget = self.store.data().budget.clone();
+        let began = Instant::now();
         if self.poisoned {
-            self.restart().await?;
+            if let Err(e) = self.restart().await {
+                budget.spend(&plugin, began.elapsed());
+                return Err(e);
+            }
         }
         let extra = (bytes as u64)
             .saturating_mul(FUEL_PER_BYTE)
@@ -139,6 +153,7 @@ impl PluginInstance {
         let func = self.get_func::<Params, Results>(func_name)?;
 
         let called = func.call_async(&mut self.store, params).await;
+        budget.spend(&plugin, began.elapsed());
         save_storage(&self.store);
         let result = match called {
             Ok(result) => result,
@@ -189,7 +204,8 @@ impl PluginInstance {
             storage: old.storage.clone(),
             scene: old.scene.clone(),
             script: old.script.as_ref().map(Script::fresh),
-            limits: memory_limit(),
+            limits: Limits::new(old.budget.clone()),
+            budget: old.budget.clone(),
         };
         // `init` draws it again.
         state.scene.set(Scene::default());

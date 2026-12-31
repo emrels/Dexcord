@@ -91,6 +91,7 @@ impl PluginInstance {
     pub fn takes_message_send(&self) -> bool {
         self.failures < MAX_FAILURES
             && !self.stopped
+            && !self.waits()
             && (self.store.data().script.as_ref())
                 .is_some_and(|script| script.subscribes("messageSend"))
     }
@@ -165,7 +166,8 @@ impl PluginInstance {
 
     /// When this plugin is next to be called for a timer, if at all.
     pub fn next_timer(&self) -> Option<Instant> {
-        if self.failures >= MAX_FAILURES || self.stopped {
+        // One that waits is looked at again as time goes by.
+        if self.failures >= MAX_FAILURES || self.stopped || self.waits() {
             return None;
         }
         let timers = &self.store.data().script.as_ref()?.timers;
