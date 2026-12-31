@@ -200,11 +200,22 @@ impl Slots {
             })
     }
 
-    /// Follow the pointer. Returns whether a button's highlight changed.
+    /// Follow the pointer. Returns whether what it is on changed.
     pub fn pointer_moved(&mut self, x: f32, y: f32) -> bool {
-        let before = self.click(self.pointer.0, self.pointer.1);
+        let before = self.under_pointer().map(|(_, area)| area);
         self.pointer = (x, y);
-        before != self.click(x, y)
+        before != self.under_pointer().map(|(_, area)| area)
+    }
+
+    /// The item under the pointer, buttons and texts alike, with its plugin.
+    /// None under something of Discord's.
+    pub fn under_pointer(&self) -> Option<(&str, Rect)> {
+        let (x, y) = self.pointer;
+        (0..self.rooms.len())
+            .filter(|&room| self.rooms[room].1)
+            .flat_map(|room| self.in_room(room))
+            .find(|(_, area)| area.contains(x, y))
+            .map(|(placed, area)| (placed.plugin.as_str(), area))
     }
 
     /// Draw the items of one room; rooms are numbered as they were placed.

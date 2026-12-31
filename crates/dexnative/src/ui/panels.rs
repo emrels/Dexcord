@@ -89,11 +89,20 @@ impl Panels {
         self.at(x, y).is_some()
     }
 
-    /// Follow the pointer. Returns whether a button's highlight changed.
+    /// Follow the pointer. Returns whether a button's highlight or the panel
+    /// to be named changed.
     pub fn pointer_moved(&mut self, x: f32, y: f32) -> bool {
-        let before = self.hovered();
+        let named = |panels: &Self| panels.unnamed_under_pointer().map(|(_, area)| area);
+        let before = (self.hovered(), named(self));
         self.pointer = (x, y);
-        before != self.hovered()
+        before != (self.hovered(), named(self))
+    }
+
+    /// The panel under the pointer, with its plugin, if it is too small to
+    /// say itself whose it is.
+    pub fn unnamed_under_pointer(&self) -> Option<(&str, Rect)> {
+        let (plugin, panel) = self.at(self.pointer.0, self.pointer.1)?;
+        (!tagged(panel)).then(|| (plugin, self.bounds(panel)))
     }
 
     fn hovered(&self) -> Option<UiEvent> {

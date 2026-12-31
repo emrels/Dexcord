@@ -8,6 +8,7 @@ pub mod frame;
 mod layout;
 pub mod menu;
 mod motion;
+pub mod name_tag;
 mod paint;
 pub mod palette;
 pub mod panels;

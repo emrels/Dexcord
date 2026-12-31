@@ -6,6 +6,7 @@ use super::{
     retheme, scenes, slot_layout, InsertFn, State, COMPOSERS, COMPOSER_WIDTH, EXTENT, INSERT,
     ITEMS, LAYER, MOVING, PAINTED, ROOM, SCENE, STATE, TITLE_BAR, WIDTH,
 };
+use crate::ui::name_tag;
 use crate::ui::quad::{Primitive, Quad, Rect};
 use parking_lot::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
@@ -111,6 +112,16 @@ pub(super) fn paint_frame() {
         }
     }
     popups.paint(text, &mut quads);
+    // Whose it is that the pointer is on. An open menu says so itself.
+    if !menu.is_modal() && !popups.is_open() {
+        let named = (composer.under_pointer())
+            .or_else(|| slots.under_pointer())
+            .or_else(|| panels.unnamed_under_pointer());
+        if let Some((plugin, of)) = named {
+            let view = (width / scale, height / scale);
+            name_tag::paint(plugin, of, view, text, &mut quads);
+        }
+    }
     let popped = quads.len();
     menu.paint(text, &mut quads);
     // The closed button is an item of the title bar; an open menu is on top.
