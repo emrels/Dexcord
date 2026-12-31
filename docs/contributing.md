@@ -315,7 +315,9 @@ cargo run --bin dexcli -- plugin info <name>
 cargo run --bin dexcli -- plugin set <name> <key> <value>
 cargo run --bin dexcli -- plugin order [name]...
 cargo run --bin dexcli -- plugin pack <folder> [--output <file.zip>]
-cargo run --bin dexcli -- plugin install <folder or .zip>
+cargo run --bin dexcli -- plugin install <folder, .zip or https address> [--sha256 <hash>]
+cargo run --bin dexcli -- plugin update <folder, .zip or https address> [--sha256 <hash>]
+cargo run --bin dexcli -- plugin rollback <name>
 
 # Ask GitHub for newer plugin releases (contacts api.github.com)
 cargo run --bin dexcli -- plugin updates

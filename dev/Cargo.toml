@@ -27,6 +27,7 @@ rustls = { version = "0.23", features = ["ring"] }
 tokio-rustls = { version = "0.26", features = ["ring"] }
 tokio-tungstenite = "0.24"
 rcgen = "0.14"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 futures-util = "0.3"
 http = "1.0"
 uuid = "1.0"

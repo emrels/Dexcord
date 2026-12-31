@@ -61,7 +61,8 @@ Plugin system infrastructure:
 - **Permission table**: `dexplugin::permission` holds each permission a script plugin can ask for, with its risk, what the user is told and the part of the host it needs, and the combinations warned of
 - **API table**: `dexplugin::api` lists every event and request of the script API with the permission it needs; an event also says where it comes from (Gateway frame types with the function that reads their fields and whether it can be kept, a message being sent, or Dexcord itself). The host refuses what is not listed, and tests keep `dexcord.d.ts`, the engine's prelude and the guide in step with it
 - **Packages**: `dexplugin::package` says which files a plugin is made of, and writes and reads the `.zip` it is shared as; only those files are loaded, hashed, installed or packed (see [Files of a plugin](plugin-api.md#files-of-a-plugin))
-- **Install record**: `dexplugin::record` keeps, outside the plugin's folder, what `plugin install` installed: the folder it came from, the version, a SHA-256 of the manifest and code (every script file), the date and what it asked for. `plugin info` says whether the files still match; nothing refuses a plugin over it yet
+- **Update and rollback**: `dexcli` replaces an installed plugin's files in place, so that `storage.json` never moves, after checking a copy of the new version under `plugin-staging/`; the replaced version goes to `plugin-previous/<name>/` with its record, and comes back if the replacing fails (see [Updating](plugin-api.md#updating))
+- **Install record**: `dexplugin::record` keeps, outside the plugin's folder, what `plugin install` installed: the folder, file or address it came from, the version, a SHA-256 of the manifest and code (every script file), the date and what it asked for. `plugin info` says whether the files still match; nothing refuses a plugin over it yet
 - **Grants**: `dexplugin::grant` keeps in `plugin-grants.json`, beside the plugins' folders, what the user accepted or refused of each plugin, written by `dexcli` and by the menu. The loader hands out a plugin to run only if that covers what its manifest requires, and without the optional permissions it does not cover; a file it cannot read accepts nothing
 - **Order**: `dexplugin::order` keeps the user's order of plugins in `plugin-order.json` beside them; a plugin joins at the end when first accepted. The proxy asks plugins in it and hands their scenes on in it, which is how the native layer decides between them
 - **Runtime**: Wasmtime Component Model for sandboxed execution
@@ -101,7 +102,7 @@ Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for r
 
 `dexcli install --native` copies `dexhost.dll` and a `.dexcord-native` marker file to the Discord directory and saves the Discord path to the config. It does not deploy `dwmapi.dll`, so nothing loads the DLL on a normal Discord start.
 
-`dexcli uninstall` removes `dexhost.dll` and the marker file and clears the saved Discord path. It does not remove the CA certificate or plugin data. `dexcli plugin uninstall` removes the plugin's folder and what it stored, not its settings.
+`dexcli uninstall` removes `dexhost.dll` and the marker file and clears the saved Discord path. It does not remove the CA certificate or plugin data. `dexcli plugin uninstall` removes the plugin's folder, what it stored and the version kept from before an update, not its settings.
 
 See [Manual Testing](contributing.md#manual-testing) for commands and [README Status](../README.md#status) for current limits.
 

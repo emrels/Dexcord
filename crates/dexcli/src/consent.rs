@@ -1,11 +1,36 @@
 //! Asking the user to accept what a plugin asks for.
 
 use crate::plugins::permission_lines;
+use dexcore::DexResult;
 use dexplugin::capability::{Capability, Permission, RiskLevel};
 use dexplugin::grant::Grant;
+use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::PluginManifest;
 use dexplugin::permission::PERMISSIONS;
 use std::io::{self, BufRead, Write};
+
+/// Ask on `out` about the installed plugin of `manifest`, and keep what is
+/// answered: accepted, it is switched on.
+pub fn accept_plugin(
+    loader: &PluginLoader,
+    manifest: &PluginManifest,
+    answers: &mut impl BufRead,
+    out: &mut impl Write,
+) -> DexResult<()> {
+    let name = &manifest.name;
+    let held = loader.granted(name);
+    match ask_consent(manifest, held.as_ref(), answers, out)? {
+        Some(refused) => {
+            loader.accept(manifest, &refused)?;
+            writeln!(out, "Accepted: plugin '{name}' is on")?;
+        }
+        None => writeln!(
+            out,
+            "Nothing changed. `dexcli plugin accept {name}` asks again"
+        )?,
+    }
+    Ok(())
+}
 
 /// Show what `manifest` asks for on `out` and read the answers from `answers`;
 /// `held` is what was accepted of the plugin before. Returns the optional

@@ -27,6 +27,7 @@ rustls = { workspace = true }
 tokio-rustls = { workspace = true }
 tokio-tungstenite = { workspace = true }
 rcgen = { workspace = true }
+reqwest = { workspace = true }
 futures-util = { workspace = true }
 http = { workspace = true }
 uuid = { workspace = true }
