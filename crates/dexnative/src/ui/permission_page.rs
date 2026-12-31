@@ -236,7 +236,7 @@ impl Menu {
     ) {
         self.paint_back(alpha, out);
         let note = "What each plugin may do; change it on the plugin's page";
-        self.paint_header("Permissions", note, panel, alpha, text, out);
+        self.paint_header("Permissions", note, 0.0, panel, alpha, text, out);
         let holders = self.holders();
         if holders.is_empty() {
             let at = (panel.x + PADDING, panel.y + HEADER + 32.0);

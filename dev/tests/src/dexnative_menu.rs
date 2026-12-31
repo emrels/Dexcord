@@ -17,6 +17,7 @@ pub(crate) fn plugin(name: &str, description: &str, enabled: bool) -> PluginRow 
         settings: Vec::new(),
         locked: false,
         access: None,
+        details: Default::default(),
     }
 }
 

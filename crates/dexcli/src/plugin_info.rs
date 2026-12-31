@@ -121,41 +121,16 @@ fn field(label: &str, value: &str) -> String {
 
 /// The fields of the manifest that describe the plugin.
 fn claims(plugin: &PluginManifest) -> Vec<String> {
-    let about = &plugin.about;
     let mut lines = Vec::new();
-    let authors: Vec<String> = (plugin.author.iter().cloned())
-        .chain(about.authors.iter().map(|author| match &author.url {
-            Some(url) => format!("{} <{url}>", author.name),
-            None => author.name.clone(),
-        }))
-        .collect();
-    let tags = about.tags.join(", ");
-    let needs =
-        (about.min_dexcord_version.as_ref()).map(|version| format!("Dexcord {version} or newer"));
-    for (label, value) in [
-        ("Title:", about.title.as_deref()),
-        ("Version:", Some(plugin.version.as_str())),
-        ("Description:", Some(plugin.description.as_str())),
-        (
-            "Authors:",
-            Some(authors.join(", ").as_str()).filter(|a| !a.is_empty()),
-        ),
-        ("License:", about.license.as_deref()),
-        ("Homepage:", about.homepage.as_deref()),
-        ("Repository:", plugin.repository.as_deref()),
-        ("Tags:", Some(tags.as_str()).filter(|t| !t.is_empty())),
-        ("Needs:", needs.as_deref()),
-        ("About:", about.long_description.as_deref()),
-        ("Changes:", about.changelog.as_deref()),
-    ] {
+    for (label, value) in plugin.claims() {
         // A long text keeps its lines, each under its own label's column.
-        for (at, text) in value.into_iter().flat_map(str::lines).enumerate() {
-            let label = if at == 0 { label } else { "" };
-            lines.push(field(label, &text.replace('\t', " ")));
+        for (at, text) in value.lines().enumerate() {
+            let label = match at {
+                0 => format!("{label}:"),
+                _ => String::new(),
+            };
+            lines.push(field(&label, &text.replace('\t', " ")));
         }
-    }
-    for (key, value) in &about.metadata {
-        lines.push(field("Metadata:", &format!("{key} = {value}")));
     }
     lines
 }

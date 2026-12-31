@@ -1,5 +1,6 @@
 //! The page of one plugin's settings: its controls, layout, input and look.
 
+use super::about_page;
 use super::layout::{PADDING, ROW};
 use super::menu::{Menu, MenuAction};
 use super::palette::Palette;
@@ -159,13 +160,21 @@ impl Menu {
             return;
         };
         let fixed = |s: &Setting| matches!(s.control, Control::Fixed(_));
-        let note = if row.plugin.settings.iter().any(fixed) {
-            "Applies within seconds; grey values are set in the file"
+        let note = if row.plugin.settings.is_empty() && row.plugin.access.is_none() {
+            "Nothing to set"
+        } else if row.plugin.settings.iter().any(fixed) {
+            "Applies within seconds; grey: set in the file"
         } else {
             "Applies within seconds"
         };
         self.paint_back(alpha, out);
-        self.paint_header(&row.plugin.name, note, panel, alpha, text, out);
+        let mut beside = 0.0;
+        if self.offers_about(plugin) {
+            let button = Self::about_button_in(panel);
+            self.paint_chip(button, "About", alpha, text, out);
+            beside = about_page::BUTTON + 8.0;
+        }
+        self.paint_header(&row.plugin.name, note, beside, panel, alpha, text, out);
         self.paint_permissions(plugin, palette, alpha, text, out);
         for (index, setting) in row.plugin.settings.iter().enumerate() {
             let area = Self::row_rect(panel, index);

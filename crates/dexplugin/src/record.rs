@@ -3,7 +3,7 @@
 //! plugin's folder, where neither the plugin's files nor what it stores reach.
 
 use crate::capability::{Capability, Permission};
-use crate::manifest::{is_plugin_name, resolve_code_path, PluginManifest};
+use crate::manifest::{is_plugin_name, printable, resolve_code_path, LoadedPlugin, PluginManifest};
 use crate::package;
 use dexcore::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,34 @@ impl InstallRecord {
     pub fn changed(&self, folder: &Path, manifest: &PluginManifest) -> bool {
         content_hash(folder, manifest).map_or(true, |hash| hash != self.hash)
     }
+}
+
+/// What Dexcord knows of how `plugin` got here, as names and values that are
+/// safe to show.
+pub fn install_facts(
+    data_dir: &Path,
+    plugin: &LoadedPlugin,
+) -> DexResult<Vec<(&'static str, String)>> {
+    let name = &plugin.manifest.name;
+    let record = InstallRecords::new(data_dir).load(name)?;
+    // A record tells of the folder `install` made, not of another plugin of
+    // the same name, such as a built-in one.
+    let Some(record) = record.filter(|_| plugin.path == data_dir.join("plugins").join(name)) else {
+        return Ok(vec![("Installed", "not by Dexcord".to_string())]);
+    };
+    let changed = if record.changed(&plugin.path, &plugin.manifest) {
+        "yes: its manifest or code differs"
+    } else {
+        "no"
+    };
+    let source = printable(&record.source);
+    Ok(vec![
+        (
+            "Installed",
+            format!("{} from {source}", day(record.installed)),
+        ),
+        ("Changed", changed.to_string()),
+    ])
 }
 
 /// SHA-256, in hexadecimal, of what Dexcord runs of the plugin in `folder`: its
@@ -133,4 +161,23 @@ impl InstallRecords {
             _ => Ok(()),
         }
     }
+}
+
+/// The date `seconds` after 1970 falls on, in UTC, as `2026-12-30`.
+fn day(seconds: u64) -> String {
+    // Howard Hinnant's civil_from_days, for years that start in March.
+    let days = seconds / 86_400 + 719_468;
+    let era = days / 146_097;
+    let of_era = days % 146_097;
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_based = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * march_based + 2) / 5 + 1;
+    let month = if march_based < 10 {
+        march_based + 3
+    } else {
+        march_based - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }

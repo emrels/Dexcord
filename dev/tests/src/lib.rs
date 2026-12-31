@@ -22,6 +22,8 @@ mod dexcli_updates;
 #[cfg(test)]
 mod dexcore;
 #[cfg(test)]
+mod dexnative_about;
+#[cfg(test)]
 mod dexnative_aura;
 #[cfg(test)]
 mod dexnative_composer;

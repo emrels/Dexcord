@@ -1,5 +1,6 @@
 //! Dexcord's own interface, drawn with GPUI quads.
 
+pub mod about_page;
 pub mod aura;
 pub mod composer;
 pub mod consent;
