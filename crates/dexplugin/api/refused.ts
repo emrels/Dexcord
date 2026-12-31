@@ -24,4 +24,8 @@ export const refused = (dx: Dexcord) => {
   dx.ui.slot("userPanel", () => null);
   // @ts-expect-error no network yet
   dx.fetch("https://example.com");
+  // @ts-expect-error what the manifest says is read only
+  dx.plugin.version = "2.0.0";
+  // @ts-expect-error and so is what is in its lists
+  dx.plugin.tags.push("new");
 };

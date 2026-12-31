@@ -228,6 +228,26 @@ async fn script_loses_at_once_what_the_user_takes_back() {
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_starts_again_when_what_it_reads_of_itself_changes() {
+    let marking = r#"export default (dx) => {
+        dx.style({ element: dx.plugin.metadata.mark }, { hidden: true });
+    };"#;
+    let marking_as = |mark: &str| {
+        let rest = format!("[metadata]\nmark = \"{mark}\"\n");
+        without(&manifest(r#""appearance""#, &rest).unwrap(), &[], marking)
+    };
+    let running = PluginProxyInterceptor::from_plugins(marking_as("first"))
+        .await
+        .unwrap();
+    // Only the manifest differs, not a file that runs.
+    running.sync(marking_as("second")).await.unwrap();
+    let scenes = running.scenes().await;
+    let targets: Vec<_> = scenes[0].styles.iter().map(|rule| &rule.target).collect();
+    assert_eq!(targets, [&Target::Element("second".to_string())]);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_of_the_keep_deleted_plugin_keeps_and_marks() {
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/dexcord-keep-deleted");
@@ -1230,4 +1250,57 @@ async fn script_examples_of_the_api_definition_run() {
     };
     menu_event(&mut plugin, "menu", id).await;
     assert_eq!(plugin.scene().get().styles.len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_reads_what_its_manifest_says_and_cannot_change_it() {
+    let rest = r##"
+title = "Demo plugin"
+author = "Ayla"
+authors = [{ name = "Bora", url = "https://example.com" }]
+tags = ["one", "two"]
+optional_permissions = ["storage"]
+[reasons]
+storage = "To test"
+[metadata]
+colour = "#ff0000"
+nested = { list = [1, 2] }
+"##;
+    let full = manifest(r#""appearance""#, rest).unwrap();
+    let check = r#"export default (dx) => {
+        const own = dx.plugin;
+        const told = [
+            own.name, own.version, own.description, own.title,
+            own.authors.map((author) => author.name).join("+"), own.authors[1].url,
+            own.tags.join("+"), own.permissions.join("+"),
+            own.metadata.colour, own.metadata.nested.list.join("+"),
+            String("license" in own), String(dx.plugin === own),
+        ].join(" ");
+        if (told !== "EXPECTED") throw new Error(told);
+        for (const change of [
+            () => { own.version = "9"; },
+            () => { own.tags.push("three"); },
+            () => { own.metadata.nested.list[0] = 9; },
+        ]) {
+            let refused = false;
+            try { change(); } catch (error) { refused = true; }
+            if (!refused) throw new Error("changed");
+        }
+    };"#;
+    let told = |permissions: &str| {
+        check.replace(
+            "EXPECTED",
+            &format!(
+                "demo 1.0.0 d Demo plugin Ayla+Bora https://example.com one+two {permissions} \
+                 #ff0000 1+2 false true"
+            ),
+        )
+    };
+    run(full.clone(), &told("appearance+storage"))
+        .await
+        .unwrap();
+    // A refused optional permission is not held.
+    let narrowed = full.without(&[Permission::Storage]);
+    run(narrowed, &told("appearance")).await.unwrap();
 }

@@ -88,6 +88,7 @@ const MEMBERS: &[(&str, &str, &str, &str)] = &[
         "`dx.permissions.has(",
     ),
     ("settings.get", "Settings", "get<", "`dx.settings.get("),
+    ("plugin.info", "Dexcord", "plugin:", "`dx.plugin`"),
     ("storage.get", "Storage", "get<", "`dx.storage.get`"),
     ("storage.set", "Storage", "set(", "`dx.storage.get` / `set`"),
     ("storage.delete", "Storage", "delete(", "/ `delete`"),

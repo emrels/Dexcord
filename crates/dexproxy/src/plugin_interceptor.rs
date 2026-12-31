@@ -53,6 +53,8 @@ struct Origin {
     settings: HashMap<String, String>,
     capabilities: Vec<Capability>,
     permissions: Vec<Permission>,
+    /// What a script is told of itself.
+    told: Option<serde_json::Value>,
     entry: String,
 }
 
@@ -175,6 +177,8 @@ impl PluginProxyInterceptor {
                 settings: settings.clone(),
                 capabilities,
                 permissions: plugin.manifest.held(),
+                // A script reads it, so a changed one starts the script again.
+                told: (plugin.manifest.main.is_some()).then(|| plugin.manifest.told()),
                 entry: plugin.manifest.entry.clone(),
             };
             let unchanged = running.iter().find(|slot| {

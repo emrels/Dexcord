@@ -65,6 +65,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.setTimeout(run, ms)` | none | Run once, later. See [Timers](#timers) below |
 | `dx.setInterval(run, ms)` | none | Run again and again until removed |
 | `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read` or `outgoing` writes is thrown away |
+| `dx.plugin` | none | Read only: `name`, `version`, `description`, `authors`, `tags`, `permissions` (what is held) and, if the manifest has them, `title`, `longDescription`, `license`, `homepage`, `repository`, `changelog`; `metadata` is the manifest's `[metadata]` table |
 | `dx.permissions.has(name)` | none | Whether the plugin holds a permission; an optional one may have been refused |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
 | `dx.storage.get` / `set` / `delete` | `storage` | Values kept between runs. See below |
@@ -418,7 +419,7 @@ emoji = "wave"
 
 Every text of a manifest may go to a terminal or the screen, setting titles and defaults included: a manifest with control characters, line separators or characters that change the reading direction in them is refused (line breaks and tabs are allowed in the two long texts and in setting values). Web addresses are `http://` or `https://`, at most 300 characters.
 
-Keys come before the first `[table]` of a TOML file, or they belong to that table. `min_dexcord_version` and the rest of this section are stored and checked; `dexcli plugin info` and the menu do not show the new ones yet, and a plugin cannot read them yet.
+Keys come before the first `[table]` of a TOML file, or they belong to that table. `min_dexcord_version` and the rest of this section are stored and checked; `dexcli plugin info` and the menu do not show the new ones yet. A script plugin reads them, except `min_dexcord_version`, as [`dx.plugin`](#script-plugins).
 
 ### Settings
 

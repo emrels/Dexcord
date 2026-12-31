@@ -263,3 +263,56 @@ fn long_texts_may_use_windows_line_endings() {
     let manifest = described("long_description = \"a\\r\\nb\"").unwrap();
     assert_eq!(manifest.about.long_description.as_deref(), Some("a\r\nb"));
 }
+
+#[test]
+fn a_script_plugin_is_told_every_field_of_its_manifest() {
+    let temp_dir = tempdir().unwrap();
+    std::fs::write(
+        temp_dir.path().join("dexcord-plugin.toml"),
+        r##"
+name = "told"
+version = "1.2.0"
+description = "Short"
+main = "main.js"
+title = "Told"
+long_description = "Longer"
+author = "Ayla"
+authors = [{ name = "Bora" }]
+license = "GPL-3.0-only"
+homepage = "https://example.com"
+repository = "https://github.com/example/told"
+tags = ["chat"]
+changelog = "First"
+min_dexcord_version = "0.1.0"
+permissions = ["appearance"]
+
+[metadata]
+colour = "#ff0000"
+"##,
+    )
+    .unwrap();
+
+    let told = PluginManifest::load_from_dir(temp_dir.path())
+        .unwrap()
+        .told();
+
+    // Nothing else: what is not listed here, a script cannot read.
+    assert_eq!(
+        told,
+        serde_json::json!({
+            "name": "told",
+            "version": "1.2.0",
+            "description": "Short",
+            "title": "Told",
+            "longDescription": "Longer",
+            "authors": [{ "name": "Ayla" }, { "name": "Bora" }],
+            "license": "GPL-3.0-only",
+            "homepage": "https://example.com",
+            "repository": "https://github.com/example/told",
+            "tags": ["chat"],
+            "changelog": "First",
+            "metadata": { "colour": "#ff0000" },
+            "permissions": ["appearance"],
+        })
+    );
+}

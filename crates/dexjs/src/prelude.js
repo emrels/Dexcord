@@ -272,7 +272,20 @@
     return JSON.stringify(content === fields.content ? {} : { content });
   };
 
+  // What the manifest says of the plugin, asked for when first read.
+  let own;
+  const frozen = (value) => {
+    if (typeof value === "object" && value !== null) {
+      Object.values(value).forEach(frozen);
+      Object.freeze(value);
+    }
+    return value;
+  };
+
   const dx = Object.freeze({
+    get plugin() {
+      return (own ??= frozen(ask("plugin.info", {})));
+    },
     on(event, handler) {
       if (typeof handler !== "function") throw new TypeError("on() needs a function");
       ask("subscribe", { event: String(event) });
