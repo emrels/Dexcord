@@ -50,7 +50,7 @@ dexcli plugin new --typescript my-plugin
 dexcli plugin install my-plugin   # a running proxy loads it within seconds
 ```
 
-With a build from source, build the engine once first (**Running one**, below). The folder also gets `dexcord.d.ts` and `jsconfig.json`, with which an editor such as VS Code checks `main.js` against the API as you type; `tsc -p my-plugin/jsconfig.json` does the same. Its button shows in the title bar once Discord runs under `dexcli launch`. `install` asks you to accept what it needs, copies only [the files a plugin is made of](#files-of-a-plugin), and refuses a plugin that is installed: after a change run `dexcli plugin uninstall my-plugin` and install again, or edit the installed copy under `plugins/` in the data directory, which the proxy reloads.
+With a build from source, build the engine once first (**Running one**, below). The folder also gets `dexcord.d.ts` and `jsconfig.json`, with which an editor such as VS Code checks `main.js` against the API as you type; `tsc -p my-plugin/jsconfig.json` does the same. Its button shows in the title bar once Discord runs under `dexcli launch`. `install` asks you to accept what it needs, copies only [the files a plugin is made of](#files-of-a-plugin), and refuses a plugin that is installed: after a change run `dexcli plugin update my-plugin` ([Updating](#updating)), or edit the installed copy under `plugins/` in the data directory, which the proxy reloads.
 
 **What works today**
 
@@ -138,7 +138,7 @@ dx.storage.set("runs", runs);
 dx.storage.delete("old");
 ```
 
-`get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin uninstall` deletes them with the folder, so a plugin updated by uninstalling and installing starts empty. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages.read` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message.
+`get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin update` and `rollback` leave them, and `dexcli plugin uninstall` deletes them with the folder. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages.read` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message.
 
 #### Timers
 
@@ -255,6 +255,25 @@ Packing and installing take only these:
 A link in the place of one of these files is refused, not followed: it could lead to a file that was never meant to be shared. Any tool may make the `.zip`, Windows PowerShell's `Compress-Archive` included, as long as `dexcord-plugin.toml` is at its top.
 
 An archive is at most 32 MiB, also unpacked, and lists at most 512 files. Other files in it are left out; one that names a place outside its folder, a device or the same file twice is refused whole. An archive is not signed: it is as trustworthy as whoever you got it from, and `install` asks you to accept what it needs like any other.
+
+`pack` prints the SHA-256 of the `.zip`. Publish it beside the file, as on a release page: with it others install straight from the address.
+
+```bash
+dexcli plugin install https://github.com/me/my-plugin/releases/download/v0.1.0/my-plugin-0.1.0.zip --sha256 <hash>
+```
+
+An address is fetched over `https` only, redirects included, no more than 32 MiB of it, and only a file with that hash is taken; `--sha256` with a `.zip` on disk checks it the same way. The address is kept in the record of the installation, so it may not hold a password. The hash says that the file is the one its publisher named, not that the publisher is to be trusted.
+
+#### Updating
+
+```bash
+dexcli plugin update my-plugin-0.2.0.zip     # a folder or an address too, as for install
+dexcli plugin rollback my-plugin             # back to the version that was replaced
+```
+
+`update` replaces the files of the installed plugin of that name. What it stored, its settings, its place in the order and whether it is switched on stay. A version that needs more than you accepted is asked about before anything changes, and if you say no the installed version stays; a permission the new version no longer asks for is no longer granted. It asks you to confirm when the new version may not be the same plugin: it comes from another folder, file or address (another release of the same GitHub repository does not count), or names another author or repository; also when its version is lower or you edited the installed files. A plugin is known by its name alone, so read these before agreeing: an update inherits what the plugin stored and was allowed.
+
+The replaced version is kept, one for each plugin, and `rollback` swaps it with the installed one; twice brings you back. Stored values are not rolled back, so a version should still read what a later one wrote. `uninstall` removes the kept version too.
 
 #### Order of plugins
 
@@ -682,7 +701,7 @@ The intended flow is:
 3. Install through the CLI using `dexcli plugin install <plugin-dir or .zip>` (implemented; see [Sharing](#sharing)); copies the plugin's files to the plugins data directory, and records in `plugin-records/` where it came from, when, what it asked for and a hash of the manifest and code, which `dexcli plugin info` shows. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
 4. Dexcord validates manifest, capabilities, and compatibility
 
-`dexcli plugin updates` asks GitHub for newer releases of installed plugins; it only reports them.
+`dexcli plugin updates` asks GitHub for newer releases of installed plugins; it only reports them. To take one, give `dexcli plugin update` the address and hash of its `.zip` (see [Updating](#updating)).
 
 ## Testing
 

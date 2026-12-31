@@ -119,6 +119,8 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 | Accept what a plugin asks for, or take it back | Dexcord asks in Discord; the `⋯` page of a plugin changes or takes back what it holds, and **Permissions** in the menu lists who holds what. Also `dexcli plugin accept <name>` / `revoke <name>` |
 | Change a plugin's settings | `dexcli plugin set <name> <key> <value>`; on/off settings, choices and bounded numbers also on its `⋯` page in the menu |
 | See what is installed | `dexcli plugin list` and `dexcli plugin info <name>` |
+| Update a plugin, keeping what it stored | `dexcli plugin update <folder or .zip>`, or an `https` address with `--sha256` |
+| Go back to the version before an update | `dexcli plugin rollback <name>` |
 | Remove a plugin | `dexcli plugin uninstall <name>` |
 | Choose which plugin goes first | `dexcli plugin order` shows the order, `dexcli plugin order <name>...` puts those first |
 | Look for newer plugin releases | `dexcli plugin updates` (asks GitHub) |
@@ -172,7 +174,7 @@ Write your own:
 .\target\release\dexcli.exe plugin install my-plugin
 ```
 
-Add `--typescript` for TypeScript. To share it, `plugin pack my-plugin` writes a `.zip` that `plugin install` takes. The guide is [docs/plugin-api.md](docs/plugin-api.md), and every type is described in [`dexcord.d.ts`](crates/dexplugin/api/dexcord.d.ts).
+Add `--typescript` for TypeScript. To share it, `plugin pack my-plugin` writes a `.zip` that `plugin install` and `plugin update` take, and prints the SHA-256 to publish beside it. The guide is [docs/plugin-api.md](docs/plugin-api.md), and every type is described in [`dexcord.d.ts`](crates/dexplugin/api/dexcord.d.ts).
 
 ## Removing Dexcord
 
