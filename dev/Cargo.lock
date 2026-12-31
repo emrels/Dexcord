@@ -795,6 +795,7 @@ dependencies = [
  "http",
  "predicates",
  "rcgen",
+ "reqwest",
  "rustls",
  "serde_json",
  "serial_test",

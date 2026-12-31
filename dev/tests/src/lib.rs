@@ -76,6 +76,8 @@ mod permission;
 #[cfg(test)]
 mod plugin_archive;
 #[cfg(test)]
+mod plugin_download;
+#[cfg(test)]
 mod plugin_order;
 #[cfg(test)]
 mod plugin_package;

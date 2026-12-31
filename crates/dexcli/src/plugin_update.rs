@@ -36,7 +36,16 @@ pub struct PendingUpdate {
 /// The plugin in `source`, a folder or a `.zip` of one, ready to replace the
 /// installed plugin of its name. `None` if that is what is installed.
 pub fn prepare_update(data_dir: &Path, source: &Path) -> DexResult<Option<PendingUpdate>> {
-    let label = std::path::absolute(source)?.display().to_string();
+    let from = std::path::absolute(source)?.display().to_string();
+    prepare_update_from(data_dir, source, &from)
+}
+
+/// [`prepare_update`], recording `from` as where the plugin came from.
+pub(crate) fn prepare_update_from(
+    data_dir: &Path,
+    source: &Path,
+    from: &str,
+) -> DexResult<Option<PendingUpdate>> {
     let (staging, manifest) = stage(data_dir, source)?;
     let name = &manifest.name;
     let target = installed_folder(data_dir, name)?;
@@ -51,11 +60,11 @@ pub fn prepare_update(data_dir: &Path, source: &Path) -> DexResult<Option<Pendin
         installed.as_ref(),
         record.as_ref(),
         &manifest,
-        &label,
+        from,
     );
     let replaced = version_of(installed.as_ref(), record.as_ref());
     let mut new = InstallRecord::new(source, &files, &manifest)?;
-    new.source = label;
+    new.source = from.to_string();
     Ok(Some(PendingUpdate {
         data_dir: data_dir.to_path_buf(),
         staging,
@@ -365,6 +374,19 @@ fn authors(manifest: &PluginManifest) -> String {
     }
 }
 
+/// Whether what was installed from `before` may be followed by what comes from
+/// `now` without a word: the same path or address, or another release of the
+/// same GitHub repository.
+pub fn same_place(before: &str, now: &str) -> bool {
+    fn place(source: &str) -> &str {
+        source
+            .strip_prefix("https://github.com/")
+            .and_then(|path| path.split_once("/releases/download/"))
+            .map_or(source, |(repository, _)| repository)
+    }
+    place(before) == place(now)
+}
+
 /// What tells that `new` may not be the plugin that is installed in `target`,
 /// or that replacing it loses something.
 fn differences(
@@ -377,7 +399,7 @@ fn differences(
     let mut found = Vec::new();
     match record {
         None => found.push("It was not installed by Dexcord".to_string()),
-        Some(record) if record.source != source => found.push(format!(
+        Some(record) if !same_place(&record.source, source) => found.push(format!(
             "It was installed from {}",
             printable(&record.source)
         )),

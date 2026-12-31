@@ -74,11 +74,16 @@ pub fn content_hash(folder: &Path, manifest: &PluginManifest) -> DexResult<Strin
         add(name.as_bytes());
         add(&content);
     }
-    Ok(hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(hex(&hash.finalize()))
+}
+
+/// SHA-256 of `content`, in hexadecimal.
+pub fn sha256_hex(content: &[u8]) -> String {
+    hex(&Sha256::digest(content))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The records under a data directory, one file for each plugin.

@@ -2,11 +2,11 @@
 
 use clap::Subcommand;
 use dexcli::{
-    accept_plugin, install_lines, install_plugin, new_plugin, open_plugin_loader, pack_plugin,
-    permission_lines, prepare_rollback, prepare_update, print_updates, replace_plugin, state_word,
-    uninstall_plugin, PendingUpdate,
+    accept_plugin, download_client, file_hash, install_lines, new_plugin, open_plugin_loader,
+    pack_plugin, permission_lines, prepare_rollback, print_updates, replace_plugin, state_word,
+    uninstall_plugin, PendingUpdate, Source,
 };
-use dexcore::DexResult;
+use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{printable, PluginManifest};
 use std::path::PathBuf;
@@ -39,12 +39,23 @@ pub(crate) enum PluginCommands {
         typescript: bool,
     },
 
-    /// Install a plugin from a folder or a .zip of one
-    Install { source: String },
+    /// Install a plugin from a folder, a .zip of one or the https address of
+    /// such a .zip
+    Install {
+        source: String,
+        /// The hash the .zip has to have; needed with an address
+        #[arg(long)]
+        sha256: Option<String>,
+    },
 
-    /// Replace an installed plugin with another version, from a folder or a
-    /// .zip. What it stored and its settings stay
-    Update { source: String },
+    /// Replace an installed plugin with another version, from where `install`
+    /// takes one. What it stored and its settings stay
+    Update {
+        source: String,
+        /// The hash the .zip has to have; needed with an address
+        #[arg(long)]
+        sha256: Option<String>,
+    },
 
     /// Go back to the version of a plugin that was last replaced
     Rollback { name: String },
@@ -139,14 +150,11 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 folder.display()
             );
         }
-        PluginCommands::Install { source } => {
-            let source_path = PathBuf::from(&source);
-            if !source_path.exists() {
-                println!("Source path '{}' does not exist", source);
-                return Ok(());
-            }
-
-            match install_plugin(&dexcore::data_dir(), &source_path) {
+        PluginCommands::Install { source, sha256 } => {
+            match locate(&source, sha256.as_deref())
+                .await
+                .and_then(|source| source.install(&dexcore::data_dir()))
+            {
                 Ok(manifest) => {
                     println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
                     accept(&loader, &manifest)?;
@@ -154,14 +162,10 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 Err(e) => println!("Not installed: {e}"),
             }
         }
-        PluginCommands::Update { source } => {
-            let source_path = PathBuf::from(&source);
-            if !source_path.exists() {
-                println!("Source path '{}' does not exist", source);
-                return Ok(());
-            }
-
-            match prepare_update(&dexcore::data_dir(), &source_path) {
+        PluginCommands::Update { source, sha256 } => {
+            // A download is kept until the update has taken what it holds.
+            let located = locate(&source, sha256.as_deref()).await;
+            match located.and_then(|source| source.prepare_update(&dexcore::data_dir())) {
                 Ok(Some(update)) => replace(&loader, update, true)?,
                 Ok(None) => println!("Nothing to update: this is what is installed"),
                 Err(e) => println!("Not updated: {e}"),
@@ -177,6 +181,7 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
         PluginCommands::Pack { folder, output } => {
             let written = pack_plugin(&folder, output.as_deref())?;
             println!("Wrote {}", written.display());
+            println!("SHA-256: {}", file_hash(&written)?);
         }
         PluginCommands::Uninstall { name } => {
             if uninstall_plugin(&dexcore::data_dir(), &name)? {
@@ -237,6 +242,14 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
         PluginCommands::Updates => print_updates(loader.plugins()).await?,
     }
     Ok(())
+}
+
+/// What `source`, a path or an address, names.
+async fn locate(source: &str, sha256: Option<&str>) -> DexResult<Source> {
+    let client = download_client()
+        .build()
+        .map_err(|e| DexError::config(format!("Cannot fetch plugins: {e}")))?;
+    Source::locate(&dexcore::data_dir(), &client, source, sha256).await
 }
 
 /// Show what `manifest` asks for, and keep what the user says to it.

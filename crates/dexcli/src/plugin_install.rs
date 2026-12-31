@@ -11,6 +11,7 @@ use dexplugin::package;
 use dexplugin::record::{InstallRecord, InstallRecords};
 use dexplugin::runtime::WIT_VERSION;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The manifest of the plugin in `folder`, if it can be run.
 pub(crate) fn read(folder: &Path) -> DexResult<PluginManifest> {
@@ -29,12 +30,22 @@ pub(crate) fn read(folder: &Path) -> DexResult<PluginManifest> {
 /// and record what was installed. Returns the manifest of the installed copy.
 /// Nothing is left of a plugin that does not install.
 pub fn install_plugin(data_dir: &Path, source: &Path) -> DexResult<PluginManifest> {
+    let from = std::path::absolute(source)?.display().to_string();
+    install_from(data_dir, source, &from)
+}
+
+/// [`install_plugin`], recording `from` as where the plugin came from.
+pub(crate) fn install_from(
+    data_dir: &Path,
+    source: &Path,
+    from: &str,
+) -> DexResult<PluginManifest> {
     if !source.is_file() {
-        return install_folder(data_dir, source, source);
+        return install_folder(data_dir, source, from);
     }
     let staging = Staging::new(data_dir)?;
     package::unpack(source, staging.path())?;
-    install_folder(data_dir, staging.path(), source)
+    install_folder(data_dir, staging.path(), from)
 }
 
 /// A folder under the data directory that no plugin is loaded from, removed
@@ -43,9 +54,12 @@ pub(crate) struct Staging(PathBuf);
 
 impl Staging {
     pub(crate) fn new(data_dir: &Path) -> DexResult<Self> {
+        // A download waits in one while what it holds is unpacked in another.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let folder = data_dir
             .join("plugin-staging")
-            .join(std::process::id().to_string());
+            .join(format!("{}-{next}", std::process::id()));
         remove_folder(&folder)?;
         std::fs::create_dir_all(&folder)?;
         Ok(Self(folder))
@@ -101,8 +115,8 @@ pub fn pack_plugin(folder: &Path, out: Option<&Path>) -> DexResult<PathBuf> {
     Ok(out)
 }
 
-/// [`install_plugin`] for a folder; `source` is what the user named.
-fn install_folder(data_dir: &Path, folder: &Path, source: &Path) -> DexResult<PluginManifest> {
+/// [`install_from`] for a folder.
+fn install_folder(data_dir: &Path, folder: &Path, from: &str) -> DexResult<PluginManifest> {
     let manifest = read(folder)?;
     let files = package::package_files(folder, &manifest)?;
     let target = data_dir.join("plugins").join(&manifest.name);
@@ -128,7 +142,8 @@ fn install_folder(data_dir: &Path, folder: &Path, source: &Path) -> DexResult<Pl
         if installed.name != manifest.name {
             return Err(DexError::plugin("the plugin changed while it was copied"));
         }
-        let record = InstallRecord::new(source, &target, &installed)?;
+        let mut record = InstallRecord::new(folder, &target, &installed)?;
+        record.source = from.to_string();
         records.save(&installed.name, &record)?;
         Ok(installed)
     };

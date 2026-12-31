@@ -2,6 +2,7 @@
 
 mod ca;
 mod consent;
+mod download;
 mod injector;
 pub mod launch;
 mod plugin_install;
@@ -12,6 +13,7 @@ mod updates;
 
 pub use ca::persist_ca;
 pub use consent::{accept_plugin, ask_consent};
+pub use download::{download_client, file_hash, Download, Source};
 pub use injector::{inject_dll, is_dll_loaded, wait_for_process};
 pub use injector::{tie_to_this_process, ChildGuard};
 pub use launch::{
@@ -19,7 +21,9 @@ pub use launch::{
     resolve_phoenix_executable, run_launch,
 };
 pub use plugin_install::{install_lines, install_plugin, pack_plugin, uninstall_plugin};
-pub use plugin_update::{prepare_rollback, prepare_update, replace_plugin, PendingUpdate};
+pub use plugin_update::{
+    prepare_rollback, prepare_update, replace_plugin, same_place, PendingUpdate,
+};
 pub use plugins::{
     configured_plugins, enabled_plugins, granted_permissions, new_plugin, open_plugin_loader,
     permission_lines, state_word,
