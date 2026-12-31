@@ -30,6 +30,7 @@
   ```powershell
   Set-ExecutionPolicy -Scope Process Bypass
   ```
+- Cargo never removes what older builds left, and the workspaces (the root, `dev/`, `crates/dexjs`, each plugin) each have a `target/` of their own. When they grow too large, delete them or run `cargo clean` in each; the next build makes them again. Only the root `target/dexjs.wasm` needs `dev/build-js.ps1` to come back.
 - The committed test suite in `dev/tests/` must run without the local-only `dev/fixtures/` and `dev/tools/` directories; see [Repository Layout Rules](#repository-layout-rules).
 
 ## Development Workflow

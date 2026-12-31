@@ -32,6 +32,14 @@ futures-util = "0.3"
 http = "1.0"
 uuid = "1.0"
 
+# As in the product workspace: full debug information of every dependency made
+# the build output tens of gigabytes.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Cranelift compiles plugins when they start: unoptimized it takes seconds.
 [profile.dev.package.cranelift-codegen]
 opt-level = 3
