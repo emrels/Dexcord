@@ -136,13 +136,8 @@ impl PluginInstance {
                 "Plugin '{plugin}' is stopped after {MAX_FAILURES} failures in a row"
             )));
         }
-        let budget = self.store.data().budget.clone();
-        let began = Instant::now();
         if self.poisoned {
-            if let Err(e) = self.restart().await {
-                budget.spend(&plugin, began.elapsed());
-                return Err(e);
-            }
+            self.restart().await?;
         }
         let extra = (bytes as u64)
             .saturating_mul(FUEL_PER_BYTE)
@@ -152,9 +147,17 @@ impl PluginInstance {
             .map_err(|e| DexError::plugin(format!("Failed to refuel plugin: {e}")))?;
         let func = self.get_func::<Params, Results>(func_name)?;
 
+        let budget = self.store.data().budget.clone();
+        let began = Instant::now();
         let called = func.call_async(&mut self.store, params).await;
-        budget.spend(&plugin, began.elapsed());
         save_storage(&self.store);
+        // The component model requires this after every successful call. It
+        // runs the plugin's code too, so its time counts.
+        let returned = match &called {
+            Ok(_) => func.post_return_async(&mut self.store).await,
+            Err(_) => Ok(()),
+        };
+        budget.spend(&plugin, began.elapsed());
         let result = match called {
             Ok(result) => result,
             Err(e) => {
@@ -170,9 +173,8 @@ impl PluginInstance {
             }
         };
 
-        // Required by the component model after every successful call. Errors
-        // here mean the instance is poisoned, so surface them to the caller.
-        func.post_return_async(&mut self.store).await.map_err(|e| {
+        // Errors here mean the instance is poisoned, so surface them.
+        returned.map_err(|e| {
             self.poison();
             DexError::plugin(format!(
                 "Plugin '{plugin}' failed post-return for '{func_name}': {e:#}"
@@ -210,15 +212,19 @@ impl PluginInstance {
         // `init` draws it again.
         state.scene.set(Scene::default());
         let engine = self.store.engine().clone();
-        match start(
+        let budget = state.budget.clone();
+        let plugin = state.manifest.name.clone();
+        let began = Instant::now();
+        let started = start(
             &engine,
             &self.component,
             &self.linker,
             state,
             self.fuel_limit,
         )
-        .await
-        {
+        .await;
+        budget.spend(&plugin, began.elapsed());
+        match started {
             Ok((store, instance)) => {
                 warn!(plugin = %self.manifest_name(), "Restarted a plugin");
                 (self.store, self.instance) = (store, instance);

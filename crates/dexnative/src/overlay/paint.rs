@@ -114,9 +114,11 @@ pub(super) fn paint_frame() {
     popups.paint(text, &mut quads);
     // Whose it is that the pointer is on. An open menu says so itself.
     if !menu.is_modal() && !popups.is_open() {
-        let named = (composer.under_pointer())
-            .or_else(|| slots.under_pointer())
-            .or_else(|| panels.unnamed_under_pointer());
+        // A panel lies over the items below it.
+        let named = match panels.holds_pointer() {
+            true => panels.unnamed_under_pointer(),
+            false => composer.under_pointer().or_else(|| slots.under_pointer()),
+        };
         if let Some((plugin, of)) = named {
             let view = (width / scale, height / scale);
             name_tag::paint(plugin, of, view, text, &mut quads);

@@ -85,6 +85,11 @@ fn a_small_panel_is_named_under_the_pointer() {
     assert!(panels.pointer_moved(500.0, 500.0));
     assert_eq!(panels.unnamed_under_pointer(), None);
 
+    // One large but too narrow to read a name in.
+    let mut strip = scene(r#"{"panels":[{"id":"strip","x":0,"y":100,"width":16,"height":600}]}"#);
+    strip.pointer_moved(10.0, 110.0);
+    assert!(strip.unnamed_under_pointer().is_some() && strip.holds_pointer());
+
     // A large one already says whose it is.
     let mut large = scene(r#"{"panels":[{"id":"big","x":0,"y":100,"width":300,"height":200}]}"#);
     large.pointer_moved(10.0, 110.0);

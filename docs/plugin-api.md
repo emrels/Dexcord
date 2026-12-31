@@ -310,7 +310,7 @@ The user has one order of plugins. A plugin takes the last place when it is firs
 - `dexcli proxy` and `launch` load every enabled script plugin, and every enabled component that has the `gateway`, `rest` or `ui` capability; a plugin that fails to instantiate is logged and skipped.
 - A running proxy looks at the plugin and settings directories every two seconds and, once they have stayed the same that long, applies what changed: enabled or disabled, installed, removed or reconfigured. Only changed plugins restart; what such a plugin held in memory is gone. If the new version cannot start, the running one stays.
 - A plugin that traps is restarted on its next event (a script that has set timers, within a second), keeping its settings and storage, and is left stopped after three failures in a row. The event that trapped it passes through unchanged. Each event gets 500 units of fuel per byte (at most 2,000,000,000) on top of the fixed budget.
-- All plugins share 512 MiB of memory, of which each always gets 48 MiB; a plugin that cannot grow past that fails as when out of memory. Their calls share 15 seconds of each minute: once it is used up, the plugins that took their share of it or more are told nothing until the minute ends, so a message being sent goes out without asking them, and their timers run afterwards.
+- A plugin may hold 128 MiB of memory, of which it always gets 48 MiB; past that it grows only while all plugins together hold less than 512 MiB, and otherwise fails as when out of memory. Their calls share 15 seconds of each minute: once it is used up, the plugin that took the most, and any that took at least half as much, are told nothing until the minute ends, so a message being sent goes out without asking them, and their timers run afterwards.
 
 ## What Plugins Never See
 
@@ -741,7 +741,7 @@ Call `ui.set-scene` with JSON, in `init` and whenever something changes. Each ca
 - **Presses**: export `on-ui-event: func(event-json: string)`; it receives `{"panel": "window", "button": "ok"}`. Buttons light up under the pointer.
 - **Own settings window**: a plugin can show a small button and open its own menu when it is pressed, as `dexcord-panel` does. A [settings schema](#settings) still gives it a page in Dexcord's menu as well.
 - **Limits**: 8 panels, 256 items, 200 characters per string, 64 KiB per scene. There is no text input, scrolling or images.
-- **What Dexcord enforces**: panels stay below the title bar and under Dexcord's own menu; a panel spans at most three quarters of the window each way; one larger in area than 200×100 is headed with the plugin's name and is at least 90% opaque, and a smaller one says the name when pointed at; drawing past about 20,000 quads per plugin (long or large text) is dropped; a plugin that is stopped or disabled loses its panels.
+- **What Dexcord enforces**: panels stay below the title bar and under Dexcord's own menu; a panel spans at most three quarters of the window each way; one larger in area than 200×100 is headed with the plugin's name and is at least 90% opaque, and a smaller one, or one narrower than 200, says the name when pointed at; drawing past about 20,000 quads per plugin (long or large text) is dropped; a plugin that is stopped or disabled loses its panels.
 - **When it shows**: only with `dexcli launch` (native layer and proxy together) on a verified build. A press reaches the plugin and its new scene appears within about a tenth of a second. A scene changed by traffic shows at the same pace.
 
 ### Style rules

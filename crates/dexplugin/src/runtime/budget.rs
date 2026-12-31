@@ -1,5 +1,5 @@
-//! What all plugins of a runtime may use together, memory and time, so that no
-//! number of them takes the computer, and none takes what the others need.
+//! What all plugins of a runtime may use together, memory and time, so that
+//! they cannot take the computer, and none takes what the others need.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -7,19 +7,22 @@ use std::time::{Duration, Instant};
 use tracing::warn;
 use wasmtime::{ResourceLimiter, StoreLimits, StoreLimitsBuilder};
 
-/// Most memory of the host one plugin may hold.
+/// Most memory of the host one plugin may hold, its tables included.
 const MAX_PLUGIN_MEMORY: usize = 128 * 1024 * 1024;
+/// What an element of a table takes of the host's memory.
+const TABLE_ELEMENT: usize = std::mem::size_of::<usize>();
 
 /// The numbers a [`Budget`] holds plugins to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ceilings {
-    /// Most memory all plugins together may hold.
+    /// Most memory all plugins together may hold, past what each gets as its
+    /// floor.
     pub memory: usize,
     /// What a plugin may hold however much the others do, so that one that
     /// takes much cannot keep another from running.
     pub floor: usize,
     /// How long all plugins together may run within a window before those
-    /// that took more than their share of it wait for the next one.
+    /// that took the most of it wait for the next one.
     pub time: Duration,
     pub window: Duration,
 }
@@ -69,12 +72,14 @@ impl Used {
         }
     }
 
-    /// Whether `plugin` took its share or more of time that is all used up.
+    /// Whether the time is all used up and `plugin` is one that took the most
+    /// of it: at least half of what the heaviest did, so that one that takes
+    /// much does not have the others wait with it.
     fn over(&self, plugin: &str) -> bool {
         let all: Duration = self.spent.values().sum();
         let own = self.spent.get(plugin).copied().unwrap_or_default();
-        let plugins = u32::try_from(self.spent.len()).unwrap_or(u32::MAX);
-        !own.is_zero() && all >= self.ceilings.time && own.saturating_mul(plugins) >= all
+        let heaviest = self.spent.values().max().copied().unwrap_or_default();
+        !own.is_zero() && all >= self.ceilings.time && own.saturating_mul(2) >= heaviest
     }
 }
 
@@ -104,7 +109,7 @@ impl Budget {
         *used.spent.entry(plugin.to_string()).or_default() += took;
         if !waited && used.over(plugin) {
             warn!(
-                "Plugin {plugin} has run for more than its share: it takes no events for a while"
+                "Plugin {plugin} took the most of the plugins' time: it takes no events for a while"
             );
         }
     }
@@ -141,6 +146,30 @@ impl Limits {
     }
 }
 
+impl Limits {
+    /// Count `by` more bytes as held, if the plugin and the plugins together
+    /// may hold them.
+    fn take(&mut self, by: usize) -> bool {
+        let held = self.held.saturating_add(by);
+        let mut used = self.budget.used();
+        let all = used.memory.saturating_add(by);
+        if held > MAX_PLUGIN_MEMORY || held > used.ceilings.floor && all > used.ceilings.memory {
+            return false;
+        }
+        used.memory = all;
+        drop(used);
+        (self.held, self.last) = (held, by);
+        true
+    }
+
+    /// The last growth did not come to be.
+    fn give_back(&mut self) {
+        let by = std::mem::take(&mut self.last);
+        self.held -= by;
+        self.budget.used().memory -= by;
+    }
+}
+
 impl ResourceLimiter for Limits {
     fn memory_growing(
         &mut self,
@@ -152,23 +181,11 @@ impl ResourceLimiter for Limits {
         if !self.own.memory_growing(current, desired, maximum)? {
             return Ok(false);
         }
-        let by = desired.saturating_sub(current);
-        let held = self.held.saturating_add(by);
-        let mut used = self.budget.used();
-        let all = used.memory.saturating_add(by);
-        if held > used.ceilings.floor && all > used.ceilings.memory {
-            return Ok(false);
-        }
-        used.memory = all;
-        drop(used);
-        (self.held, self.last) = (held, by);
-        Ok(true)
+        Ok(self.take(desired.saturating_sub(current)))
     }
 
     fn memory_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
-        let by = std::mem::take(&mut self.last);
-        self.held -= by;
-        self.budget.used().memory -= by;
+        self.give_back();
         self.own.memory_grow_failed(error)
     }
 
@@ -178,7 +195,17 @@ impl ResourceLimiter for Limits {
         desired: usize,
         maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        self.own.table_growing(current, desired, maximum)
+        self.last = 0;
+        if !self.own.table_growing(current, desired, maximum)? {
+            return Ok(false);
+        }
+        let by = desired.saturating_sub(current);
+        Ok(self.take(by.saturating_mul(TABLE_ELEMENT)))
+    }
+
+    fn table_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
+        self.give_back();
+        self.own.table_grow_failed(error)
     }
 
     fn instances(&self) -> usize {
