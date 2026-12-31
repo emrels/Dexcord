@@ -73,6 +73,57 @@ colour = "red"
 }
 
 #[test]
+fn no_text_of_a_plugin_reaches_the_left_edge_of_a_terminal() {
+    let data = tempfile::tempdir().unwrap();
+    // Padded so that a terminal of 120 columns would carry it to a new line.
+    let fake = format!("{}State:       enabled", " ".repeat(105));
+    let rest = format!(
+        "long_description = \"{fake}\"\nchangelog = \"{}\"\n\
+         permissions = [\"appearance\"]\n[reasons]\nappearance = \"{fake}\"\n\
+         [metadata]\nwide = \"{}\"\n\
+         [settings.from]\ntype = \"string\"\ndefault = \"{fake}\"\n",
+        "~".repeat(300),
+        "\u{5b57}".repeat(100),
+    );
+    install(data.path(), "padded", &rest);
+    let loader = open_plugin_loader(data.path()).unwrap();
+    let lines = info_lines(&loader, data.path(), "padded").unwrap().unwrap();
+
+    let columns = |line: &String| -> usize {
+        (line.chars())
+            .map(|c| if c.is_ascii() { 1 } else { 2 })
+            .sum()
+    };
+    for line in &lines {
+        assert!(columns(line) <= 80, "{line}");
+    }
+    let states: Vec<_> = (lines.iter())
+        .filter(|line| line.starts_with("State:"))
+        .collect();
+    assert_eq!(states, ["State:       not accepted"]);
+    // Nothing is lost to the breaking.
+    let all: String = lines.iter().map(|line| line.trim()).collect();
+    assert_eq!(all.matches('~').count(), 300);
+    assert_eq!(all.matches('\u{5b57}').count(), 100);
+    assert_eq!(all.matches("State:       enabled").count(), 3);
+}
+
+#[test]
+fn a_search_takes_the_turkish_i_for_an_i() {
+    let data = tempfile::tempdir().unwrap();
+    install(
+        data.path(),
+        "demo",
+        "title = \"\u{130}letiler I\u{15f}\u{131}k\"\n",
+    );
+    let loader = open_plugin_loader(data.path()).unwrap();
+    let plugin = loader.get("demo").unwrap();
+    for found in ["ileti", "\u{130}LET\u{130}", "i\u{15f}ik", "I\u{15e}IK"] {
+        assert!(matches_search(&plugin, found), "{found}");
+    }
+}
+
+#[test]
 fn a_search_looks_at_the_name_the_title_and_the_tags() {
     let data = tempfile::tempdir().unwrap();
     install(
