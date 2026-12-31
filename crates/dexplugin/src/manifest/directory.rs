@@ -1,7 +1,7 @@
 //! Plugins as folders: reading them and finding their code.
 
 use super::PluginManifest;
-use dexcore::DexResult;
+use dexcore::{DexError, DexResult};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -17,6 +17,22 @@ pub struct LoadedPlugin {
     pub modules: BTreeMap<String, Vec<u8>>,
     pub enabled: bool,
     pub instance_id: Uuid,
+}
+
+impl LoadedPlugin {
+    /// The plugin of `manifest` in `folder`, with its code read, switched on.
+    pub fn read(folder: &Path, manifest: PluginManifest) -> DexResult<Self> {
+        let code = resolve_code_path(folder, &manifest)
+            .ok_or_else(|| DexError::plugin(format!("No code in {}", folder.display())))?;
+        Ok(Self {
+            code: std::fs::read(code)?,
+            modules: crate::package::modules(folder, &manifest)?,
+            path: folder.to_path_buf(),
+            manifest,
+            enabled: true,
+            instance_id: Uuid::new_v4(),
+        })
+    }
 }
 
 /// Load all valid plugins from a directory.
@@ -58,44 +74,11 @@ pub fn load_plugins_from_dir(dir: &Path) -> DexResult<Vec<LoadedPlugin>> {
                     );
                     continue;
                 }
-                let code_path = match resolve_code_path(&path, &manifest) {
-                    Some(p) => p,
-                    None => {
-                        tracing::warn!(
-                            "No code found for plugin {} in {}",
-                            manifest.name,
-                            path.display()
-                        );
-                        continue;
-                    }
-                };
-
-                let code = match std::fs::read(&code_path) {
-                    Ok(bytes) => bytes,
-                    Err(e) => {
-                        tracing::warn!("Failed to read plugin {}: {}", manifest.name, e);
-                        continue;
-                    }
-                };
-
-                let modules = match crate::package::modules(&path, &manifest) {
-                    Ok(modules) => modules,
-                    Err(e) => {
-                        tracing::warn!("Failed to read plugin {}: {}", manifest.name, e);
-                        continue;
-                    }
-                };
-
-                let loaded = LoadedPlugin {
-                    manifest,
-                    path,
-                    code,
-                    modules,
-                    enabled: true, // Default to enabled for direct loading
-                    instance_id: Uuid::new_v4(),
-                };
-
-                loaded_plugins.push(loaded);
+                let name = manifest.name.clone();
+                match LoadedPlugin::read(&path, manifest) {
+                    Ok(loaded) => loaded_plugins.push(loaded),
+                    Err(e) => tracing::warn!("Failed to read plugin {name}: {e}"),
+                }
             }
             Err(e) => {
                 tracing::warn!(

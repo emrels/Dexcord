@@ -182,6 +182,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 │   ├── architecture.md
 │   ├── contributing.md
 │   ├── plugin-api.md
+│   ├── writing-plugins.md
 │   ├── threat-model.md
 │   ├── phoenix-validation.md
 │   └── images/             # Pictures the README shows
@@ -311,6 +312,7 @@ cargo run --bin dexcli -- check
 
 # Start a plugin, then plugin listing/info
 cargo run --bin dexcli -- plugin new <folder>
+cargo run --bin dexcli -- plugin check <folder>
 cargo run --bin dexcli -- plugin list [text]
 cargo run --bin dexcli -- plugin info <name>
 cargo run --bin dexcli -- plugin set <name> <key> <value>
@@ -336,7 +338,8 @@ Create the plugin under `plugins/<name>/` and follow [docs/plugin-api.md](plugin
 - If docs and code disagree, tell the maintainers and fix the docs (or code if the code is wrong)
 - `README.md`: Project overview and status
 - `docs/architecture.md`: Technical architecture
-- `docs/plugin-api.md`: Plugin development guide
+- `docs/writing-plugins.md`: A plugin from start to sharing, step by step
+- `docs/plugin-api.md`: Plugin API reference
 - `docs/threat-model.md`: Security model, CA handling, and known gaps
 - `docs/phoenix-validation.md`: Manual real-client validation procedure
 - `docs/contributing.md`: Contribution workflow and code standards

@@ -132,6 +132,8 @@ pub(crate) enum Effect {
     Log {
         level: u32,
         text: String,
+        /// Whether it may hold a message and so is not for Dexcord's log.
+        private: bool,
     },
 }
 
@@ -341,10 +343,12 @@ impl Script {
             }
             Request::Log { level, text } => {
                 // Whatever a plugin that reads messages writes may hold one.
-                if permission::sees_messages(&self.permissions) {
-                    return Ok(Effect::None);
-                }
-                Ok(Effect::Log { level, text })
+                let private = permission::sees_messages(&self.permissions);
+                Ok(Effect::Log {
+                    level,
+                    text,
+                    private,
+                })
             }
         }
     }

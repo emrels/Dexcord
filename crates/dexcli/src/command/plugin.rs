@@ -2,14 +2,14 @@
 
 use clap::Subcommand;
 use dexcli::{
-    accept_plugin, download_client, file_hash, info_lines, matches_search, new_plugin,
-    open_plugin_loader, pack_plugin, prepare_rollback, print_updates, replace_plugin, state_word,
-    uninstall_plugin, PendingUpdate, Source,
+    accept_plugin, check_plugin, download_client, file_hash, info_lines, matches_search,
+    new_plugin, open_plugin_loader, pack_plugin, prepare_rollback, print_updates, replace_plugin,
+    state_word, uninstall_plugin, PendingUpdate, Source,
 };
 use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{printable, PluginManifest};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Subcommand)]
 pub(crate) enum PluginCommands {
@@ -63,6 +63,10 @@ pub(crate) enum PluginCommands {
     /// Go back to the version of a plugin that was last replaced
     Rollback { name: String },
 
+    /// Check a plugin's folder: its manifest, files and permissions, and, for
+    /// a script, that it starts. Nothing is installed
+    Check { folder: PathBuf },
+
     /// Write a plugin's folder to a .zip to share
     Pack {
         folder: PathBuf,
@@ -91,9 +95,54 @@ pub(crate) enum PluginCommands {
 }
 
 pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
+    // The commands about an author's folder do not read what is installed, so
+    // nothing of that comes among their lines.
+    match command {
+        PluginCommands::New { folder, typescript } => {
+            let name = new_plugin(&folder, typescript)?;
+            println!("Created plugin '{name}' in {}", folder.display());
+            println!(
+                "Check it with:   dexcli plugin check \"{0}\"\nInstall it with: dexcli plugin install \"{0}\"",
+                folder.display()
+            );
+            Ok(())
+        }
+        PluginCommands::Check { folder } => {
+            check(&folder).await;
+            Ok(())
+        }
+        PluginCommands::Pack { folder, output } => {
+            let written = pack_plugin(&folder, output.as_deref())?;
+            println!("Wrote {}", written.display());
+            println!("SHA-256: {}", file_hash(&written)?);
+            Ok(())
+        }
+        command => installed(command).await,
+    }
+}
+
+/// Print what [`check_plugin`] finds, and end with a failure if there is a
+/// problem.
+async fn check(folder: &Path) {
+    let checked = check_plugin(folder).await;
+    checked.lines.iter().for_each(|line| println!("{line}"));
+    println!(
+        "Problems: {}, warnings: {}",
+        checked.problems, checked.warnings
+    );
+    if checked.problems > 0 {
+        // So that a script that runs this can tell.
+        std::process::exit(1);
+    }
+}
+
+/// The commands about installed plugins.
+async fn installed(command: PluginCommands) -> DexResult<()> {
     let loader = open_plugin_loader(&dexcore::data_dir())?;
 
     match command {
+        PluginCommands::New { .. } | PluginCommands::Check { .. } | PluginCommands::Pack { .. } => {
+        }
         PluginCommands::List { search } => {
             let mut plugins = loader.plugins();
             plugins.sort_by(|a, b| a.name.cmp(&b.name));
@@ -153,14 +202,6 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 println!("{:>3}. {} [{state}]", at + 1, plugin.name);
             }
         }
-        PluginCommands::New { folder, typescript } => {
-            let name = new_plugin(&folder, typescript)?;
-            println!("Created plugin '{name}' in {}", folder.display());
-            println!(
-                "Install it with: dexcli plugin install \"{}\"",
-                folder.display()
-            );
-        }
         PluginCommands::Install { source, sha256 } => {
             match locate(&source, sha256.as_deref())
                 .await
@@ -186,11 +227,6 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             Ok(update) => replace(&loader, update)?,
             Err(e) => println!("Not rolled back: {e}"),
         },
-        PluginCommands::Pack { folder, output } => {
-            let written = pack_plugin(&folder, output.as_deref())?;
-            println!("Wrote {}", written.display());
-            println!("SHA-256: {}", file_hash(&written)?);
-        }
         PluginCommands::Uninstall { name } => {
             if uninstall_plugin(&dexcore::data_dir(), &name)? {
                 println!("Uninstalled plugin '{}'", name);
