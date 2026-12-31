@@ -1,0 +1,172 @@
+# Writing a Plugin
+
+From an empty folder to a `.zip` others can install, with a small plugin that
+swaps one word for another in the messages you send. Everything a plugin can do
+is in the [Plugin API](plugin-api.md#script-plugins) and, type by type, in
+[`dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts).
+
+## Before you start
+
+Build Dexcord and the engine that scripts run in, from the root of the
+repository:
+
+```powershell
+cargo build --release
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File dev/build-js.ps1
+```
+
+`dexcli` below is `.\target\release\dexcli.exe`.
+
+## 1. Start
+
+```powershell
+dexcli plugin new word-swap
+```
+
+The folder holds `dexcord-plugin.toml`, which says what the plugin is and what
+it asks for; `main.js`, which runs; and two files for your editor, which checks
+the code against the API as you type. The name of the folder is the name of the
+plugin: letters, digits, `-` and `_`. For TypeScript add `--typescript`.
+
+## 2. Say what it is and what it needs
+
+Replace `word-swap/dexcord-plugin.toml`:
+
+```toml
+name = "word-swap"
+version = "0.1.0"
+description = "Swaps one word for another in the messages you send"
+author = "Your Name"
+license = "GPL-3.0-only"
+main = "main.js"
+api = 2
+permissions = ["outgoing"]
+
+[reasons]
+outgoing = "To swap the word before a message is sent"
+
+[settings.from]
+type = "string"
+title = "Word to replace"
+default = ":tm:"
+
+[settings.to]
+type = "string"
+title = "Replace it with"
+default = "(tm)"
+```
+
+Ask for as little as the plugin can work with. The user sees each permission
+with your reason beside it, and nothing runs until they accept.
+
+## 3. Write it
+
+Replace `word-swap/main.js`:
+
+```js
+/** @type {import("dexcord").Plugin} */
+const plugin = (dx) => {
+  /** @type {string} */
+  const from = dx.settings.get("from");
+  /** @type {string} */
+  const to = dx.settings.get("to");
+
+  dx.on("messageSend", (draft) => {
+    if (from) draft.content = draft.content.replaceAll(from, to);
+  });
+};
+
+export default plugin;
+```
+
+The default export is called once, when the plugin starts. It registers what to
+react to; handlers then run one at a time. A changed setting starts the plugin
+again, so reading settings once is enough.
+
+A plugin has no network, sees no token or password and cannot send, react or
+click by itself.
+
+## 4. Check it
+
+```powershell
+dexcli plugin check word-swap
+```
+
+```text
+Checking word-swap v0.1.0
+Files that install and pack take (2, 0.7 KiB):
+  dexcord-plugin.toml
+  main.js
+Starts: yes
+Warning: no README.md: say what the plugin does
+Problems: 0, warnings: 1
+```
+
+A **problem** keeps the plugin from being installed or from starting, and makes
+the command fail. A **warning** is advice:
+
+- the code seems to use a permission the manifest does not ask for, or the
+  manifest asks for one the code does not seem to use. This is read from the
+  text of the code, so it can be wrong about code that names things indirectly;
+- what the user is warned of when accepting;
+- a missing `README.md` or licence.
+
+`check` starts the script in the sandbox with everything it asks for allowed and
+empty storage. It calls no handler, so try what the plugin reacts to in Discord.
+
+## 5. Install it and try it
+
+```powershell
+dexcli plugin install word-swap
+```
+
+Answer the question about `outgoing`, then start Discord with Dexcord:
+
+```powershell
+dexcli launch
+```
+
+Send `Dexcord:tm:` in a channel of your own: it arrives as `Dexcord(tm)`. Change
+what is swapped with `dexcli plugin set word-swap from brb`, or look at what
+Dexcord knows of the plugin with `dexcli plugin info word-swap`.
+
+After changing the code, raise `version` and update the installed copy; a
+running Dexcord loads it within seconds:
+
+```powershell
+dexcli plugin update word-swap
+```
+
+## When something is wrong
+
+- `plugin check` names the file and line of what does not parse or throws at
+  the start.
+- A running Dexcord writes why a plugin failed to the window `dexcli launch`
+  runs in.
+- `dx.log.info` writes there too, **except** for a plugin that holds
+  `outgoing` or `messages.read`: what it writes is thrown away, as it could be
+  someone's message. Try such logic in a plugin without the permission, or show
+  it in a title bar button (`interface`).
+- A plugin that does not react may be off: `dexcli plugin list` says which are.
+
+## 6. Share it
+
+Write a `README.md` that says what the plugin does and why it needs what it asks
+for, add a `LICENSE`, and pack:
+
+```powershell
+dexcli plugin pack word-swap
+```
+
+This writes `word-swap-0.1.0.zip` and prints its SHA-256. Publish both, for
+instance on a release page. Others install it with:
+
+```powershell
+dexcli plugin install https://example.com/word-swap-0.1.0.zip --sha256 <hash>
+```
+
+Read [Sharing](plugin-api.md#sharing) for what goes into the `.zip` and
+[About a plugin](plugin-api.md#about-a-plugin) for the fields that describe it.

@@ -41,12 +41,13 @@ const plugin = (dx) => {
 export default plugin;
 ```
 
-**Writing one**
+**Writing one**: [Writing a Plugin](writing-plugins.md) goes from an empty folder to a `.zip`, step by step.
 
 ```bash
 dexcli plugin new my-plugin       # a folder with a manifest and a working main.js
 # or, in TypeScript:
 dexcli plugin new --typescript my-plugin
+dexcli plugin check my-plugin     # manifest, files, permissions, and whether it starts
 dexcli plugin install my-plugin   # a running proxy loads it within seconds
 ```
 
@@ -139,7 +140,7 @@ dx.storage.set("runs", runs);
 dx.storage.delete("old");
 ```
 
-`get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin update` and `rollback` leave them, and `dexcli plugin uninstall` deletes them with the folder. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages.read` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message.
+`get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin update` and `rollback` leave them, and `dexcli plugin uninstall` deletes them with the folder. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages.read` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message; `dexcli plugin check` says it, as it gives the plugin no message and empty storage.
 
 #### Timers
 

@@ -16,22 +16,25 @@ use wasmtime::{Engine, Store, StoreContextMut};
 /// loops uses it all up in about half a second.
 const LOAD_FUEL: u64 = 5_000_000_000;
 
+/// Where the engine is looked for: what [`SCRIPT_ENGINE_VARIABLE`] names, or
+/// beside the running program.
+pub fn script_engine_path() -> PathBuf {
+    std::env::var_os(SCRIPT_ENGINE_VARIABLE)
+        .map(PathBuf::from)
+        .or_else(|| {
+            let beside = std::env::current_exe().ok()?;
+            Some(beside.with_file_name(SCRIPT_ENGINE_FILE))
+        })
+        .unwrap_or_else(|| PathBuf::from(SCRIPT_ENGINE_FILE))
+}
+
 /// The compiled script engine, the same for every script plugin.
 pub(super) fn engine_component(engine: &Engine) -> DexResult<Component> {
     static COMPILED: OnceLock<Component> = OnceLock::new();
     if let Some(component) = COMPILED.get() {
         return Ok(component.clone());
     }
-    let path = std::env::var_os(SCRIPT_ENGINE_VARIABLE)
-        .map(PathBuf::from)
-        .or_else(|| {
-            Some(
-                std::env::current_exe()
-                    .ok()?
-                    .with_file_name(SCRIPT_ENGINE_FILE),
-            )
-        })
-        .unwrap_or_else(|| PathBuf::from(SCRIPT_ENGINE_FILE));
+    let path = script_engine_path();
     let component = std::fs::read(&path)
         .map_err(|e| e.to_string())
         .and_then(|bytes| Component::new(engine, bytes).map_err(|e| format!("{e:#}")))
@@ -122,7 +125,7 @@ pub(super) async fn load_script(
     load.post_return_async(&mut *store).await.map_err(failed)?;
     if why.is_empty() {
         Ok(())
-    } else if store.data().manifest.may_keep_messages() {
+    } else if store.data().manifest.may_keep_messages() && !store.data().tells_reasons {
         // The reason may be made of a stored message.
         Err(DexError::plugin(format!(
             "Plugin '{name}' did not start; its reason is not shown, as it may hold a message"

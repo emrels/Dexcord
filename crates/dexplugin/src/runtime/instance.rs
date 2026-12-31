@@ -181,6 +181,7 @@ impl PluginInstance {
     pub(super) async fn restart(&mut self) -> DexResult<()> {
         let old = self.store.data();
         let state = PluginState {
+            tells_reasons: old.tells_reasons,
             manifest: old.manifest.clone(),
             capabilities: old.capabilities.clone(),
             settings: old.settings.clone(),

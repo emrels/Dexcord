@@ -9,6 +9,8 @@ mod host;
 mod instance;
 mod script_host;
 
+pub use script_host::script_engine_path;
+
 use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::{typed_settings, Script};
@@ -59,6 +61,10 @@ pub struct RuntimeOptions {
     pub fuel_limit: u64,
     /// Where script plugins keep what they store.
     pub storages: PluginStorages,
+    /// Say why a script did not start even where the reason could hold a
+    /// stored message. Only for a runtime that was given no message and whose
+    /// storage starts empty, as the one of `plugin check`.
+    pub tells_reasons: bool,
 }
 
 impl Default for RuntimeOptions {
@@ -67,6 +73,7 @@ impl Default for RuntimeOptions {
             native_enabled: false,
             fuel_limit: DEFAULT_FUEL_LIMIT,
             storages: PluginStorages::default(),
+            tells_reasons: false,
         }
     }
 }
@@ -101,6 +108,7 @@ pub struct PluginState {
     pub scene: SharedScene,
     /// Set for a script plugin.
     script: Option<Script>,
+    tells_reasons: bool,
     limits: StoreLimits,
 }
 
@@ -234,6 +242,7 @@ impl PluginRuntime {
         };
 
         let state = PluginState {
+            tells_reasons: self.options.tells_reasons,
             manifest: plugin.manifest.clone(),
             capabilities,
             settings,
