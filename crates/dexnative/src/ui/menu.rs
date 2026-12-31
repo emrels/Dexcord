@@ -4,6 +4,7 @@
 
 mod input;
 
+use super::about_page::Details;
 use super::consent::{Consent, ConsentRequest};
 use super::palette::{bounce, hue_between, BLURPLE};
 use super::settings_page::{Control, Setting, SettingValue};
@@ -39,12 +40,14 @@ pub struct PluginRow {
     /// What it asks to be allowed, `on` where an optional one is held; `None`
     /// for a plugin that asks for nothing.
     pub access: Option<ConsentRequest>,
+    /// What the page about it says; none without anything to say.
+    pub details: Details,
 }
 
 impl PluginRow {
     /// Whether it has a page of its own to open.
     pub(super) fn has_page(&self) -> bool {
-        !self.settings.is_empty() || self.access.is_some()
+        !self.settings.is_empty() || self.access.is_some() || !self.details.is_empty()
     }
 }
 
@@ -141,6 +144,8 @@ pub struct Menu {
     pub(super) view: (f32, f32),
     /// The plugin whose settings show instead of the list.
     pub(super) page: Option<usize>,
+    /// Whether the page about that plugin shows instead of its settings.
+    pub(super) about: bool,
     /// Whether the list of who holds which permission shows instead.
     pub(super) overview: bool,
     pub(super) pointer: (f32, f32),
@@ -172,6 +177,7 @@ impl Menu {
             accents: Vec::new(),
             view: (1280.0, 720.0),
             page: None,
+            about: false,
             overview: false,
             pointer: (-1.0, -1.0),
             age: 0.0,
@@ -205,6 +211,7 @@ impl Menu {
             )
             .collect();
         self.page = shown.and_then(|name| self.rows.iter().position(|r| r.plugin.name == name));
+        self.about &= self.page.is_some();
         let rows = &self.rows;
         self.consent
             .keep_review_of(|name| rows.iter().any(|r| r.plugin.name == name));
@@ -279,6 +286,7 @@ impl Menu {
 
     pub(super) fn turn_to(&mut self, page: Option<usize>) {
         self.page = page;
+        self.about = false;
         self.overview = false;
         self.turned = 0.0;
     }
@@ -307,6 +315,7 @@ impl Menu {
         };
         self.opened = true;
         self.page = None;
+        self.about = false;
         self.overview = false;
         self.chime = true;
     }

@@ -1,5 +1,6 @@
 //! The page of one plugin's settings: its controls, layout, input and look.
 
+use super::about_page;
 use super::layout::{PADDING, ROW};
 use super::menu::{Menu, MenuAction};
 use super::palette::Palette;
@@ -160,12 +161,18 @@ impl Menu {
         };
         let fixed = |s: &Setting| matches!(s.control, Control::Fixed(_));
         let note = if row.plugin.settings.iter().any(fixed) {
-            "Applies within seconds; grey values are set in the file"
+            "Applies within seconds; grey: set in the file"
         } else {
             "Applies within seconds"
         };
         self.paint_back(alpha, out);
-        self.paint_header(&row.plugin.name, note, panel, alpha, text, out);
+        let mut beside = 0.0;
+        if self.offers_about(plugin) {
+            let button = Self::about_button_in(panel);
+            self.paint_chip(button, "About", alpha, text, out);
+            beside = about_page::BUTTON + 8.0;
+        }
+        self.paint_header(&row.plugin.name, note, beside, panel, alpha, text, out);
         self.paint_permissions(plugin, palette, alpha, text, out);
         for (index, setting) in row.plugin.settings.iter().enumerate() {
             let area = Self::row_rect(panel, index);
@@ -219,8 +226,10 @@ impl Menu {
 
     /// Height the panel needs for every page it turns to.
     pub(super) fn pages_height(&self) -> f32 {
-        let pages = (self.rows.iter())
-            .map(|r| ROW * r.plugin.settings.len() as f32 + access_height(&r.plugin));
+        let pages = (self.rows.iter()).map(|r| {
+            let own = ROW * r.plugin.settings.len() as f32 + access_height(&r.plugin);
+            own.max(r.plugin.details.height())
+        });
         pages.fold(self.holders_height(), f32::max)
     }
 }

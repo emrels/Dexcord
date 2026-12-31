@@ -342,8 +342,9 @@ fn dump(menu: &Menu) {
     std::fs::write(std::env::var("DEXCORD_MENU_DUMP").unwrap(), bytes).unwrap();
 }
 
-/// Write one frame of the question, a plugin's page or the list of holders,
-/// as `DEXCORD_MENU_VIEW` says (`page`, `holders`, or else the question).
+/// Write one frame of the question, a plugin's page, the page about it or the
+/// list of holders, as `DEXCORD_MENU_VIEW` says (`page`, `about`, `holders`,
+/// or else the question).
 #[test]
 #[ignore = "manual preview helper"]
 fn dump_consent_frame() {
@@ -366,13 +367,41 @@ fn dump_consent_frame() {
     } else {
         let mut row = plugin("dexcord-keep-deleted", "Keeps deleted messages", true);
         row.access = Some(request);
+        row.details = dexnative::ui::about_page::Details::new(
+            "dexcord-keep-deleted",
+            &[
+                (
+                    "Installed",
+                    "2026-12-31 from C:\\Users\\me\\Documents\\plugins\\dexcord-keep-deleted".into(),
+                ),
+                ("Changed", "no".into()),
+                ("Runs", "the script main.js".into()),
+            ],
+            &[
+                ("Version", "0.2.0".into()),
+                ("Description", "Deleted messages stay on screen, marked in red".into()),
+                ("Authors", "Dexcord Team".into()),
+                ("License", "GPL-3.0-only".into()),
+                ("Repository", "https://github.com/emrels/Dexcord".into()),
+                ("Tags", "chat, moderation".into()),
+                ("About", "Silinen mesajlar ekranda kalır. Her biri kırmızı zeminle işaretlenir; en fazla 256 tanesi tutulur.".into()),
+            ],
+        );
         let mut menu = menu_of(vec![row, plugin("plain", "Asks nothing", true)]);
         open(&mut menu);
         let part = match view.as_str() {
-            "page" => menu.options_rect(0),
+            "page" | "about" => menu.options_rect(0),
             _ => menu.holders_button_rect(),
         };
         press_panel(&mut menu, part);
+        if view == "about" {
+            run(&mut menu, 0.5);
+            let part = menu.options_rect(0);
+            press_panel(&mut menu, part);
+            run(&mut menu, 0.5);
+            let part = menu.about_button_rect();
+            press_panel(&mut menu, part);
+        }
         menu
     };
     run(&mut menu, 2.0);

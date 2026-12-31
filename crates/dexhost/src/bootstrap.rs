@@ -1,6 +1,6 @@
 //! Bootstrap initialization for Dexcord host (runs on separate thread).
 
-use crate::{consent, settings};
+use crate::{consent, details, settings};
 use dexcore::{data_dir, DexResult};
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow};
 use dexnative::ui::text::TextPainter;
@@ -77,6 +77,7 @@ fn answer(
 
 /// The plugins as the menu lists them.
 fn rows(loader: &PluginLoader) -> Vec<PluginRow> {
+    let data = data_dir();
     let mut manifests = loader.plugins();
     manifests.sort_by(|a, b| a.name.cmp(&b.name));
     (manifests.into_iter())
@@ -87,6 +88,7 @@ fn rows(loader: &PluginLoader) -> Vec<PluginRow> {
                 enabled: loader.is_enabled(&manifest.name),
                 locked,
                 settings: settings::rows(loader, &manifest.name),
+                details: details::of(loader, &data, &manifest),
                 // One that is not allowed can be asked about, whatever it asks.
                 access: Some(access).filter(|access| locked || !access.asked.is_empty()),
                 description: match locked {

@@ -5,10 +5,10 @@ use crate::plugin_update::previous_folder;
 
 use dexcore::{DexError, DexResult};
 use dexplugin::grant::Grants;
-use dexplugin::manifest::{is_plugin_name, printable, LoadedPlugin, PluginManifest};
+use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest};
 use dexplugin::order::Order;
 use dexplugin::package;
-use dexplugin::record::{InstallRecord, InstallRecords};
+use dexplugin::record::{install_facts, InstallRecord, InstallRecords};
 use dexplugin::runtime::WIT_VERSION;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -176,45 +176,9 @@ pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
     Ok(installed)
 }
 
-/// What `plugin info` says of how `plugin` was installed.
+/// What `plugin info` says of how `plugin` got here.
 pub fn install_lines(data_dir: &Path, plugin: &LoadedPlugin) -> DexResult<Vec<String>> {
-    let name = &plugin.manifest.name;
-    let record = InstallRecords::new(data_dir).load(name)?;
-    // A record tells of the folder `install` made, not of another plugin of
-    // the same name, such as a built-in one.
-    let Some(record) = record.filter(|_| plugin.path == data_dir.join("plugins").join(name)) else {
-        return Ok(vec!["Installed:   not by Dexcord".to_string()]);
-    };
-    let changed = if record.changed(&plugin.path, &plugin.manifest) {
-        "yes: its manifest or code differs"
-    } else {
-        "no"
-    };
-    Ok(vec![
-        format!(
-            "Installed:   {} from {}",
-            day(record.installed),
-            printable(&record.source)
-        ),
-        format!("Changed:     {changed}"),
-    ])
-}
-
-/// The date `seconds` after 1970 falls on, in UTC, as `2026-12-30`.
-fn day(seconds: u64) -> String {
-    // Howard Hinnant's civil_from_days, for years that start in March.
-    let days = seconds / 86_400 + 719_468;
-    let era = days / 146_097;
-    let of_era = days % 146_097;
-    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let march_based = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * march_based + 2) / 5 + 1;
-    let month = if march_based < 10 {
-        march_based + 3
-    } else {
-        march_based - 9
-    };
-    let year = year_of_era + era * 400 + u64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
+    let facts = install_facts(data_dir, plugin)?;
+    let lines = (facts.iter()).map(|(label, value)| format!("{:13}{value}", format!("{label}:")));
+    Ok(lines.collect())
 }

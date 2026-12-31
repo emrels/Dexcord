@@ -96,6 +96,44 @@ impl PluginManifest {
     }
 }
 
+impl PluginManifest {
+    /// What the manifest says of its plugin, as names and values in the order
+    /// they are shown; a long text keeps its lines.
+    pub fn claims(&self) -> Vec<(&'static str, String)> {
+        let about = &self.about;
+        let authors: Vec<String> = (self.author.iter().cloned())
+            .chain(about.authors.iter().map(|author| match &author.url {
+                Some(url) => format!("{} <{url}>", author.name),
+                None => author.name.clone(),
+            }))
+            .collect();
+        let needs = (about.min_dexcord_version.as_ref())
+            .map(|version| format!("Dexcord {version} or newer"));
+        let mut claims = Vec::new();
+        for (label, value) in [
+            ("Title", about.title.clone()),
+            ("Version", Some(self.version.clone())),
+            ("Description", Some(self.description.clone())),
+            ("Authors", Some(authors.join(", "))),
+            ("License", about.license.clone()),
+            ("Homepage", about.homepage.clone()),
+            ("Repository", self.repository.clone()),
+            ("Tags", Some(about.tags.join(", "))),
+            ("Needs", needs),
+            ("About", about.long_description.clone()),
+            ("Changes", about.changelog.clone()),
+        ] {
+            if let Some(value) = value.filter(|value| !value.is_empty()) {
+                claims.push((label, value));
+            }
+        }
+        for (key, value) in &about.metadata {
+            claims.push(("Metadata", format!("{key} = {value}")));
+        }
+        claims
+    }
+}
+
 /// Whether `c` would change how other text shows: a control character, one
 /// that ends a line, or one that changes the reading direction.
 pub(crate) fn disturbs(c: char) -> bool {

@@ -3,6 +3,7 @@
 
 pub mod bootstrap;
 mod consent;
+mod details;
 mod panels;
 mod settings;
 use bootstrap::initialize;

@@ -20,6 +20,7 @@ fn plugin(name: &str, settings: Vec<Setting>) -> PluginRow {
         settings,
         locked: false,
         access: None,
+        details: Default::default(),
     }
 }
 

@@ -132,6 +132,7 @@ fn stamp(data_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
         entries.map(|entry| entry.path()).collect::<Vec<_>>()
     };
     let mut files = inside(&data_dir.join("plugin-settings"));
+    files.extend(inside(&data_dir.join("plugin-records")));
     for dir in ["plugins", "builtin-plugins"] {
         for path in inside(&data_dir.join(dir)) {
             match path.is_dir() {

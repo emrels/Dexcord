@@ -27,6 +27,8 @@ impl Menu {
         self.idle = 0.0;
         if self.consent.asking().is_some() {
             self.consent.put_off();
+        } else if self.about {
+            self.turn_to(self.page);
         } else if self.page.is_some() || self.overview {
             self.turn_to(None);
         } else {
@@ -71,7 +73,7 @@ impl Menu {
             return false;
         }
         if let Some(plugin) = self.page {
-            return self.clickable_on_page(plugin, x, y);
+            return self.clickable_on_plugin(plugin, x, y);
         }
         if self.overview {
             return self.back_rect().contains(x, y);
@@ -106,7 +108,7 @@ impl Menu {
             return None;
         }
         if let Some(plugin) = self.page {
-            return self.click_page(plugin, x, y);
+            return self.click_plugin(plugin, x, y);
         }
         if self.overview {
             if self.back_rect().contains(x, y) {

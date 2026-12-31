@@ -419,7 +419,7 @@ emoji = "wave"
 
 Every text of a manifest may go to a terminal or the screen, setting titles and defaults included: a manifest with control characters, line separators or characters that change the reading direction in them is refused (line breaks and tabs are allowed in the two long texts and in setting values). Web addresses are `http://` or `https://`, at most 300 characters.
 
-Keys come before the first `[table]` of a TOML file, or they belong to that table. `min_dexcord_version` and the rest of this section are stored and checked; `dexcli plugin info` shows them as the plugin's own claims, apart from what Dexcord knows of it; the menu does not show them yet. `dexcli plugin list <text>` finds plugins by name, title or tag. A script plugin reads them, except `min_dexcord_version`, as [`dx.plugin`](#script-plugins).
+Keys come before the first `[table]` of a TOML file, or they belong to that table. `min_dexcord_version` and the rest of this section are stored and checked; `dexcli plugin info` shows them as the plugin's own claims, apart from what Dexcord knows of it; the menu shows the same two parts on the page **About** of a plugin's `⋯` page, cut after 20 lines. `dexcli plugin list <text>` finds plugins by name, title or tag. A script plugin reads them, except `min_dexcord_version`, as [`dx.plugin`](#script-plugins).
 
 ### Settings
 

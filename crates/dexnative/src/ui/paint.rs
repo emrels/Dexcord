@@ -179,7 +179,11 @@ impl Menu {
         let first = out.len();
         if let Some(plugin) = self.page {
             let (shown, down) = enter(1);
-            self.paint_page(plugin, rest, palette, alpha * shown, text, out);
+            if self.about {
+                self.paint_about(plugin, rest, alpha * shown, text, out);
+            } else {
+                self.paint_page(plugin, rest, palette, alpha * shown, text, out);
+            }
             shifted(aside, down, &mut out[first..]);
         } else if self.overview {
             let (shown, down) = enter(1);
@@ -190,7 +194,7 @@ impl Menu {
             let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
             let (shown, down) = enter(0);
             self.paint_mark(rest, palette, alpha * shown, out);
-            self.paint_header("Dexcord", &summary, rest, alpha * shown, text, out);
+            self.paint_header("Dexcord", &summary, 0.0, rest, alpha * shown, text, out);
             if self.offers_holders() {
                 let button = Self::holders_button_in(rest);
                 self.paint_chip(button, "Permissions", alpha * shown, text, out);
@@ -232,11 +236,14 @@ impl Menu {
         out.push(Quad::fill(dot, WHITE.fade(alpha)).rounded(5.0));
     }
 
-    /// The title beside the mark, and a line about it.
+    /// The title beside the mark, and a line about it. The title stops `beside`
+    /// short of the panel's edge, for a button there.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_header(
         &self,
         heading: &str,
         note: &str,
+        beside: f32,
         panel: Rect,
         alpha: f32,
         text: &mut TextPainter,
@@ -245,7 +252,8 @@ impl Menu {
         let left = panel.x + PADDING + 48.0;
         let wide = panel.w - PADDING * 2.0 - 48.0;
         let color = TEXT.fade(alpha);
-        text.draw(heading, (left, panel.y + 39.0), 20.0, wide, color, out);
+        let title = wide - beside;
+        text.draw(heading, (left, panel.y + 39.0), 20.0, title, color, out);
         let dim = TEXT_DIM.fade(alpha);
         text.draw(note, (left, panel.y + 56.0), 12.0, wide, dim, out);
     }
