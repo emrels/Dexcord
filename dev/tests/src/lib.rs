@@ -84,6 +84,8 @@ mod plugin_panels;
 #[cfg(test)]
 mod plugin_privacy;
 #[cfg(test)]
+mod plugin_update;
+#[cfg(test)]
 mod script_plugins;
 #[cfg(test)]
 mod script_stop;

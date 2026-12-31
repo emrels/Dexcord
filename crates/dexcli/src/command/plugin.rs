@@ -2,8 +2,9 @@
 
 use clap::Subcommand;
 use dexcli::{
-    ask_consent, install_lines, install_plugin, new_plugin, open_plugin_loader, pack_plugin,
-    permission_lines, print_updates, state_word, uninstall_plugin,
+    accept_plugin, install_lines, install_plugin, new_plugin, open_plugin_loader, pack_plugin,
+    permission_lines, prepare_rollback, prepare_update, print_updates, replace_plugin, state_word,
+    uninstall_plugin, PendingUpdate,
 };
 use dexcore::DexResult;
 use dexplugin::loader::PluginLoader;
@@ -40,6 +41,13 @@ pub(crate) enum PluginCommands {
 
     /// Install a plugin from a folder or a .zip of one
     Install { source: String },
+
+    /// Replace an installed plugin with another version, from a folder or a
+    /// .zip. What it stored and its settings stay
+    Update { source: String },
+
+    /// Go back to the version of a plugin that was last replaced
+    Rollback { name: String },
 
     /// Write a plugin's folder to a .zip to share
     Pack {
@@ -146,6 +154,26 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 Err(e) => println!("Not installed: {e}"),
             }
         }
+        PluginCommands::Update { source } => {
+            let source_path = PathBuf::from(&source);
+            if !source_path.exists() {
+                println!("Source path '{}' does not exist", source);
+                return Ok(());
+            }
+
+            match prepare_update(&dexcore::data_dir(), &source_path) {
+                Ok(Some(update)) => replace(&loader, update, true)?,
+                Ok(None) => println!("Nothing to update: this is what is installed"),
+                Err(e) => println!("Not updated: {e}"),
+            }
+        }
+        PluginCommands::Rollback { name } => {
+            // The user named the version to go to; nothing to confirm.
+            match prepare_rollback(&dexcore::data_dir(), &name) {
+                Ok(update) => replace(&loader, update, false)?,
+                Err(e) => println!("Not rolled back: {e}"),
+            }
+        }
         PluginCommands::Pack { folder, output } => {
             let written = pack_plugin(&folder, output.as_deref())?;
             println!("Wrote {}", written.display());
@@ -213,24 +241,15 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
 
 /// Show what `manifest` asks for, and keep what the user says to it.
 fn accept(loader: &PluginLoader, manifest: &PluginManifest) -> DexResult<()> {
-    let name = &manifest.name;
     let mut answers = std::io::stdin().lock();
-    let held = loader.granted(name);
-    match ask_consent(
-        manifest,
-        held.as_ref(),
-        &mut answers,
-        &mut std::io::stdout(),
-    )? {
-        Some(refused) => {
-            loader.accept(manifest, &refused)?;
-            println!("Accepted: plugin '{name}' is on");
-        }
-        None => {
-            println!("Nothing changed. `dexcli plugin accept {name}` asks again");
-        }
-    }
-    Ok(())
+    accept_plugin(loader, manifest, &mut answers, &mut std::io::stdout())
+}
+
+/// Put the version that waits in place, asking on the console.
+fn replace(loader: &PluginLoader, update: PendingUpdate, confirm: bool) -> DexResult<()> {
+    let mut answers = std::io::stdin().lock();
+    let out = &mut std::io::stdout();
+    replace_plugin(loader, update, confirm, &mut answers, out)
 }
 
 /// What a script plugin asks for, and what that lets it do.

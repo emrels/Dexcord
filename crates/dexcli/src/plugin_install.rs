@@ -1,6 +1,8 @@
 //! Installing a plugin from a folder, removing it, and what is told of how it
 //! was installed.
 
+use crate::plugin_update::previous_folder;
+
 use dexcore::{DexError, DexResult};
 use dexplugin::grant::Grants;
 use dexplugin::manifest::{is_plugin_name, printable, LoadedPlugin, PluginManifest};
@@ -11,7 +13,7 @@ use dexplugin::runtime::WIT_VERSION;
 use std::path::{Path, PathBuf};
 
 /// The manifest of the plugin in `folder`, if it can be run.
-fn read(folder: &Path) -> DexResult<PluginManifest> {
+pub(crate) fn read(folder: &Path) -> DexResult<PluginManifest> {
     let manifest = PluginManifest::load_from_dir(folder)?;
     manifest.validate()?;
     if !manifest.is_compatible(WIT_VERSION) {
@@ -30,23 +32,61 @@ pub fn install_plugin(data_dir: &Path, source: &Path) -> DexResult<PluginManifes
     if !source.is_file() {
         return install_folder(data_dir, source, source);
     }
-    // Unpacked where no plugin is loaded from, and gone when done.
-    let staging = data_dir.join("plugin-staging");
-    let folder = staging.join(std::process::id().to_string());
-    let installed = remove_folder(&folder)
-        .and_then(|()| package::unpack(source, &folder))
-        .and_then(|()| install_folder(data_dir, &folder, source));
-    if let Err(e) = remove_folder(&folder) {
-        tracing::warn!("Failed to remove {}: {e}", folder.display());
-    }
-    installed
+    let staging = Staging::new(data_dir)?;
+    package::unpack(source, staging.path())?;
+    install_folder(data_dir, staging.path(), source)
 }
 
-fn remove_folder(folder: &Path) -> DexResult<()> {
+/// A folder under the data directory that no plugin is loaded from, removed
+/// with what is in it when dropped.
+pub(crate) struct Staging(PathBuf);
+
+impl Staging {
+    pub(crate) fn new(data_dir: &Path) -> DexResult<Self> {
+        let folder = data_dir
+            .join("plugin-staging")
+            .join(std::process::id().to_string());
+        remove_folder(&folder)?;
+        std::fs::create_dir_all(&folder)?;
+        Ok(Self(folder))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// Where the files of a plugin that waits are gathered.
+    pub(crate) fn files(&self) -> PathBuf {
+        self.0.join("files")
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if let Err(e) = remove_folder(&self.0) {
+            tracing::warn!("Failed to remove {}: {e}", self.0.display());
+        }
+    }
+}
+
+pub(crate) fn remove_folder(folder: &Path) -> DexResult<()> {
     match std::fs::remove_dir_all(folder) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
     }
+}
+
+/// Copy `files`, each to its path under `to`.
+pub(crate) fn copy_files(files: &[(String, PathBuf)], to: &Path) -> DexResult<()> {
+    std::fs::create_dir_all(to)?;
+    for (name, path) in files {
+        let file = to.join(name);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(path, file)?;
+    }
+    Ok(())
 }
 
 /// Write the plugin in `folder` to a `.zip` at `out`, or in the current folder
@@ -76,17 +116,12 @@ fn install_folder(data_dir: &Path, folder: &Path, source: &Path) -> DexResult<Pl
     // name must not inherit what was accepted of it.
     let records = InstallRecords::new(data_dir);
     records.remove(&manifest.name)?;
+    remove_folder(&previous_folder(data_dir, &manifest.name))?;
     Grants::new(&data_dir.join("plugins")).set(&manifest.name, None)?;
     Order::new(&data_dir.join("plugins")).forget(&manifest.name)?;
 
     let copy = || -> DexResult<PluginManifest> {
-        for (name, path) in &files {
-            let file = target.join(name);
-            if let Some(parent) = file.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::copy(path, file)?;
-        }
+        copy_files(&files, &target)?;
         // What is recorded and shown is read from the copy: the source may
         // have changed since it was first read.
         let installed = read(&target)?;
@@ -106,8 +141,8 @@ fn install_folder(data_dir: &Path, folder: &Path, source: &Path) -> DexResult<Pl
     installed
 }
 
-/// Remove an installed plugin's folder, and with it what it stored, and the
-/// record of its installation; its settings stay. Returns whether there was a
+/// Remove an installed plugin's folder, and with it what it stored, the record
+/// of its installation and the version kept from before; its settings stay. Returns whether there was a
 /// folder.
 pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
     // It names a folder to delete: nothing outside the plugins' own.
@@ -120,6 +155,7 @@ pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
         std::fs::remove_dir_all(folder)?;
     }
     InstallRecords::new(data_dir).remove(name)?;
+    remove_folder(&previous_folder(data_dir, name))?;
     Grants::new(&data_dir.join("plugins")).set(name, None)?;
     Order::new(&data_dir.join("plugins")).forget(name)?;
     Ok(installed)
