@@ -5,6 +5,7 @@
 mod archive;
 
 use crate::manifest::{disturbs, printable, resolve_code_path, PluginManifest};
+use crate::storage::is_storage_file;
 use dexcore::{DexError, DexResult};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -50,9 +51,12 @@ fn is_device(part: &str) -> bool {
 }
 
 /// Whether a folder of this name holds files of a plugin: not what an editor
-/// or a package manager keeps there.
+/// or a package manager keeps there, and not one in the place of what a plugin
+/// stores.
 pub fn is_plugin_folder(name: &str) -> bool {
-    is_file_name(name) && !name.eq_ignore_ascii_case("node_modules")
+    is_file_name(name)
+        && !name.eq_ignore_ascii_case("node_modules")
+        && !is_storage_file(name.as_ref())
 }
 
 /// Whether a file of this name is code that runs: not a file of types alone.

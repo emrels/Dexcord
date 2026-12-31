@@ -234,7 +234,7 @@ import { greet } from "./lib/greet.ts";
 import type { Settings } from "../types.ts";
 ```
 
-Nothing else can be imported: no package, and no path out of the folder. `.d.ts` files, files and folders whose name begins with a dot, `node_modules` and links are not part of the plugin. A plugin may have 64 script files of 2 MiB together. Every `.ts` file has to parse, imported or not.
+Nothing else can be imported: no package, and no path out of the folder. `.d.ts` files, files and folders whose name begins with a dot, `node_modules`, folders named as the files of storage (`storage.json`, `storage.json.bak`, `storage.tmp`) and links are not part of the plugin. A plugin may have 64 script files of 2 MiB together. Every `.ts` file has to parse, imported or not.
 
 #### Sharing
 
@@ -273,7 +273,7 @@ dexcli plugin rollback my-plugin             # back to the version that was repl
 
 `update` replaces the files of the installed plugin of that name. What it stored, its settings, its place in the order and whether it is switched on stay. A version that needs more than you accepted is asked about before anything changes, and if you say no the installed version stays; a permission the new version no longer asks for is no longer granted. It asks you to confirm when the new version may not be the same plugin: it comes from another folder, file or address (another release of the same GitHub repository does not count), or names another author or repository; also when its version is lower or you edited the installed files. A plugin is known by its name alone, so read these before agreeing: an update inherits what the plugin stored and was allowed.
 
-The replaced version is kept, one for each plugin, and `rollback` swaps it with the installed one; twice brings you back. Stored values are not rolled back, so a version should still read what a later one wrote. `uninstall` removes the kept version too.
+The replaced version is kept whole, your own files in its folder included, one for each plugin, and `rollback` swaps it with the installed one; twice brings you back. Files are moved, not deleted, so an update that fails, as when another program holds the folder, leaves the installed version as it was. A plugin folder that is a link is neither updated nor rolled back. Stored values are not rolled back, so a version should still read what a later one wrote. `uninstall` removes the kept version too.
 
 #### Order of plugins
 

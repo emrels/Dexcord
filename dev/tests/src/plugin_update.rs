@@ -253,7 +253,7 @@ fn conversation(data: &Path, from: &TempDir, typed: &str) -> String {
     let loader = open_plugin_loader(data).unwrap();
     let update = prepare_update(data, from.path()).unwrap().unwrap();
     let mut out = Vec::new();
-    dexcli::replace_plugin(&loader, update, true, &mut typed.as_bytes(), &mut out).unwrap();
+    dexcli::replace_plugin(&loader, update, &mut typed.as_bytes(), &mut out).unwrap();
     String::from_utf8(out).unwrap()
 }
 
@@ -310,4 +310,130 @@ fn a_plugin_never_accepted_is_asked_about_after_an_update() {
     let said = conversation(data.path(), &source("1.1.0", STORAGE, "2;"), "y\ny\n");
     assert!(said.contains("Accepted: plugin 'fresh' is on"), "{said}");
     assert_eq!(granted(data.path()).permissions, [Permission::Storage]);
+}
+
+/// Replace the installed plugin with `from`, which needs no answer.
+fn updated(data: &Path, from: &TempDir) {
+    let update = prepare_update(data, from.path()).unwrap().unwrap();
+    update.apply(None).unwrap();
+}
+
+fn kept_code(data: &Path) -> String {
+    read(data.join("plugin-previous/fresh/files/main.js"))
+}
+
+#[test]
+fn a_file_held_open_stops_an_update_and_nothing_moves() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let data = tempfile::tempdir().unwrap();
+    let folder = installed(data.path(), &source("1.0.0", STORAGE, "1;"));
+    let second = source("1.1.0", STORAGE, "2;");
+    std::fs::create_dir(second.path().join("lib")).unwrap();
+    std::fs::write(second.path().join("lib/a.js"), "export const a = 1;").unwrap();
+    updated(data.path(), &second);
+
+    let update = prepare_update(data.path(), source("1.2.0", STORAGE, "3;").path());
+    let update = update.unwrap().unwrap();
+    // Others may read it, not move it: its folder cannot be renamed.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(folder.join("lib/a.js"))
+        .unwrap();
+    assert!(update.apply(None).is_err());
+    drop(held);
+
+    assert!(read(folder.join("main.js")).contains("2;"));
+    assert!(folder.join("lib/a.js").is_file());
+    assert!(folder.join("dexcord-plugin.toml").is_file());
+    assert_eq!(version(data.path()), "1.1.0");
+    assert!(kept_code(data.path()).contains("1;"));
+}
+
+#[test]
+fn a_broken_plugin_does_not_take_the_place_of_the_kept_one() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = installed(data.path(), &source("1.0.0", STORAGE, "1;"));
+    updated(data.path(), &source("1.1.0", STORAGE, "2;"));
+    // As a process that ended midway would leave it.
+    std::fs::remove_file(folder.join("dexcord-plugin.toml")).unwrap();
+
+    let third = source("1.2.0", STORAGE, "3;");
+    let update = prepare_update(data.path(), third.path()).unwrap().unwrap();
+    update.apply(None).unwrap();
+    assert!(read(folder.join("main.js")).contains("3;"));
+    assert!(kept_code(data.path()).contains("1;"));
+}
+
+#[test]
+fn the_users_own_files_come_back_with_a_rollback() {
+    let data = tempfile::tempdir().unwrap();
+    let old = source("1.0.0", STORAGE, "1;");
+    let folder = installed(data.path(), &old);
+    std::fs::write(folder.join("jsconfig.json"), "{}").unwrap();
+    // They are not a change to the plugin.
+    assert!(prepare_update(data.path(), old.path()).unwrap().is_none());
+
+    updated(data.path(), &source("1.1.0", STORAGE, "2;"));
+    assert!(!folder.join("jsconfig.json").exists());
+    let back = prepare_rollback(data.path(), "fresh").unwrap();
+    back.apply(None).unwrap();
+    assert!(folder.join("jsconfig.json").is_file());
+}
+
+#[test]
+fn a_rollback_over_edited_files_is_confirmed() {
+    let data = tempfile::tempdir().unwrap();
+    let folder = installed(data.path(), &source("1.0.0", STORAGE, "1;"));
+    updated(data.path(), &source("1.1.0", STORAGE, "2;"));
+    std::fs::write(folder.join("main.js"), "export default () => { mine; };").unwrap();
+
+    let loader = open_plugin_loader(data.path()).unwrap();
+    let back = prepare_rollback(data.path(), "fresh").unwrap();
+    let mut out = Vec::new();
+    dexcli::replace_plugin(&loader, back, &mut "n\n".as_bytes(), &mut out).unwrap();
+    let said = String::from_utf8(out).unwrap();
+    assert!(
+        said.contains("edited") && said.contains("Nothing changed"),
+        "{said}"
+    );
+    assert!(read(folder.join("main.js")).contains("mine"));
+}
+
+#[test]
+fn a_linked_plugin_folder_is_left_alone() {
+    let data = tempfile::tempdir().unwrap();
+    let elsewhere = source("1.0.0", STORAGE, "1;");
+    let plugins = data.path().join("plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(plugins.join("fresh"))
+        .arg(elsewhere.path())
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+
+    let new = source("1.1.0", STORAGE, "2;");
+    let refused = prepare_update(data.path(), new.path()).err().unwrap();
+    assert!(refused.to_string().contains("is a link"), "{refused}");
+    assert!(prepare_rollback(data.path(), "fresh").is_err());
+    assert!(read(elsewhere.path().join("main.js")).contains("1;"));
+    // Removing it removes the link, not what it leads to.
+    assert!(dexcli::uninstall_plugin(data.path(), "fresh").unwrap());
+    assert!(elsewhere.path().join("main.js").is_file());
+}
+
+#[test]
+fn no_plugin_has_a_folder_in_the_place_of_what_it_stores() {
+    let data = tempfile::tempdir().unwrap();
+    let from = source("1.0.0", STORAGE, "1;");
+    for name in ["storage.json", "Storage.TMP"] {
+        std::fs::create_dir(from.path().join(name)).unwrap();
+        std::fs::write(from.path().join(name).join("x.js"), "export const x = 1;").unwrap();
+    }
+    let folder = installed(data.path(), &from);
+    assert!(!folder.join("storage.json").exists());
+    assert!(!folder.join("Storage.TMP").exists());
 }

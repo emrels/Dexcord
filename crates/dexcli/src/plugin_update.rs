@@ -2,8 +2,10 @@
 //! the one that was replaced. The plugin's folder stays where it is, so what it
 //! stored never moves.
 
+mod files;
+
 use crate::consent::{accept_plugin, ask_consent};
-use crate::plugin_install::{copy_files, read, remove_folder, Staging};
+use crate::plugin_install::{copy_files, read, Staging};
 use dexcore::{DexError, DexResult};
 use dexplugin::grant::{Grant, Grants};
 use dexplugin::loader::PluginLoader;
@@ -11,7 +13,7 @@ use dexplugin::manifest::{is_plugin_name, printable, PluginManifest};
 use dexplugin::package;
 use dexplugin::permission;
 use dexplugin::record::{InstallRecord, InstallRecords};
-use dexplugin::storage::is_storage_file;
+use files::{installed_files, is_same, Kept, Swap};
 use semver::Version;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -50,7 +52,7 @@ pub(crate) fn prepare_update_from(
     let name = &manifest.name;
     let target = installed_folder(data_dir, name)?;
     let files = staging.files();
-    if same_files(&target, &files)? {
+    if is_same(&target, &files)? {
         return Ok(None);
     }
     let installed = PluginManifest::load_from_dir(&target).ok();
@@ -87,7 +89,11 @@ pub fn prepare_rollback(data_dir: &Path, name: &str) -> DexResult<PendingUpdate>
     if !files.is_dir() {
         return Err(none());
     }
-    let (staging, manifest) = stage(data_dir, &files)?;
+    // All of it, the user's own files included; only what a plugin is made of
+    // is ever run.
+    let staging = Staging::new(data_dir)?;
+    copy_files(&installed_files(&files)?, &staging.files())?;
+    let manifest = read(&staging.files())?;
     if manifest.name != name {
         return Err(none());
     }
@@ -145,48 +151,55 @@ impl PendingUpdate {
         };
         let records = InstallRecords::new(&self.data_dir);
         let record = records.load(name)?;
-        let previous = self.keep_installed(&target, record.as_ref())?;
-        let replace_all = || -> DexResult<()> {
-            replace(&target, &self.staging.files())?;
+        // Before anything of it moves, so that it is there even if the process
+        // ends midway.
+        let kept = Kept::keep(
+            self.staging.path(),
+            previous_folder(&self.data_dir, name),
+            &target,
+            name,
+            record.as_ref(),
+        )?;
+        let aside = self.staging.path().join("aside");
+        let mut swap = Swap::new(target, self.staging.files(), aside);
+        let moved = swap.make().map_err(|e| {
+            DexError::plugin(format!(
+                "Cannot move the files of '{name}', is something in its folder open? {e}"
+            ))
+        });
+        let replaced = moved.and_then(|()| {
             save_record(&records, name, self.record.as_ref())?;
             match grant {
                 Some(grant) => grants.set(name, Some(grant)),
                 None => Ok(()),
             }
+        });
+        let Err(e) = replaced else {
+            return Ok(self.manifest);
         };
-        if let Err(e) = replace_all() {
-            let restored = replace(&target, &previous.join("files"))
-                .and_then(|()| save_record(&records, name, record.as_ref()));
-            if let Err(failed) = restored {
-                tracing::warn!("Failed to restore plugin {name}: {failed}");
-            }
-            return Err(e);
+        if let Err(failed) = swap.undo() {
+            // What is kept stays: it may be the only whole copy.
+            return Err(DexError::plugin(format!(
+                "{e}; and the installed version could not be put back ({failed}): \
+                 `dexcli plugin rollback {name}` brings it back"
+            )));
         }
-        Ok(self.manifest)
-    }
-
-    /// Copy the installed version to where the previous one is kept, before
-    /// anything of it goes. Returns where.
-    fn keep_installed(&self, target: &Path, record: Option<&InstallRecord>) -> DexResult<PathBuf> {
-        let name = &self.manifest.name;
-        let kept = self.staging.path().join("replaced");
-        copy_files(&installed_files(target)?, &kept.join("files"))?;
-        save_record(&InstallRecords::new(&kept), name, record)?;
-        let previous = previous_folder(&self.data_dir, name);
-        remove_folder(&previous)?;
-        std::fs::create_dir_all(self.data_dir.join("plugin-previous"))?;
-        std::fs::rename(kept, &previous)?;
-        Ok(previous)
+        if let Err(failed) = save_record(&records, name, record.as_ref()) {
+            tracing::warn!("Failed to restore the record of {name}: {failed}");
+        }
+        if let Some(kept) = kept {
+            kept.undo();
+        }
+        Err(e)
     }
 }
 
 /// Put the version that waits in place of the installed one, after asking what
-/// needs asking on `out`. With `confirm`, the user is asked first about anything
-/// that is warned of. A no leaves the installed version.
+/// needs asking on `out`: first about anything that is warned of. A no leaves
+/// the installed version.
 pub fn replace_plugin(
     loader: &PluginLoader,
     update: PendingUpdate,
-    confirm: bool,
     answers: &mut impl BufRead,
     out: &mut impl Write,
 ) -> DexResult<()> {
@@ -197,7 +210,7 @@ pub fn replace_plugin(
     for warning in update.warnings() {
         writeln!(out, "  {warning}")?;
     }
-    if confirm && !update.warnings().is_empty() && !agreed("Replace it?", answers, out)? {
+    if !update.warnings().is_empty() && !agreed("Replace it?", answers, out)? {
         writeln!(out, "Nothing changed")?;
         return Ok(());
     }
@@ -274,70 +287,18 @@ fn installed_folder(data_dir: &Path, name: &str) -> DexResult<PathBuf> {
         .into_iter()
         .flatten()
         .flatten()
-        .any(|entry| entry.file_name() == name && entry.path().is_dir());
-    if !found {
-        return Err(DexError::plugin(format!(
+        .find(|entry| entry.file_name() == name);
+    let kind = found.map(|entry| entry.file_type()).transpose()?;
+    match kind {
+        Some(kind) if kind.is_dir() => Ok(plugins.join(name)),
+        // Its files would be moved out of wherever it leads.
+        Some(kind) if kind.is_symlink() => Err(DexError::plugin(format!(
+            "Plugin '{name}' is a link to another folder: change what is there"
+        ))),
+        _ => Err(DexError::plugin(format!(
             "Plugin '{name}' is not installed: `dexcli plugin install` adds it"
-        )));
+        ))),
     }
-    Ok(plugins.join(name))
-}
-
-/// The files of an installed plugin's folder, by their path in it: all but what
-/// it stored. A link is neither followed nor listed.
-fn installed_files(folder: &Path) -> DexResult<Vec<(String, PathBuf)>> {
-    let mut files = Vec::new();
-    let mut folders = vec![(String::new(), folder.to_path_buf())];
-    while let Some((prefix, folder)) = folders.pop() {
-        for entry in std::fs::read_dir(folder)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            if prefix.is_empty() && is_storage_file(&name) {
-                continue;
-            }
-            let name = format!("{prefix}{}", name.to_string_lossy());
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                folders.push((format!("{name}/"), entry.path()));
-            } else if kind.is_file() {
-                files.push((name, entry.path()));
-            }
-        }
-    }
-    files.sort();
-    Ok(files)
-}
-
-fn same_files(one: &Path, other: &Path) -> DexResult<bool> {
-    let (one, other) = (installed_files(one)?, installed_files(other)?);
-    if one.len() != other.len() {
-        return Ok(false);
-    }
-    for ((name, path), (other_name, other_path)) in one.iter().zip(&other) {
-        if name != other_name || std::fs::read(path)? != std::fs::read(other_path)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// Put the files of `from` in `folder` in place of all it holds but what the
-/// plugin stored.
-fn replace(folder: &Path, from: &Path) -> DexResult<()> {
-    for entry in std::fs::read_dir(folder)? {
-        let entry = entry?;
-        if is_storage_file(&entry.file_name()) {
-            continue;
-        }
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
-            std::fs::remove_dir_all(path)?;
-        } else {
-            // A link to a folder is removed as a folder is.
-            std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))?;
-        }
-    }
-    copy_files(&installed_files(from)?, folder)
 }
 
 fn save_record(

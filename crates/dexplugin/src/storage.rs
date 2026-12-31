@@ -19,10 +19,11 @@ const MAX_BYTES: usize = 256 * 1024;
 /// Whether a file of this name in a plugin's folder holds what it stored. Such
 /// a file changes as the plugin runs and is no reason to load the plugin again.
 pub fn is_storage_file(name: &OsStr) -> bool {
-    // The last two are a damaged file set aside and a write under way.
+    // The last two are a damaged file set aside and a write under way. In any
+    // case of letters: to Windows it is the same file.
     [FILE, "storage.json.bak", "storage.tmp"]
         .iter()
-        .any(|file| name == *file)
+        .any(|file| name.eq_ignore_ascii_case(file))
 }
 
 #[derive(Debug, Default)]

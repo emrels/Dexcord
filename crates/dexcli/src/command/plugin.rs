@@ -166,18 +166,15 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             // A download is kept until the update has taken what it holds.
             let located = locate(&source, sha256.as_deref()).await;
             match located.and_then(|source| source.prepare_update(&dexcore::data_dir())) {
-                Ok(Some(update)) => replace(&loader, update, true)?,
+                Ok(Some(update)) => replace(&loader, update)?,
                 Ok(None) => println!("Nothing to update: this is what is installed"),
                 Err(e) => println!("Not updated: {e}"),
             }
         }
-        PluginCommands::Rollback { name } => {
-            // The user named the version to go to; nothing to confirm.
-            match prepare_rollback(&dexcore::data_dir(), &name) {
-                Ok(update) => replace(&loader, update, false)?,
-                Err(e) => println!("Not rolled back: {e}"),
-            }
-        }
+        PluginCommands::Rollback { name } => match prepare_rollback(&dexcore::data_dir(), &name) {
+            Ok(update) => replace(&loader, update)?,
+            Err(e) => println!("Not rolled back: {e}"),
+        },
         PluginCommands::Pack { folder, output } => {
             let written = pack_plugin(&folder, output.as_deref())?;
             println!("Wrote {}", written.display());
@@ -259,10 +256,9 @@ fn accept(loader: &PluginLoader, manifest: &PluginManifest) -> DexResult<()> {
 }
 
 /// Put the version that waits in place, asking on the console.
-fn replace(loader: &PluginLoader, update: PendingUpdate, confirm: bool) -> DexResult<()> {
+fn replace(loader: &PluginLoader, update: PendingUpdate) -> DexResult<()> {
     let mut answers = std::io::stdin().lock();
-    let out = &mut std::io::stdout();
-    replace_plugin(loader, update, confirm, &mut answers, out)
+    replace_plugin(loader, update, &mut answers, &mut std::io::stdout())
 }
 
 /// What a script plugin asks for, and what that lets it do.
