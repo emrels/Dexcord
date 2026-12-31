@@ -67,13 +67,18 @@ codegen-units = 1
 # Unwinding lets the hooks inside Discord catch their own panics.
 panic = "unwind"
 
+# Full debug information of every dependency made the build output tens of
+# gigabytes. Dexcord's own code keeps the file and line of a backtrace.
 [profile.dev]
-debug = true
+debug = "line-tables-only"
 overflow-checks = true
 
 [profile.test]
-debug = true
+debug = "line-tables-only"
 overflow-checks = true
+
+[profile.dev.package."*"]
+debug = false
 
 # Cranelift compiles plugins when they start: unoptimized it takes seconds.
 [profile.dev.package.cranelift-codegen]
