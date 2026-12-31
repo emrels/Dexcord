@@ -160,7 +160,9 @@ impl Menu {
             return;
         };
         let fixed = |s: &Setting| matches!(s.control, Control::Fixed(_));
-        let note = if row.plugin.settings.iter().any(fixed) {
+        let note = if row.plugin.settings.is_empty() && row.plugin.access.is_none() {
+            "Nothing to set"
+        } else if row.plugin.settings.iter().any(fixed) {
             "Applies within seconds; grey: set in the file"
         } else {
             "Applies within seconds"
@@ -226,10 +228,8 @@ impl Menu {
 
     /// Height the panel needs for every page it turns to.
     pub(super) fn pages_height(&self) -> f32 {
-        let pages = (self.rows.iter()).map(|r| {
-            let own = ROW * r.plugin.settings.len() as f32 + access_height(&r.plugin);
-            own.max(r.plugin.details.height())
-        });
+        let pages = (self.rows.iter())
+            .map(|r| ROW * r.plugin.settings.len() as f32 + access_height(&r.plugin));
         pages.fold(self.holders_height(), f32::max)
     }
 }

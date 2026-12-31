@@ -128,7 +128,8 @@ impl PluginManifest {
             }
         }
         for (key, value) in &about.metadata {
-            claims.push(("Metadata", format!("{key} = {value}")));
+            // An entry is one line: a key is not checked for line breaks.
+            claims.push(("Metadata", printable(&format!("{key} = {value}"))));
         }
         claims
     }

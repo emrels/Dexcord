@@ -386,6 +386,7 @@ fn dump_consent_frame() {
                 ("Tags", "chat, moderation".into()),
                 ("About", "Silinen mesajlar ekranda kalır. Her biri kırmızı zeminle işaretlenir; en fazla 256 tanesi tutulur.".into()),
             ],
+            &painter(),
         );
         let mut menu = menu_of(vec![row, plugin("plain", "Asks nothing", true)]);
         open(&mut menu);

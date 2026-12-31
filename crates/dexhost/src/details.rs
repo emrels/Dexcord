@@ -1,6 +1,7 @@
 //! What the menu's page about a plugin says.
 
 use dexnative::ui::about_page::Details;
+use dexnative::ui::text::TextPainter;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{printable, PluginManifest};
 use dexplugin::record::install_facts;
@@ -8,8 +9,13 @@ use std::path::Path;
 use tracing::warn;
 
 /// The page of `manifest`'s plugin: how it got here and what runs, and apart
-/// from that what it says of itself.
-pub fn of(loader: &PluginLoader, data_dir: &Path, manifest: &PluginManifest) -> Details {
+/// from that what it says of itself. `ruler` measures the lines.
+pub fn of(
+    loader: &PluginLoader,
+    data_dir: &Path,
+    manifest: &PluginManifest,
+    ruler: &TextPainter,
+) -> Details {
     let mut known = match loader.get_loaded(&manifest.name) {
         Some(plugin) => install_facts(data_dir, &plugin).unwrap_or_else(|e| {
             warn!("Cannot tell how '{}' was installed: {e}", manifest.name);
@@ -31,5 +37,5 @@ pub fn of(loader: &PluginLoader, data_dir: &Path, manifest: &PluginManifest) -> 
             (label, lines.join("\n"))
         })
         .collect();
-    Details::new(&manifest.name, &known, &claimed)
+    Details::new(&manifest.name, &known, &claimed, ruler)
 }

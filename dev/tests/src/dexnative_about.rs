@@ -6,18 +6,43 @@ use dexnative::ui::menu::{Menu, MenuAction};
 use dexnative::ui::quad::Rect;
 
 fn details(description: &str) -> Details {
+    from("C:\\plugins\\keeper", description)
+}
+
+fn from(source: &str, description: &str) -> Details {
     Details::new(
         "keeper",
         &[
-            ("Installed", "2026-12-31 from C:\\plugins\\keeper".into()),
             ("Changed", "no".into()),
             ("Runs", "the script main.js".into()),
+            ("Installed", format!("2026-12-31 from {source}")),
         ],
         &[
             ("Version", "1.2.0".into()),
             ("Description", description.into()),
         ],
+        &painter(),
     )
+}
+
+/// The widest a value may be, beside its name.
+const VALUE_WIDE: f32 = 332.0;
+
+fn assert_values_fit(page: &Details) {
+    let ruler = painter();
+    for line in page.lines() {
+        assert!(ruler.width(&line.text, 12.0) <= VALUE_WIDE, "{line:?}");
+    }
+}
+
+/// The text of the field `label`, its lines put together.
+fn value(page: &Details, label: &str) -> String {
+    let lines = page.lines().iter();
+    let from = lines.skip_while(|line| line.label != label);
+    (from.enumerate())
+        .take_while(|(at, line)| *at == 0 || line.label.is_empty() && !line.text.is_empty())
+        .map(|(_, line)| line.text.as_str())
+        .collect()
 }
 
 /// An open menu whose only plugin has nothing but the page about it.
@@ -106,27 +131,62 @@ fn what_dexcord_knows_comes_first_and_a_value_keeps_to_its_column() {
 }
 
 #[test]
+fn wide_text_is_wrapped_and_none_of_it_lost() {
+    for letters in ["M", "W", "\u{6f22}"] {
+        let long = letters.repeat(200);
+        let page = details(&long);
+
+        assert_values_fit(&page);
+        assert_eq!(value(&page, "Description"), long);
+    }
+}
+
+#[test]
+fn a_long_address_leaves_room_for_the_rest() {
+    let page = from(&"a".repeat(2000), "Keeps deleted messages");
+
+    assert_values_fit(&page);
+    assert!(value(&page, "Installed").ends_with("..."));
+    assert_eq!(value(&page, "Changed"), "no");
+    assert_eq!(value(&page, "Description"), "Keeps deleted messages");
+}
+
+#[test]
 fn a_long_page_is_cut_and_says_where_the_rest_is() {
     let long = "word ".repeat(1600);
     let page = details(&long);
 
-    assert!(page.lines().len() <= 20);
-    let end: Vec<_> = (page.lines().iter().rev().take(1))
-        .map(|line| line.text.as_str())
-        .collect();
-    assert_eq!(end, ["The rest: dexcli plugin info keeper"]);
-    assert!(page
-        .lines()
-        .iter()
-        .all(|line| line.text.chars().count() <= 54));
+    assert_eq!(page.lines().len(), 20);
+    assert_values_fit(&page);
+    // Across the page, where no plugin's text ever stands.
+    let end = page.lines().last().unwrap();
+    assert_eq!(end.label, "The rest: dexcli plugin info keeper");
+    assert_eq!(end.text, "");
+}
 
-    // The menu stays low enough not to be shrunk in a common window.
+#[test]
+fn the_menu_is_longer_only_while_the_page_shows() {
+    let long = "word ".repeat(1600);
+    let mut short = menu("Short");
     let mut menu = menu(&long);
-    menu.set_viewport(1280.0, 720.0);
+    let list = menu.panel_rect();
+    assert_eq!(list, short.panel_rect());
+
     open_about(&mut menu);
-    assert!(menu.panel_rect().h < 500.0);
+    open_about(&mut short);
+    let about = menu.panel_rect();
+    assert!(about.h > list.h && about.h < 500.0);
+    // Its back button stays where the other pages have it.
+    assert_eq!((about.x, about.y), (list.x, list.y));
+
+    menu.set_viewport(1280.0, 720.0);
     assert!((menu.fit() - 1.0).abs() < f32::EPSILON);
+    let about = menu.panel_rect();
+    assert!(about.y >= 40.0 && about.y + about.h <= 720.0);
     let mut quads = Vec::new();
     menu.paint(&mut painter(), &mut quads);
     assert!(quads.len() > 100);
+
+    menu.escape();
+    assert!(menu.panel_rect().h < 400.0);
 }

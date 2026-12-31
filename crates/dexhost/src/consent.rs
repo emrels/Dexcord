@@ -124,6 +124,20 @@ pub fn waiting(loader: &PluginLoader) -> Vec<ConsentRequest> {
         .collect()
 }
 
+/// How many folders deep a plugin's files are looked at.
+const DEPTH: u32 = 8;
+
+/// Add the files under `dir` to `files`. Links to folders are not followed.
+fn below(dir: &Path, depth: u32, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        match folder && depth > 0 {
+            true => below(&entry.path(), depth - 1, files),
+            false => files.push(entry.path()),
+        }
+    }
+}
+
 /// When the files the menu's rows are made of last changed. What a plugin
 /// stores is left out: it changes as the plugin runs.
 fn stamp(data_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
@@ -136,7 +150,7 @@ fn stamp(data_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
     for dir in ["plugins", "builtin-plugins"] {
         for path in inside(&data_dir.join(dir)) {
             match path.is_dir() {
-                true => files.extend(inside(&path)),
+                true => below(&path, DEPTH, &mut files),
                 false => files.push(path),
             }
         }

@@ -30,7 +30,10 @@ pub fn initialize() -> DexResult<()> {
 
     let data = data_dir();
     let loader = Arc::new(consent::read_plugins(&data)?);
-    let listed = rows(&loader);
+    let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf")?;
+    // Measures the menu's lines apart from the painter that draws them.
+    let ruler = TextPainter::new(&font)?;
+    let listed = rows(&loader, &ruler);
     let current: Current = Arc::new(Mutex::new(loader));
 
     let themes = load_themes(&data_dir().join("themes"));
@@ -44,7 +47,6 @@ pub fn initialize() -> DexResult<()> {
         .with_themes(names, selected)
         .with_accents(accents);
 
-    let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf")?;
     let text = TextPainter::new(&font)?;
     install(&layer, menu, text, current.clone(), themes, chosen)?;
     std::thread::spawn(crate::panels::follow);
@@ -52,7 +54,7 @@ pub fn initialize() -> DexResult<()> {
     let changed = move |loader: PluginLoader| {
         let loader = Arc::new(loader);
         *current.lock().unwrap_or_else(PoisonError::into_inner) = loader.clone();
-        dexnative::overlay::update(rows(&loader), consent::waiting(&loader));
+        dexnative::overlay::update(rows(&loader, &ruler), consent::waiting(&loader));
     };
     std::thread::spawn(move || consent::follow(data, changed));
     info!("Menu installed for Discord {}", layer.build.version);
@@ -76,7 +78,7 @@ fn answer(
 }
 
 /// The plugins as the menu lists them.
-fn rows(loader: &PluginLoader) -> Vec<PluginRow> {
+fn rows(loader: &PluginLoader, ruler: &TextPainter) -> Vec<PluginRow> {
     let data = data_dir();
     let mut manifests = loader.plugins();
     manifests.sort_by(|a, b| a.name.cmp(&b.name));
@@ -88,7 +90,7 @@ fn rows(loader: &PluginLoader) -> Vec<PluginRow> {
                 enabled: loader.is_enabled(&manifest.name),
                 locked,
                 settings: settings::rows(loader, &manifest.name),
-                details: details::of(loader, &data, &manifest),
+                details: details::of(loader, &data, &manifest, ruler),
                 // One that is not allowed can be asked about, whatever it asks.
                 access: Some(access).filter(|access| locked || !access.asked.is_empty()),
                 description: match locked {

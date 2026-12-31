@@ -52,6 +52,14 @@ impl Menu {
     }
 
     pub(super) fn panel_height(&self) -> f32 {
+        let about = (self.page.filter(|_| self.about)).and_then(|page| self.rows.get(page));
+        let about = about.map_or(0.0, |row| HEADER + row.plugin.details.height() + BOTTOM);
+        self.settled_height().max(about)
+    }
+
+    /// The height of the panel but for the page about a plugin, which may be
+    /// longer: the list and the other pages do not grow for its text.
+    fn settled_height(&self) -> f32 {
         let mut height = HEADER + ROW * self.rows.len().max(1) as f32 + BOTTOM;
         if !self.themes.is_empty() {
             height += TRAY_GAP + self.tray_height(PANEL_WIDTH);
@@ -66,9 +74,12 @@ impl Menu {
         let height = self.panel_height();
         let (wide, high) = (self.view.0 / fit, self.view.1 / fit);
         let width = PANEL_WIDTH.min(wide - 32.0);
+        // A longer page reaches further down, so its top and its back button
+        // stay where they were, unless the window ends first.
+        let top = ((high - self.settled_height()) / 2.0).min(high - height - 6.0 / fit);
         Rect::new(
             ((wide - width) / 2.0).round(),
-            ((high - height) / 2.0).max((TITLE_BAR + 6.0) / fit).round(),
+            top.max((TITLE_BAR + 6.0) / fit).round(),
             width,
             height,
         )
