@@ -7,6 +7,7 @@ use dexnative::ui::text::TextPainter;
 use dexnative::ui::theme::{load_themes, Theme};
 use dexnative::NativeLayer;
 use dexplugin::loader::PluginLoader;
+use dexplugin::record::changed_since_install;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -93,9 +94,12 @@ fn rows(loader: &PluginLoader, ruler: &TextPainter) -> Vec<PluginRow> {
                 details: details::of(loader, &data, &manifest, ruler),
                 // One that is not allowed can be asked about, whatever it asks.
                 access: Some(access).filter(|access| locked || !access.asked.is_empty()),
-                description: match locked {
-                    true => "Off: not allowed yet, press to review".to_string(),
-                    false => manifest.description,
+                description: match loader.get_loaded(&manifest.name) {
+                    _ if locked => "Off: not allowed yet, press to review".to_string(),
+                    Some(plugin) if changed_since_install(&data, &plugin) => {
+                        "Changed since it was installed".to_string()
+                    }
+                    _ => manifest.description,
                 },
                 name: manifest.name,
             }

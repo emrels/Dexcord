@@ -74,6 +74,28 @@ fn a_large_panel_names_its_plugin_and_stays_below_the_title_bar() {
     assert!(quads.len() > 1);
 }
 
+#[test]
+fn a_small_panel_is_named_under_the_pointer() {
+    let mut panels = scene(r#"{"panels":[{"id":"small","x":0,"y":100,"width":80,"height":24}]}"#);
+    assert_eq!(panels.unnamed_under_pointer(), None);
+    // Without a button, moving onto it is still a change to draw.
+    assert!(panels.pointer_moved(10.0, 110.0));
+    let (plugin, area) = panels.unnamed_under_pointer().unwrap();
+    assert_eq!((plugin, area.w, area.h), ("demo", 80.0, 24.0));
+    assert!(panels.pointer_moved(500.0, 500.0));
+    assert_eq!(panels.unnamed_under_pointer(), None);
+
+    // One large but too narrow to read a name in.
+    let mut strip = scene(r#"{"panels":[{"id":"strip","x":0,"y":100,"width":16,"height":600}]}"#);
+    strip.pointer_moved(10.0, 110.0);
+    assert!(strip.unnamed_under_pointer().is_some() && strip.holds_pointer());
+
+    // A large one already says whose it is.
+    let mut large = scene(r#"{"panels":[{"id":"big","x":0,"y":100,"width":300,"height":200}]}"#);
+    large.pointer_moved(10.0, 110.0);
+    assert_eq!(large.unnamed_under_pointer(), None);
+}
+
 /// Send one request line and read the reply.
 fn exchange(pipe: &mut BufReader<std::fs::File>, events: Vec<UiEvent>) -> UiReply {
     let mut line = serde_json::to_string(&UiRequest { events }).unwrap();

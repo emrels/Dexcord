@@ -13,6 +13,8 @@ const TAG: f32 = 18.0;
 /// cannot be see-through, so that it can neither pass for part of Discord nor
 /// swallow presses unseen.
 const TAGGED_AREA: f32 = 200.0 * 100.0;
+/// Narrowest panel whose strip is wide enough to read a plugin's name in.
+const NAMED_WIDTH: f32 = 200.0;
 /// Least alpha of a tagged panel.
 const OPACITY: f32 = 0.9;
 /// Most of the window one panel may span, in each direction.
@@ -89,11 +91,26 @@ impl Panels {
         self.at(x, y).is_some()
     }
 
-    /// Follow the pointer. Returns whether a button's highlight changed.
+    /// Follow the pointer. Returns whether a button's highlight or the panel
+    /// to be named changed.
     pub fn pointer_moved(&mut self, x: f32, y: f32) -> bool {
-        let before = self.hovered();
+        let named = |panels: &Self| panels.unnamed_under_pointer().map(|(_, area)| area);
+        let before = (self.hovered(), named(self));
         self.pointer = (x, y);
-        before != self.hovered()
+        before != (self.hovered(), named(self))
+    }
+
+    /// The panel under the pointer, with its plugin, if it is too small or
+    /// narrow to say itself whose it is.
+    pub fn unnamed_under_pointer(&self) -> Option<(&str, Rect)> {
+        let (plugin, panel) = self.at(self.pointer.0, self.pointer.1)?;
+        let bounds = self.bounds(panel);
+        (!tagged(panel) || bounds.w < NAMED_WIDTH).then_some((plugin, bounds))
+    }
+
+    /// Whether a panel is under the pointer: it then hides what is below it.
+    pub fn holds_pointer(&self) -> bool {
+        self.captures(self.pointer.0, self.pointer.1)
     }
 
     fn hovered(&self) -> Option<UiEvent> {

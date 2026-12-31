@@ -178,7 +178,10 @@ fn info_says_how_a_plugin_was_installed_and_uninstall_forgets() {
         instance_id: uuid::Uuid::new_v4(),
     };
     let lines = || dexcli::install_lines(data.path(), &loaded).unwrap();
+    let changed = || dexplugin::record::changed_since_install(data.path(), &loaded);
     assert_eq!(lines(), ["Installed:   not by Dexcord"]);
+    // What Dexcord did not install has nothing to differ from.
+    assert!(!changed());
 
     let records = InstallRecords::new(data.path());
     let mut record = InstallRecord::new(&folder, &folder, &manifest).unwrap();
@@ -192,9 +195,11 @@ fn info_says_how_a_plugin_was_installed_and_uninstall_forgets() {
         records.save("seen", &record).unwrap();
         assert_eq!(lines()[0], format!("Installed:   {day} from somewhere"));
         assert_eq!(lines()[1], "Changed:     no");
+        assert!(!changed());
     }
     std::fs::write(folder.join("main.js"), "export default () => { 1; };").unwrap();
     assert!(lines()[1].starts_with("Changed:     yes"));
+    assert!(changed());
 
     // Another plugin of the same name, loaded from elsewhere.
     loaded.path = data.path().join("builtin-plugins").join("seen");

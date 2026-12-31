@@ -130,7 +130,7 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 | No plugins | `dexcli launch --no-plugins` |
 | Discord without Dexcord | Start Discord the usual way |
 
-A running Dexcord applies plugin and setting changes within seconds. The menu reads its list when Discord starts, so it shows changes made from the command line after a restart.
+A running Dexcord applies plugin and setting changes within seconds. The menu follows what is installed or changed from the command line.
 
 ### Themes
 
@@ -163,7 +163,7 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 | `storage` | Keep data on your computer |
 
 > [!IMPORTANT]
-> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages.
+> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages.
 
 Most examples in [`plugins/`](plugins) are an older kind: Rust compiled to WebAssembly, which you [build yourself](docs/plugin-api.md#building). Their manifests list `capabilities` instead of permissions, and one with `gateway` or `rest` can change the traffic between Discord and its servers. Do not install a `.wasm` plugin someone else built.
 

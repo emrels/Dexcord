@@ -9,7 +9,7 @@ use dexplugin::capability::{Capability, CapabilitySet, Permission};
 use dexplugin::manifest::LoadedPlugin;
 use dexplugin::permission;
 use dexplugin::runtime::{
-    PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
+    Budget, PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
 };
 use dexplugin::storage::PluginStorages;
 use std::collections::{BTreeMap, HashMap};
@@ -26,6 +26,8 @@ pub struct PluginProxyInterceptor {
     plugins: RwLock<Vec<Slot>>,
     /// What script plugins store, kept across their restarts.
     storages: PluginStorages,
+    /// What all of them may use together, however often they are replaced.
+    budget: Budget,
 }
 
 /// One running plugin.
@@ -72,6 +74,7 @@ impl PluginProxyInterceptor {
         Self {
             plugins: RwLock::new(Vec::new()),
             storages: PluginStorages::default(),
+            budget: Budget::default(),
         }
     }
 
@@ -145,6 +148,7 @@ impl PluginProxyInterceptor {
     ) -> DexResult<()> {
         let runtime = PluginRuntime::with_options(RuntimeOptions {
             storages: self.storages.clone(),
+            budget: self.budget.clone(),
             ..RuntimeOptions::default()
         })?;
         let running = self.plugins.read().await.clone();

@@ -1,13 +1,15 @@
 //! One running plugin: calling it within its budget and replacing it after a
 //! failed call.
 
-use super::{memory_limit, save_storage, start, PluginState};
+use super::budget::Limits;
+use super::{save_storage, start, PluginState};
 use super::{GATEWAY_MESSAGE_EXPORT, UI_EVENT_EXPORT};
 use crate::capability::Capability;
 use crate::script::Script;
 use dexcore::scene::Scene;
 use dexcore::{DexError, DexResult};
 use std::collections::HashMap;
+use std::time::Instant;
 use tracing::{error, warn};
 use wasmtime::component::{Component, Linker};
 use wasmtime::Store;
@@ -70,10 +72,17 @@ impl PluginInstance {
             .contains(&capability)
     }
 
+    /// Whether it has run for more than its share of what all plugins may,
+    /// and is to be left alone for a while.
+    pub fn waits(&self) -> bool {
+        let state = self.store.data();
+        state.budget.waits(&state.manifest.name)
+    }
+
     /// Whether the plugin takes calls to a function with the given name.
     pub fn has_export(&mut self, func_name: &str) -> bool {
-        // A stopped plugin takes no more events.
-        if self.failures >= MAX_FAILURES || self.stopped {
+        // A stopped plugin takes no more events, one that waits none for now.
+        if self.failures >= MAX_FAILURES || self.stopped || self.waits() {
             return false;
         }
         if let Some(script) = &self.store.data().script {
@@ -138,8 +147,17 @@ impl PluginInstance {
             .map_err(|e| DexError::plugin(format!("Failed to refuel plugin: {e}")))?;
         let func = self.get_func::<Params, Results>(func_name)?;
 
+        let budget = self.store.data().budget.clone();
+        let began = Instant::now();
         let called = func.call_async(&mut self.store, params).await;
         save_storage(&self.store);
+        // The component model requires this after every successful call. It
+        // runs the plugin's code too, so its time counts.
+        let returned = match &called {
+            Ok(_) => func.post_return_async(&mut self.store).await,
+            Err(_) => Ok(()),
+        };
+        budget.spend(&plugin, began.elapsed());
         let result = match called {
             Ok(result) => result,
             Err(e) => {
@@ -155,9 +173,8 @@ impl PluginInstance {
             }
         };
 
-        // Required by the component model after every successful call. Errors
-        // here mean the instance is poisoned, so surface them to the caller.
-        func.post_return_async(&mut self.store).await.map_err(|e| {
+        // Errors here mean the instance is poisoned, so surface them.
+        returned.map_err(|e| {
             self.poison();
             DexError::plugin(format!(
                 "Plugin '{plugin}' failed post-return for '{func_name}': {e:#}"
@@ -189,20 +206,25 @@ impl PluginInstance {
             storage: old.storage.clone(),
             scene: old.scene.clone(),
             script: old.script.as_ref().map(Script::fresh),
-            limits: memory_limit(),
+            limits: Limits::new(old.budget.clone()),
+            budget: old.budget.clone(),
         };
         // `init` draws it again.
         state.scene.set(Scene::default());
         let engine = self.store.engine().clone();
-        match start(
+        let budget = state.budget.clone();
+        let plugin = state.manifest.name.clone();
+        let began = Instant::now();
+        let started = start(
             &engine,
             &self.component,
             &self.linker,
             state,
             self.fuel_limit,
         )
-        .await
-        {
+        .await;
+        budget.spend(&plugin, began.elapsed());
+        match started {
             Ok((store, instance)) => {
                 warn!(plugin = %self.manifest_name(), "Restarted a plugin");
                 (self.store, self.instance) = (store, instance);

@@ -2,8 +2,9 @@
 
 use dexplugin::capability::Capability;
 use dexplugin::manifest::{LoadedPlugin, PluginManifest};
-use dexplugin::runtime::{PluginRuntime, RuntimeOptions};
+use dexplugin::runtime::{Budget, Ceilings, PluginRuntime, RuntimeOptions};
 use std::collections::HashMap;
+use std::time::Duration;
 use uuid::Uuid;
 
 fn manifest(name: &str, capabilities: &[Capability], entry: &str) -> PluginManifest {
@@ -224,4 +225,65 @@ async fn runtime_exposes_initial_settings_snapshot() {
         .unwrap();
     assert_eq!(instance.settings(), settings);
     assert!(instance.storage().is_empty());
+}
+
+/// A table costs the host memory for every element, which fuel does not count.
+const HUGE_TABLE_COMPONENT: &str = r#"
+(component
+  (core module $m
+    (table 100000000 funcref)
+    (func (export "init"))
+  )
+  (core instance $i (instantiate $m))
+  (func (export "init") (canon lift (core func $i "init")))
+)
+"#;
+
+/// `work` returns at once and does its work in `post-return`.
+const AFTERWARDS_COMPONENT: &str = r#"
+(component
+  (core module $m
+    (func (export "init"))
+    (func (export "work"))
+    (func (export "after")
+      (local $i i32)
+      (loop $more
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br_if $more (i32.lt_u (local.get $i) (i32.const 3000000)))))
+  )
+  (core instance $i (instantiate $m))
+  (func (export "init") (canon lift (core func $i "init")))
+  (func (export "work") (canon lift (core func $i "work") (post-return (core func $i "after"))))
+)
+"#;
+
+#[tokio::test]
+async fn runtime_counts_tables_as_memory() {
+    let runtime = PluginRuntime::new().unwrap();
+    let plugin = loaded("tables", &[], HUGE_TABLE_COMPONENT);
+    assert!(runtime.instantiate(&plugin).await.is_err());
+    assert_eq!(runtime.options().budget.memory_held(), 0);
+}
+
+#[tokio::test]
+async fn runtime_counts_the_time_of_post_return() {
+    let budget = Budget::new(Ceilings {
+        time: Duration::from_millis(100),
+        window: Duration::from_secs(3600),
+        ..Ceilings::default()
+    });
+    let options = RuntimeOptions {
+        budget,
+        ..RuntimeOptions::default()
+    };
+    let runtime = PluginRuntime::with_options(options).unwrap();
+    let plugin = loaded("after", &[], AFTERWARDS_COMPONENT);
+    let mut instance = runtime.instantiate(&plugin).await.unwrap();
+    for _ in 0..500 {
+        if instance.waits() {
+            return;
+        }
+        instance.call::<(), ()>("work", ()).await.unwrap();
+    }
+    panic!("the work done after returning was not counted");
 }

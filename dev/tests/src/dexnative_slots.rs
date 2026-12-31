@@ -3,6 +3,7 @@
 
 use crate::dexnative_menu::painter;
 use dexcore::scene::{PluginScene, Scene, SlotPlace, UiEvent};
+use dexnative::ui::name_tag;
 use dexnative::ui::quad::Rect;
 use dexnative::ui::slots::Slots;
 
@@ -52,6 +53,35 @@ fn a_slot_button_is_pressed_where_the_layout_made_room() {
     // A bar laid out without the room.
     slots.place(None);
     assert_eq!(slots.click(610.0, 16.0), None);
+}
+
+#[test]
+fn what_the_pointer_is_on_is_known_to_be_its_plugins() {
+    let mut slots = shown(r#"{"slots":[{"items":[{"type":"text","text":"Log out of Discord"}]}]}"#);
+    let width = slots.width();
+    slots.place(Some(Rect::new(600.0, 8.0, width, 16.0)));
+    assert_eq!(slots.under_pointer(), None);
+    // Text takes no press, and is named all the same.
+    assert!(slots.pointer_moved(610.0, 16.0));
+    let area = Rect::new(600.0, 4.0, width, 24.0);
+    assert_eq!(slots.under_pointer(), Some(("demo", area)));
+    assert!(!slots.pointer_moved(611.0, 16.0));
+    // Under something of Discord's, such as a dialog, it is not on screen.
+    slots.set_reachable(false);
+    assert_eq!(slots.under_pointer(), None);
+    slots.set_reachable(true);
+
+    // The label stays in the window, under what is at its top and over what is
+    // at its bottom.
+    let (mut text, mut quads) = (painter(), Vec::new());
+    name_tag::paint("demo", area, (1280.0, 720.0), &mut text, &mut quads);
+    assert!(quads[0].bounds.y >= area.y + area.h);
+    assert!(quads.len() > 1);
+    let low = Rect::new(1270.0, 690.0, 10.0, 24.0);
+    quads.clear();
+    name_tag::paint("demo", low, (1280.0, 720.0), &mut text, &mut quads);
+    let tag = quads[0].bounds;
+    assert!(tag.y + tag.h <= low.y && tag.x + tag.w <= 1280.0, "{tag:?}");
 }
 
 #[test]

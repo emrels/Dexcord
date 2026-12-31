@@ -4,11 +4,13 @@
 //! fuel budget, and its own settings/storage maps. Guest traps are reported as
 //! [`DexError::Plugin`] and never unwind into the host process.
 
+mod budget;
 mod events;
 mod host;
 mod instance;
 mod script_host;
 
+pub use budget::{Budget, Ceilings};
 pub use script_host::script_engine_path;
 
 use crate::capability::{Capability, CapabilitySet};
@@ -27,7 +29,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 use tracing::debug;
 use wasmtime::component::{Component, Linker};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{Config, Engine, Store};
 
 /// Version of the WIT contract shipped with this build.
 pub const WIT_VERSION: &str = "0.1.0";
@@ -37,9 +39,6 @@ pub const WIT_CONTRACT: &str = include_str!("../wit/dexcord-plugin.wit");
 
 /// Default fuel budget per plugin instance.
 pub const DEFAULT_FUEL_LIMIT: u64 = 50_000_000;
-
-/// Most memory of the host one plugin may hold.
-const MAX_PLUGIN_MEMORY: usize = 128 * 1024 * 1024;
 
 /// The engine script plugins run in, looked for next to the running program.
 pub const SCRIPT_ENGINE_FILE: &str = "dexjs.wasm";
@@ -67,6 +66,9 @@ pub struct RuntimeOptions {
     /// Only for a runtime that is given no message and whose storage starts
     /// empty.
     pub for_author: bool,
+    /// What the plugins of this runtime, and of every other given the same
+    /// one, may use together.
+    pub budget: Budget,
 }
 
 impl Default for RuntimeOptions {
@@ -76,6 +78,7 @@ impl Default for RuntimeOptions {
             fuel_limit: DEFAULT_FUEL_LIMIT,
             storages: PluginStorages::default(),
             for_author: false,
+            budget: Budget::default(),
         }
     }
 }
@@ -113,13 +116,8 @@ pub struct PluginState {
     for_author: bool,
     /// What the script logged, in a runtime for its author.
     kept_log: Vec<String>,
-    limits: StoreLimits,
-}
-
-fn memory_limit() -> StoreLimits {
-    StoreLimitsBuilder::new()
-        .memory_size(MAX_PLUGIN_MEMORY)
-        .build()
+    limits: budget::Limits,
+    budget: Budget,
 }
 
 impl PluginState {
@@ -254,7 +252,8 @@ impl PluginRuntime {
             storage: HashMap::new(),
             scene: SharedScene::default(),
             script,
-            limits: memory_limit(),
+            limits: budget::Limits::new(self.options.budget.clone()),
+            budget: self.options.budget.clone(),
         };
         let fuel_limit = self.options.fuel_limit;
         let (store, instance) = start(&self.engine, &component, &linker, state, fuel_limit).await?;

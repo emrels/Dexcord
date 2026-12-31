@@ -16,6 +16,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// Not among the messages `WindowsAndMessaging` names.
+const WM_MOUSELEAVE: u32 = 0x02A3;
+
 pub(super) unsafe extern "system" fn window_proc(
     window: HWND,
     message: u32,
@@ -168,11 +171,25 @@ fn plugin_button(state: &State, x: f32, y: f32) -> Option<UiEvent> {
     if state.popups.captures(x, y) {
         return state.popups.click(x, y);
     }
-    let slot = state
-        .slots
-        .click(x, y)
-        .or_else(|| state.composer.click(x, y));
-    state.panels.click(x, y).or(slot)
+    // A press on a panel does not fall through to what it covers.
+    if state.panels.captures(x, y) {
+        return state.panels.click(x, y);
+    }
+    (state.slots.click(x, y)).or_else(|| state.composer.click(x, y))
+}
+
+/// Let what plugins draw follow the pointer, unless something of Dexcord's
+/// covers it.
+fn follow_items(state: &mut State, x: f32, y: f32) {
+    if state.menu.is_modal() {
+        return;
+    }
+    let panel = state.panels.pointer_moved(x, y);
+    let popup = state.popups.pointer_moved(x, y);
+    let composer = state.composer.pointer_moved(x, y);
+    if state.slots.pointer_moved(x, y) || composer || panel || popup {
+        request_frame();
+    }
 }
 
 /// Tell a plugin what the user pressed.
@@ -199,6 +216,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
             | WM_MOUSEWHEEL
             | WM_MOUSEHWHEEL
             | WM_NCHITTEST
+            | WM_NCMOUSEMOVE
     );
     let forward = Handled::Forward(lparam);
     // Dragging the window by its title bar leaves a plugin's menu.
@@ -223,11 +241,22 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         return forward;
     }
+    // The pointer has left the window: nothing of ours is under it.
+    if matches!(message, WM_MOUSELEAVE | WM_NCMOUSELEAVE) {
+        if let Some(mut state) = STATE.get().and_then(Mutex::try_lock) {
+            follow_items(&mut state, -1.0, -1.0);
+        }
+        return forward;
+    }
     if !pointer {
         return forward;
     }
     let (mut x, mut y) = point_of(lparam);
-    if matches!(message, WM_NCHITTEST | WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+    let screen = matches!(
+        message,
+        WM_NCHITTEST | WM_NCMOUSEMOVE | WM_MOUSEWHEEL | WM_MOUSEHWHEEL
+    );
+    if screen {
         // These carry screen coordinates.
         let mut point = POINT { x, y };
         // SAFETY: `point` is a valid in/out location.
@@ -296,15 +325,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
     match message {
         WM_MOUSEMOVE => {
             state.menu.pointer_moved(x, y);
-            let menu_open = state.menu.is_modal();
-            if !menu_open {
-                let panel = state.panels.pointer_moved(x, y);
-                let popup = state.popups.pointer_moved(x, y);
-                let composer = state.composer.pointer_moved(x, y);
-                if state.slots.pointer_moved(x, y) || composer || panel || popup {
-                    request_frame();
-                }
-            }
+            follow_items(&mut state, x, y);
             if !MOVING.load(Relaxed) && state.menu.tick(0.0) {
                 request_frame();
             }
@@ -315,6 +336,8 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
                 return Handled::Forward(LPARAM(-1));
             }
         }
+        // Over the draggable part of the title bar, where plugins' texts lie.
+        WM_NCMOUSEMOVE => follow_items(&mut state, x, y),
         // The button sits on the draggable title bar; claim it as client area.
         // Nothing else, so the window can still be resized by its edges.
         WM_NCHITTEST if state.menu.on_button(x, y) || pressable.is_some() => {

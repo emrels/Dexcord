@@ -6,6 +6,7 @@ use dexplugin::capability::{Permission, RiskLevel};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest, API_DEFINITION};
 use dexplugin::permission::{self, PERMISSIONS};
+use dexplugin::record::changed_since_install;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -138,9 +139,14 @@ pub fn configured_plugins(loader: &PluginLoader) -> Vec<(LoadedPlugin, HashMap<S
             tracing::info!("Plugin {name} is off until accepted: dexcli plugin accept {name}");
         }
     }
+    let data_dir = loader.plugins_dir().parent();
     enabled_plugins(loader)
         .into_iter()
         .map(|plugin| {
+            if data_dir.is_some_and(|data| changed_since_install(data, &plugin)) {
+                let name = &plugin.manifest.name;
+                tracing::warn!("Plugin {name} has changed since it was installed");
+            }
             let settings = loader.runtime_settings(&plugin.manifest.name);
             (plugin, settings)
         })
