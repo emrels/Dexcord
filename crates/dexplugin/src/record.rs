@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tracing::warn;
 
 /// The record written when a plugin is installed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,11 +62,7 @@ pub fn install_facts(
     data_dir: &Path,
     plugin: &LoadedPlugin,
 ) -> DexResult<Vec<(&'static str, String)>> {
-    let name = &plugin.manifest.name;
-    let record = InstallRecords::new(data_dir).load(name)?;
-    // A record tells of the folder `install` made, not of another plugin of
-    // the same name, such as a built-in one.
-    let Some(record) = record.filter(|_| plugin.path == data_dir.join("plugins").join(name)) else {
+    let Some(record) = record_of(data_dir, plugin)? else {
         return Ok(vec![("Installed", "not by Dexcord".to_string())]);
     };
     let changed = if record.changed(&plugin.path, &plugin.manifest) {
@@ -81,6 +78,27 @@ pub fn install_facts(
         ),
         ("Changed", changed.to_string()),
     ])
+}
+
+/// Whether `plugin` is where `install` put it and is no longer what was
+/// installed then. The user is told of it; it runs all the same.
+pub fn changed_since_install(data_dir: &Path, plugin: &LoadedPlugin) -> bool {
+    match record_of(data_dir, plugin) {
+        Ok(record) => record.is_some_and(|r| r.changed(&plugin.path, &plugin.manifest)),
+        Err(e) => {
+            warn!("Cannot tell whether {} changed: {e}", plugin.manifest.name);
+            false
+        }
+    }
+}
+
+/// The record of how `plugin` was installed, if Dexcord installed it.
+fn record_of(data_dir: &Path, plugin: &LoadedPlugin) -> DexResult<Option<InstallRecord>> {
+    let name = &plugin.manifest.name;
+    let record = InstallRecords::new(data_dir).load(name)?;
+    // A record tells of the folder `install` made, not of another plugin of
+    // the same name, such as a built-in one.
+    Ok(record.filter(|_| plugin.path == data_dir.join("plugins").join(name)))
 }
 
 /// SHA-256, in hexadecimal, of what Dexcord runs of the plugin in `folder`: its

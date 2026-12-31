@@ -9,6 +9,7 @@ use dexcli::{
 use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{printable, PluginManifest};
+use dexplugin::record::changed_since_install;
 use std::path::{Path, PathBuf};
 
 #[derive(Subcommand)]
@@ -166,6 +167,12 @@ async fn installed(command: PluginCommands) -> DexResult<()> {
                         state_word(&loader, &plugin.name),
                         plugin.description
                     );
+                    let changed = loader
+                        .get_loaded(&plugin.name)
+                        .is_some_and(|loaded| changed_since_install(&dexcore::data_dir(), &loaded));
+                    if changed {
+                        println!("    changed since it was installed");
+                    }
                 }
             }
         }
