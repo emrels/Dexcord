@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 use dexcli::{
-    accept_plugin, download_client, file_hash, install_lines, new_plugin, open_plugin_loader,
-    pack_plugin, permission_lines, prepare_rollback, print_updates, replace_plugin, state_word,
+    accept_plugin, download_client, file_hash, info_lines, matches_search, new_plugin,
+    open_plugin_loader, pack_plugin, prepare_rollback, print_updates, replace_plugin, state_word,
     uninstall_plugin, PendingUpdate, Source,
 };
 use dexcore::{DexError, DexResult};
@@ -14,7 +14,10 @@ use std::path::PathBuf;
 #[derive(Subcommand)]
 pub(crate) enum PluginCommands {
     /// List installed plugins
-    List,
+    List {
+        /// Show only those whose name, title or a tag holds this
+        search: Option<String>,
+    },
 
     /// Accept what a plugin asks for, and switch it on
     Accept { name: String },
@@ -91,11 +94,19 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
     let loader = open_plugin_loader(&dexcore::data_dir())?;
 
     match command {
-        PluginCommands::List => {
+        PluginCommands::List { search } => {
             let mut plugins = loader.plugins();
             plugins.sort_by(|a, b| a.name.cmp(&b.name));
+            if let Some(search) = &search {
+                plugins.retain(|plugin| matches_search(plugin, search));
+            }
             if plugins.is_empty() {
-                println!("No plugins installed.");
+                match search {
+                    Some(search) => {
+                        println!("No installed plugin matches '{}'.", printable(&search))
+                    }
+                    None => println!("No plugins installed."),
+                }
             } else {
                 println!("Installed plugins:");
                 for plugin in plugins {
@@ -187,49 +198,10 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
                 println!("Plugin '{}' not found", name);
             }
         }
-        PluginCommands::Info { name } => {
-            if let Some(plugin) = loader.get(&name) {
-                println!("Name:        {}", plugin.name);
-                println!("Version:     {}", plugin.version);
-                println!("Description: {}", plugin.description);
-                println!(
-                    "Author:      {}",
-                    plugin.author.as_deref().unwrap_or("unknown")
-                );
-                println!(
-                    "Repository:  {}",
-                    plugin.repository.as_deref().unwrap_or("none")
-                );
-                println!("Entry:       {}", plugin.entry);
-                println!("Capabilities: {:?}", plugin.capabilities);
-                print_permissions(&plugin);
-                println!("State:       {}", state_word(&loader, &name));
-                if let Some(running) = loader.accepted(&name) {
-                    for refused in (plugin.optional_permissions.iter())
-                        .filter(|p| !running.optional_permissions.contains(p))
-                    {
-                        println!("Refused:     {}", refused.name());
-                    }
-                }
-                if let Some(loaded) = loader.get_loaded(&name) {
-                    for line in install_lines(&dexcore::data_dir(), &loaded)? {
-                        println!("{line}");
-                    }
-                }
-                let values = loader.runtime_settings(&name);
-                for field in loader.setting_fields(&name) {
-                    let value = values.get(&field.key).map_or("", String::as_str);
-                    println!(
-                        "Setting:     {} = {} ({})",
-                        field.key,
-                        printable(value),
-                        field.label
-                    );
-                }
-            } else {
-                println!("Plugin '{}' not found", name);
-            }
-        }
+        PluginCommands::Info { name } => match info_lines(&loader, &dexcore::data_dir(), &name)? {
+            Some(lines) => lines.iter().for_each(|line| println!("{line}")),
+            None => println!("Plugin '{}' not found", name),
+        },
         PluginCommands::Set { name, key, value } => {
             match loader.set_setting_text(&name, &key, &value) {
                 Ok(()) => println!("Set '{key}' of plugin '{name}'"),
@@ -259,11 +231,4 @@ fn accept(loader: &PluginLoader, manifest: &PluginManifest) -> DexResult<()> {
 fn replace(loader: &PluginLoader, update: PendingUpdate) -> DexResult<()> {
     let mut answers = std::io::stdin().lock();
     replace_plugin(loader, update, &mut answers, &mut std::io::stdout())
-}
-
-/// What a script plugin asks for, and what that lets it do.
-fn print_permissions(manifest: &PluginManifest) {
-    for line in permission_lines(manifest) {
-        println!("{line}");
-    }
 }

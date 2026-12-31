@@ -311,7 +311,7 @@ cargo run --bin dexcli -- check
 
 # Start a plugin, then plugin listing/info
 cargo run --bin dexcli -- plugin new <folder>
-cargo run --bin dexcli -- plugin list
+cargo run --bin dexcli -- plugin list [text]
 cargo run --bin dexcli -- plugin info <name>
 cargo run --bin dexcli -- plugin set <name> <key> <value>
 cargo run --bin dexcli -- plugin order [name]...

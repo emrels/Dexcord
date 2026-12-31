@@ -118,7 +118,7 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 | Turn a plugin on or off | Its switch in the menu, or `dexcli plugin enable <name>` / `disable <name>` |
 | Accept what a plugin asks for, or take it back | Dexcord asks in Discord; the `⋯` page of a plugin changes or takes back what it holds, and **Permissions** in the menu lists who holds what. Also `dexcli plugin accept <name>` / `revoke <name>` |
 | Change a plugin's settings | `dexcli plugin set <name> <key> <value>`; on/off settings, choices and bounded numbers also on its `⋯` page in the menu |
-| See what is installed | `dexcli plugin list` and `dexcli plugin info <name>` |
+| See what is installed | `dexcli plugin list` (add a word to search names, titles and tags) and `dexcli plugin info <name>` |
 | Update a plugin, keeping what it stored | `dexcli plugin update <folder or .zip>`, or an `https` address with `--sha256` |
 | Go back to the version before an update | `dexcli plugin rollback <name>` |
 | Remove a plugin | `dexcli plugin uninstall <name>` |
