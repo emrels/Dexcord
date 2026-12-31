@@ -61,10 +61,12 @@ pub struct RuntimeOptions {
     pub fuel_limit: u64,
     /// Where script plugins keep what they store.
     pub storages: PluginStorages,
-    /// Say why a script did not start even where the reason could hold a
-    /// stored message. Only for a runtime that was given no message and whose
-    /// storage starts empty, as the one of `plugin check`.
-    pub tells_reasons: bool,
+    /// For the author of a plugin, as `plugin check` is: why a script did not
+    /// start is said in full, even where it could hold a stored message, and
+    /// what it logs is kept for the caller instead of going to Dexcord's log.
+    /// Only for a runtime that is given no message and whose storage starts
+    /// empty.
+    pub for_author: bool,
 }
 
 impl Default for RuntimeOptions {
@@ -73,7 +75,7 @@ impl Default for RuntimeOptions {
             native_enabled: false,
             fuel_limit: DEFAULT_FUEL_LIMIT,
             storages: PluginStorages::default(),
-            tells_reasons: false,
+            for_author: false,
         }
     }
 }
@@ -108,7 +110,9 @@ pub struct PluginState {
     pub scene: SharedScene,
     /// Set for a script plugin.
     script: Option<Script>,
-    tells_reasons: bool,
+    for_author: bool,
+    /// What the script logged, in a runtime for its author.
+    kept_log: Vec<String>,
     limits: StoreLimits,
 }
 
@@ -242,7 +246,8 @@ impl PluginRuntime {
         };
 
         let state = PluginState {
-            tells_reasons: self.options.tells_reasons,
+            for_author: self.options.for_author,
+            kept_log: Vec::new(),
             manifest: plugin.manifest.clone(),
             capabilities,
             settings,

@@ -181,7 +181,8 @@ impl PluginInstance {
     pub(super) async fn restart(&mut self) -> DexResult<()> {
         let old = self.store.data();
         let state = PluginState {
-            tells_reasons: old.tells_reasons,
+            for_author: old.for_author,
+            kept_log: old.kept_log.clone(),
             manifest: old.manifest.clone(),
             capabilities: old.capabilities.clone(),
             settings: old.settings.clone(),
@@ -218,6 +219,12 @@ impl PluginInstance {
     /// Read the plugin's current settings.
     pub fn settings(&self) -> HashMap<String, String> {
         self.store.data().settings_snapshot()
+    }
+
+    /// What a script logged so far, in a runtime [for its
+    /// author](super::RuntimeOptions::for_author); empty in any other.
+    pub fn kept_log(&self) -> &[String] {
+        &self.store.data().kept_log
     }
 
     /// Read the plugin's current storage.

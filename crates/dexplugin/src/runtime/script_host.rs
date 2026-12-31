@@ -28,6 +28,9 @@ pub fn script_engine_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(SCRIPT_ENGINE_FILE))
 }
 
+/// Most lines of a script's log kept for its author.
+const MAX_KEPT_LINES: usize = 20;
+
 /// The compiled script engine, the same for every script plugin.
 pub(super) fn engine_component(engine: &Engine) -> DexResult<Component> {
     static COMPILED: OnceLock<Component> = OnceLock::new();
@@ -125,7 +128,13 @@ pub(super) async fn load_script(
     load.post_return_async(&mut *store).await.map_err(failed)?;
     if why.is_empty() {
         Ok(())
-    } else if store.data().manifest.may_keep_messages() && !store.data().tells_reasons {
+    } else if store.data().for_author {
+        // Its lines are kept: whoever prints them escapes each.
+        let why = truncate_message(&why);
+        Err(DexError::plugin(format!(
+            "Plugin '{name}' did not start: {why}"
+        )))
+    } else if store.data().manifest.may_keep_messages() {
         // The reason may be made of a stored message.
         Err(DexError::plugin(format!(
             "Plugin '{name}' did not start; its reason is not shown, as it may hold a message"
@@ -148,7 +157,18 @@ fn answer_script(state: &mut PluginState, request: &str) -> String {
     match effect {
         Effect::None | Effect::Answer(_) => {}
         Effect::Show(scene) => state.scene.set(scene),
-        Effect::Log { level, text } => log_line(level, &text),
+        Effect::Log { level, text, .. } if state.for_author => {
+            if state.kept_log.len() < MAX_KEPT_LINES {
+                let level = ["trace", "debug", "info", "warn"].get(level as usize);
+                let text = truncate_message(&text);
+                state
+                    .kept_log
+                    .push(format!("{}: {text}", level.unwrap_or(&"error")));
+            }
+        }
+        // What a plugin that sees messages writes may hold one.
+        Effect::Log { private: true, .. } => {}
+        Effect::Log { level, text, .. } => log_line(level, &text),
     }
     answer
 }

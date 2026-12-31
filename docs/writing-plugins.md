@@ -7,18 +7,9 @@ is in the [Plugin API](plugin-api.md#script-plugins) and, type by type, in
 
 ## Before you start
 
-Build Dexcord and the engine that scripts run in, from the root of the
-repository:
-
-```powershell
-cargo build --release
-```
-
-```powershell
-powershell -ExecutionPolicy Bypass -File dev/build-js.ps1
-```
-
-`dexcli` below is `.\target\release\dexcli.exe`.
+Do steps 1 to 3 of [Install](../README.md#install): build Dexcord, build the
+engine that scripts run in, and trust the certificate. `dexcli` below is
+`.\target\release\dexcli.exe`, run from the root of the repository.
 
 ## 1. Start
 
@@ -51,12 +42,12 @@ outgoing = "To swap the word before a message is sent"
 [settings.from]
 type = "string"
 title = "Word to replace"
-default = ":tm:"
+default = "brb"
 
 [settings.to]
 type = "string"
 title = "Replace it with"
-default = "(tm)"
+default = "be right back"
 ```
 
 Ask for as little as the plugin can work with. The user sees each permission
@@ -115,7 +106,8 @@ the command fail. A **warning** is advice:
 - a missing `README.md` or licence.
 
 `check` starts the script in the sandbox with everything it asks for allowed and
-empty storage. It calls no handler, so try what the plugin reacts to in Discord.
+empty storage, and prints what the script logs on the way. It calls no handler,
+so try what the plugin reacts to in Discord.
 
 ## 5. Install it and try it
 
@@ -123,15 +115,19 @@ empty storage. It calls no handler, so try what the plugin reacts to in Discord.
 dexcli plugin install word-swap
 ```
 
-Answer the question about `outgoing`, then start Discord with Dexcord:
+It asks two questions: whether to allow `outgoing`, then whether to switch the
+plugin on. Anything but `y` is a no. Then quit Discord completely, from the tray
+too, and start it with Dexcord:
 
 ```powershell
 dexcli launch
 ```
 
-Send `Dexcord:tm:` in a channel of your own: it arrives as `Dexcord(tm)`. Change
-what is swapped with `dexcli plugin set word-swap from brb`, or look at what
-Dexcord knows of the plugin with `dexcli plugin info word-swap`.
+Send `brb` in a channel of your own: it arrives as `be right back`. Change what
+is swapped with `dexcli plugin set word-swap from gtg`, or look at what Dexcord
+knows of the plugin with `dexcli plugin info word-swap`. A word such as `:tm:`
+would not work: Discord turns an emoji's name into the emoji before the plugin
+sees it.
 
 After changing the code, raise `version` and update the installed copy; a
 running Dexcord loads it within seconds:
@@ -144,12 +140,14 @@ dexcli plugin update word-swap
 
 - `plugin check` names the file and line of what does not parse or throws at
   the start.
-- A running Dexcord writes why a plugin failed to the window `dexcli launch`
-  runs in.
-- `dx.log.info` writes there too, **except** for a plugin that holds
-  `outgoing` or `messages.read`: what it writes is thrown away, as it could be
-  someone's message. Try such logic in a plugin without the permission, or show
-  it in a title bar button (`interface`).
+- A running Dexcord writes why a plugin failed to start to the window
+  `dexcli launch` runs in.
+- What a plugin that holds `outgoing` or `messages.read` logs is thrown away,
+  errors thrown in its handlers included, as it could hold someone's message.
+  So a mistake in the handler of `word-swap` shows only as a message that goes
+  out unchanged. Try such logic in a plugin without the permission, or show it
+  in a title bar button (`interface`).
+- `dx.log.info` and thrown errors of other plugins appear in the same window.
 - A plugin that does not react may be off: `dexcli plugin list` says which are.
 
 ## 6. Share it

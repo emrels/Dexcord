@@ -79,16 +79,15 @@ pub async fn check_plugin(folder: &Path) -> Checked {
     for warning in warnings(&plugin.manifest.held()) {
         checked.warn(format!("the user is warned that {warning}"));
     }
-    for (file, why) in [
-        ("README.md", "say what the plugin does"),
-        ("LICENSE", "say what others may do with it"),
-    ] {
-        let alone = file == "LICENSE" && plugin.manifest.about.license.is_some();
-        let other = file == "LICENSE" && folder.join("LICENSE.md").is_file();
-        let third = file == "LICENSE" && folder.join("LICENSE.txt").is_file();
-        if !(folder.join(file).is_file() || alone || other || third) {
-            checked.warn(format!("no {file}: {why}"));
-        }
+    if !folder.join("README.md").is_file() {
+        checked.warn("no README.md: say what the plugin does");
+    }
+    let licensed = plugin.manifest.about.license.is_some()
+        || ["LICENSE", "LICENSE.md", "LICENSE.txt"]
+            .iter()
+            .any(|file| folder.join(file).is_file());
+    if !licensed {
+        checked.warn("no LICENSE: say what others may do with it");
     }
     checked
 }
@@ -130,15 +129,28 @@ async fn start(checked: &mut Checked, plugin: &LoadedPlugin) {
     }
     // Nothing private is in reach here, so a failure can be said in full.
     let options = RuntimeOptions {
-        tells_reasons: true,
+        for_author: true,
         ..RuntimeOptions::default()
     };
     let started = match PluginRuntime::with_options(options) {
-        Ok(runtime) => runtime.instantiate(plugin).await.map(drop),
+        Ok(runtime) => runtime.instantiate(plugin).await,
         Err(e) => Err(e),
     };
     match started {
-        Ok(()) => checked.say("Starts: yes"),
+        Ok(running) => {
+            checked.say("Starts: yes");
+            // Each line is marked, so that none passes for one of the report.
+            for line in running.kept_log().iter().flat_map(|entry| entry.lines()) {
+                checked.say(format!("Log: {}", printable(line)));
+            }
+        }
+        // What wasmtime says of this is of no use to an author.
+        Err(e) if e.to_string().contains("all fuel consumed") => {
+            checked.problem(&DexError::plugin(
+                "the script did not finish starting: it used up its instruction budget, \
+                 as a loop without an end does",
+            ));
+        }
         Err(e) => checked.problem(&e),
     }
 }

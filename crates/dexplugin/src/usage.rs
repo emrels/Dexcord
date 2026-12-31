@@ -66,15 +66,20 @@ fn without_comments(source: &str) -> String {
                 code.push(' ');
             }
             (None, '/', Some('*')) => {
-                rest.next();
+                // One that never ends is none, as in the pattern `/[/*]/`.
+                let mut ahead = rest.clone();
+                ahead.next();
                 let mut star = false;
-                for c in rest.by_ref() {
-                    if star && c == '/' {
-                        break;
-                    }
+                if ahead.by_ref().any(|c| {
+                    let ends = star && c == '/';
                     star = c == '*';
+                    ends
+                }) {
+                    rest = ahead;
+                    code.push(' ');
+                } else {
+                    code.push(c);
                 }
-                code.push(' ');
             }
             _ => code.push(c),
         }

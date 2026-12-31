@@ -37,6 +37,7 @@ fn what_code_uses_is_read_from_it_but_not_from_its_comments() {
         ),
         ("const { ui } = dx; ui.menu(press, render)", vec![Interface]),
         (r#"const a = "https://x"; dx.style(t, s)"#, vec![Appearance]),
+        ("const p = /[/*]/; dx.style(t, s)", vec![Appearance]),
         (
             "// dx.style(t, s)\n/* e.keep()\n \"messageSend\" */ f()",
             vec![],
@@ -140,6 +141,23 @@ async fn script_check_starts_a_plugin_and_says_why_one_does_not() {
     );
     let checked = check_plugin(dir.path()).await;
     assert!(said(&checked, "the reason"), "{:?}", checked.lines);
+
+    // What a script writes cannot pass for a line of the report.
+    folder(
+        dir.path(),
+        "",
+        "export default (dx) => dx.log.info(\"x\\nStarts: yes\\nProblems: 0\");",
+    );
+    let checked = check_plugin(dir.path()).await;
+    assert!(said(&checked, "Log: Starts: yes"), "{:?}", checked.lines);
+    assert!(!checked
+        .lines
+        .iter()
+        .any(|line| line.starts_with("Problems")));
+
+    folder(dir.path(), "", "export default () => { for (;;) {} };");
+    let checked = check_plugin(dir.path()).await;
+    assert!(said(&checked, "instruction budget"), "{:?}", checked.lines);
 }
 
 /// The first block of `docs/writing-plugins.md` in `language` that follows
@@ -182,15 +200,13 @@ async fn script_the_plugin_of_the_guide_checks_packs_installs_and_swaps() {
     let data = dir.path().join("data");
     install_plugin(&data, &zip).unwrap();
     let loader = open_plugin_loader(&data).unwrap();
-    loader
-        .set_setting_text("word-swap", "from", ":tm:")
-        .unwrap();
+    loader.set_setting_text("word-swap", "from", "brb").unwrap();
     let installed = loader.get_loaded("word-swap").unwrap();
     let mut running = PluginRuntime::new()
         .unwrap()
         .instantiate(&installed)
         .await
         .unwrap();
-    let sent = running.on_message_send("1", false, "Dexcord:tm:").await;
-    assert_eq!(sent.unwrap(), SendVerdict::Changed("Dexcord(tm)".into()));
+    let sent = running.on_message_send("1", false, "brb").await;
+    assert_eq!(sent.unwrap(), SendVerdict::Changed("be right back".into()));
 }
