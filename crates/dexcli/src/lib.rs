@@ -5,6 +5,7 @@ mod consent;
 mod download;
 mod injector;
 pub mod launch;
+mod plugin_info;
 mod plugin_install;
 mod plugin_update;
 mod plugins;
@@ -20,6 +21,7 @@ pub use launch::{
     crash_report_env, proxy_authority, proxy_command_args, proxy_server_arg,
     resolve_phoenix_executable, run_launch,
 };
+pub use plugin_info::{info_lines, matches_search};
 pub use plugin_install::{install_lines, install_plugin, pack_plugin, uninstall_plugin};
 pub use plugin_update::{
     prepare_rollback, prepare_update, replace_plugin, same_place, PendingUpdate,

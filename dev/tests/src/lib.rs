@@ -15,6 +15,7 @@ mod consent;
 mod data_dir;
 #[cfg(test)]
 mod dexcli_launch;
+mod dexcli_plugin_info;
 mod dexcli_plugins;
 #[cfg(test)]
 mod dexcli_updates;
