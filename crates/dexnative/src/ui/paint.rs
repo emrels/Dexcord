@@ -4,9 +4,12 @@ use super::layout::{HEADER, PADDING};
 use super::menu::{Menu, BURST, TURN};
 use super::palette::{bump, smooth, Palette, Shift};
 use super::quad::{Quad, Rect};
-use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, WHITE};
+use super::style::{CHIP, FAINT, HOVER, TEXT};
 use super::text::TextPainter;
-use super::wave::flight::{Flight, CLOSE};
+use super::unfold::BUTTON_RADIUS;
+
+/// Where the title of a page with a way back starts.
+const BESIDE_BACK: f32 = 50.0;
 
 impl Menu {
     fn palette(&self) -> Palette {
@@ -33,26 +36,15 @@ impl Menu {
     pub fn paint(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let first = out.len();
         let palette = self.palette();
-        let flight = self.flight(palette);
-        let showing = self.opened || self.folded < CLOSE;
+        let showing = self.opened || self.shown > 0.0;
         if showing {
-            flight.aura(self.view).paint(out);
+            self.paint_shape(out);
         }
         if showing || self.title_bar {
-            self.paint_button(&flight, text, out);
+            self.paint_button(showing, text, out);
         }
         if showing {
-            let (fit, scale) = (self.fit(), text.scale());
-            let first = out.len();
-            text.set_scale(scale * fit);
-            flight.paint_wake(out);
-            self.paint_panel(&flight, text, out);
-            flight.paint_spark_home(out);
-            text.set_scale(scale);
-            for quad in &mut out[first..] {
-                *quad = quad.scaled(fit);
-            }
-            flight.paint_sparks(out);
+            self.paint_box(palette, text, out);
         }
         // Last, so that nothing is over it.
         self.consent
@@ -65,106 +57,104 @@ impl Menu {
         });
     }
 
-    fn paint_button(&self, flight: &Flight, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let surface = flight.palette.tint(RAISED);
-        flight.paint_button(surface, self.button_hover.value, out);
+    /// The button's label, and its own face while it is closed.
+    fn paint_button(&self, showing: bool, text: &mut TextPainter, out: &mut Vec<Quad>) {
+        let button = self.button_rect();
+        if !showing {
+            let face = HOVER.mix(CHIP, self.button_hover.value);
+            out.push(Quad::fill(button, face).rounded(BUTTON_RADIUS));
+        }
         let label = "Dexcord";
-        let rest = self.button_rect();
-        let x = rest.x + (rest.w - text.width(label, 14.0)) / 2.0;
-        text.draw(label, (x, rest.y + 18.0), 14.0, rest.w, TEXT, out);
+        let x = button.x + (button.w - text.width(label, 14.0)) / 2.0;
+        text.draw(label, (x, button.y + 18.0), 14.0, button.w, TEXT, out);
     }
 
-    /// The panel and its contents, laid out where it rests and then moved to
-    /// where it is.
-    fn paint_panel(&self, flight: &Flight, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        if flight.alpha() <= 0.0 {
+    /// What is in the box: laid out where the panel rests, and seen only as far
+    /// as the box has come.
+    fn paint_box(&self, palette: Palette, text: &mut TextPainter, out: &mut Vec<Quad>) {
+        let out_by = self.unfolded();
+        let alpha = smooth(0.35, 1.0, out_by);
+        if alpha <= 0.0 {
             return;
         }
+        let (fit, scale, boxed) = (self.fit(), text.scale(), self.box_rect());
         let first = out.len();
-        flight.paint_glass(flight.palette.tint(PANEL), out);
-        if flight.legible() {
-            self.paint_contents(flight, text, out);
+        text.set_scale(scale * fit);
+        self.paint_contents(self.panel_rect(), palette, alpha, text, out);
+        text.set_scale(scale);
+        for quad in &mut out[first..] {
+            *quad = quad.scaled(fit);
+            if out_by < 1.0 {
+                quad.clip = Some(quad.clip.map_or(boxed, |clip| clip.intersect(boxed)));
+            }
         }
-        flight.carry(&mut out[first..]);
     }
 
-    fn paint_contents(&self, flight: &Flight, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let (rest, palette, alpha) = (flight.panel, flight.palette, flight.alpha());
-        let last = self.rows.len() + 1;
-        let enter = |order: usize| flight.entering(order, last);
+    fn paint_contents(
+        &self,
+        rest: Rect,
+        palette: Palette,
+        alpha: f32,
+        text: &mut TextPainter,
+        out: &mut Vec<Quad>,
+    ) {
         // Turning to a settings page and back slides the contents in.
         let turned = smooth(0.0, TURN, self.turned);
         let inner = self.page.is_some() || self.overview;
         let aside = 32.0 * (1.0 - turned) * if inner { 1.0 } else { -1.0 };
         let alpha = alpha * turned;
-        let shifted = |dx: f32, dy: f32, out: &mut [Quad]| {
+        let shifted = |out: &mut [Quad]| {
             for quad in out {
-                *quad = quad.transformed((0.0, 0.0), (dx, dy), 1.0);
+                *quad = quad.transformed((0.0, 0.0), (aside, 0.0), 1.0);
             }
         };
 
-        let body = out.len();
         let first = out.len();
         if let Some(plugin) = self.page {
-            let (shown, down) = enter(1);
             if self.about {
-                self.paint_about(plugin, rest, alpha * shown, text, out);
+                self.paint_about(plugin, rest, alpha, text, out);
             } else {
-                self.paint_page(plugin, rest, palette, alpha * shown, text, out);
+                self.paint_page(plugin, rest, palette, alpha, text, out);
             }
-            shifted(aside, down, &mut out[first..]);
+            shifted(&mut out[first..]);
         } else if self.overview {
-            let (shown, down) = enter(1);
-            self.paint_holders(rest, alpha * shown, text, out);
-            shifted(aside, down, &mut out[first..]);
+            self.paint_holders(rest, alpha, text, out);
+            shifted(&mut out[first..]);
         } else {
             let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
-            let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
-            let (shown, down) = enter(0);
-            self.paint_mark(rest, palette, alpha * shown, out);
-            self.paint_header("Dexcord", &summary, 0.0, rest, alpha * shown, text, out);
+            let summary = format!("{enabled} of {} enabled", self.rows.len());
+            self.paint_header("Plugins", &summary, 0.0, rest, alpha, text, out);
             if self.offers_holders() {
                 let button = Self::holders_button_in(rest);
-                self.paint_chip(button, "Permissions", alpha * shown, text, out);
+                self.paint_chip(button, "Permissions", alpha, text, out);
             }
-            shifted(aside, down, &mut out[first..]);
+            shifted(&mut out[first..]);
             if self.rows.is_empty() {
-                let (shown, _) = enter(1);
                 let at = (rest.x + PADDING, rest.y + HEADER + 32.0);
-                let dim = TEXT_DIM.fade(alpha * shown);
-                text.draw("No plugins installed", at, 15.0, rest.w, dim, out);
+                let dim = FAINT.fade(alpha);
+                text.draw("No plugins installed", at, 14.0, rest.w, dim, out);
             }
             for (index, row) in self.rows.iter().enumerate() {
-                let (shown, down) = enter(index + 1);
                 let area = Self::row_rect(rest, index);
                 let first = out.len();
-                self.paint_row(row, area, palette, alpha * shown, text, out);
+                self.paint_row(row, area, palette, alpha, text, out);
                 // A row that is pressed gives a little.
                 let pressed = 1.0 - 0.025 * bump(row.switched / (BURST * 0.5));
                 let center = (area.x + area.w / 2.0, area.y + area.h / 2.0);
                 for quad in &mut out[first..] {
-                    *quad = quad.transformed(center, (center.0 + aside, center.1 + down), pressed);
+                    *quad = quad.transformed(center, (center.0 + aside, center.1), pressed);
                 }
             }
-            let (shown, down) = enter(last);
             let first = out.len();
-            self.paint_themes(rest, palette, alpha * shown, text, out);
-            shifted(aside, down, &mut out[first..]);
+            self.paint_themes(rest, alpha, text, out);
+            shifted(&mut out[first..]);
         }
         if aside != 0.0 {
-            keep_inside(rest, &mut out[body..]);
+            keep_inside(rest, &mut out[first..]);
         }
     }
 
-    /// The menu's mark: a disc of the theme's color with a white dot.
-    fn paint_mark(&self, panel: Rect, palette: Palette, alpha: f32, out: &mut Vec<Quad>) {
-        let disc = Rect::new(panel.x + PADDING, panel.y + 24.0, 34.0, 34.0);
-        out.push(Quad::fill(disc, palette.at(0.0, alpha)).rounded(17.0));
-        let dot = Rect::new(disc.x + 12.0, disc.y + 12.0, 10.0, 10.0);
-        out.push(Quad::fill(dot, WHITE.fade(alpha)).rounded(5.0));
-    }
-
-    /// The title beside the mark, and a line about it. The title stops `beside`
+    /// The title of what shows, and a line about it. The title stops `beside`
     /// short of the panel's edge, for a button there.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_header(
@@ -177,21 +167,28 @@ impl Menu {
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
-        let left = panel.x + PADDING + 48.0;
-        let wide = panel.w - PADDING * 2.0 - 48.0;
+        let back = self.page.is_some() || self.overview;
+        let left = panel.x + if back { BESIDE_BACK } else { PADDING };
+        let wide = panel.x + panel.w - PADDING - left;
         let color = TEXT.fade(alpha);
-        let title = wide - beside;
-        text.draw(heading, (left, panel.y + 39.0), 20.0, title, color, out);
-        let dim = TEXT_DIM.fade(alpha);
-        text.draw(note, (left, panel.y + 56.0), 12.0, wide, dim, out);
+        text.draw(
+            heading,
+            (left, panel.y + 28.0),
+            15.0,
+            wide - beside,
+            color,
+            out,
+        );
+        let dim = FAINT.fade(alpha);
+        text.draw(note, (left, panel.y + 46.0), 12.0, wide, dim, out);
     }
 
     /// The way back from a settings page: a chevron pointing left.
     pub(super) fn paint_back(&self, alpha: f32, out: &mut Vec<Quad>) {
         let area = self.back_rect();
         let (x, y) = self.panel_pointer();
-        let lift = if area.contains(x, y) { 1.0 } else { 0.5 };
-        out.push(Quad::fill(area, RAISED.fade(lift * alpha)).rounded(15.0));
+        let face = if area.contains(x, y) { CHIP } else { HOVER };
+        out.push(Quad::fill(area, face.fade(alpha)).rounded(8.0));
         let (x, y) = (area.x + 12.0, area.y + area.h / 2.0);
         for step in -5..=5 {
             let at = Rect::new(x + (step as f32).abs(), y + step as f32 - 1.0, 2.0, 2.0);

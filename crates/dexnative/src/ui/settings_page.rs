@@ -1,12 +1,12 @@
 //! The page of one plugin's settings: its controls, layout, input and look.
 
 use super::about_page;
-use super::layout::{PADDING, ROW};
+use super::layout::ROW;
 use super::menu::{Menu, MenuAction};
 use super::palette::Palette;
 use super::permission_page::access_height;
 use super::quad::{Hsla, Quad, Rect};
-use super::style::{RAISED, TEXT, TEXT_DIM};
+use super::style::{CHIP, FAINT, HOVER, TEXT};
 use super::text::TextPainter;
 
 /// How one setting is shown and changed.
@@ -54,7 +54,7 @@ impl Menu {
     }
 
     pub(super) fn options_in(row: Rect) -> Rect {
-        Rect::new(row.x + row.w - 100.0, row.y + 13.0, 30.0, 26.0)
+        Rect::new(row.x + row.w - 92.0, row.y + 13.0, 30.0, 26.0)
     }
 
     /// Where setting `index` of the shown page sits.
@@ -77,7 +77,7 @@ impl Menu {
     /// Where the way back to the plugin list sits, where the list has its mark.
     pub fn back_rect(&self) -> Rect {
         let panel = self.panel_rect();
-        Rect::new(panel.x + PADDING - 4.0, panel.y + 24.0, 30.0, 30.0)
+        Rect::new(panel.x + 10.0, panel.y + 15.0, 30.0, 30.0)
     }
 
     fn control_in(row: Rect) -> Rect {
@@ -179,15 +179,25 @@ impl Menu {
         for (index, setting) in row.plugin.settings.iter().enumerate() {
             let area = Self::row_rect(panel, index);
             let (x, y) = self.panel_pointer();
-            let lift = if area.contains(x, y) { 0.8 } else { 0.35 };
-            out.push(Quad::fill(area, RAISED.fade(alpha * lift)).rounded(12.0));
-            let at = (area.x + 14.0, area.y + 31.0);
-            let wide = area.w - 176.0;
-            text.draw(&setting.label, at, 15.0, wide, TEXT.fade(alpha), out);
+            let lift = if area.contains(x, y) { 1.0 } else { 0.6 };
+            out.push(Quad::fill(area, HOVER.fade(alpha * lift)).rounded(8.0));
+            let at = (area.x + 10.0, area.y + 31.0);
+            let control = match setting.control {
+                Control::Toggle(_) => 72.0,
+                _ => 162.0,
+            };
+            text.draw(
+                &setting.label,
+                at,
+                14.0,
+                area.w - control,
+                TEXT.fade(alpha),
+                out,
+            );
 
             match &setting.control {
                 Control::Toggle(_) => {
-                    let track = Rect::new(area.x + area.w - 56.0, area.y + 15.0, 42.0, 22.0);
+                    let track = Rect::new(area.x + area.w - 52.0, area.y + 15.0, 42.0, 22.0);
                     self.paint_switch(track, row.knobs[index].value, palette, alpha, out);
                 }
                 Control::Choice { options, selected } => {
@@ -205,7 +215,7 @@ impl Menu {
                 }
                 Control::Fixed(value) => {
                     let area = Self::control_in(area);
-                    centered(value, area, TEXT_DIM.fade(alpha), text, out);
+                    centered(value, area, FAINT.fade(alpha), text, out);
                 }
             }
         }
@@ -221,8 +231,8 @@ impl Menu {
         out: &mut Vec<Quad>,
     ) {
         let (x, y) = self.panel_pointer();
-        let lift = if chip.contains(x, y) { 1.0 } else { 0.55 };
-        out.push(Quad::fill(chip, RAISED.fade(lift * alpha)).rounded(chip.h / 2.0));
+        let lift = if chip.contains(x, y) { 1.0 } else { 0.65 };
+        out.push(Quad::fill(chip, CHIP.fade(lift * alpha)).rounded(7.0));
         centered(label, chip, TEXT.fade(alpha), text, out);
     }
 

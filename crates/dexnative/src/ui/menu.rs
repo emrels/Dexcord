@@ -1,4 +1,4 @@
-//! The Dexcord management menu: state, animation, layout and input.
+//! The Dexcord management menu: state and the clocks of what moves in it.
 //!
 //! Pure logic in logical pixels; it knows nothing about how quads reach Discord.
 
@@ -6,15 +6,14 @@ mod input;
 
 use super::about_page::Details;
 use super::consent::{Consent, ConsentRequest};
-use super::palette::{bounce, hue_between, Palette, BLURPLE};
+use super::palette::{bounce, hue_between, BLURPLE};
 use super::settings_page::{Control, Setting, SettingValue};
-use super::wave::flight::{Flight, CLOSE, PACE};
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
 pub const TITLE_BAR: f32 = 34.0;
-/// Seconds without input after which the light comes to rest, so that a menu
-/// left open does not keep Discord redrawing.
-pub const REST_AFTER: f32 = 12.0;
+/// Seconds the box takes to come out of the button, and to go back.
+const OPEN: f32 = 0.15;
+const SHUT: f32 = 0.11;
 /// How long the flash of a switched plugin lasts.
 pub(super) const BURST: f32 = 0.5;
 /// Seconds a settings page takes to slide in.
@@ -116,15 +115,14 @@ pub(super) struct Row {
     pub switched: f32,
 }
 
-/// Title bar button plus the panel it opens in the middle of the window.
+/// Title bar button plus the panel that drops out of it.
 pub struct Menu {
     pub(super) rows: Vec<Row>,
     /// The questions plugins' permissions wait on.
     pub(super) consent: Consent,
     pub(super) opened: bool,
-    /// How folded into the button it is, in seconds of closing: `0` while
-    /// open, [`CLOSE`] once closed.
-    pub(super) folded: f32,
+    /// How far the box is out of the button: `0` closed, `1` open.
+    pub(super) shown: f32,
     /// Seconds since the list or a settings page was turned to.
     pub(super) turned: f32,
     /// Seconds since a theme was chosen.
@@ -144,16 +142,12 @@ pub struct Menu {
     /// Whether the list of who holds which permission shows instead.
     pub(super) overview: bool,
     pub(super) pointer: (f32, f32),
-    /// Opening time, which runs [`PACE`] times as fast as the clock.
-    pub(super) age: f32,
-    pub(super) flow: f32,
-    idle: f32,
+    /// Something that shows may have changed since the last frame.
+    stale: bool,
     /// Whether Discord's title bar showed in the last frame.
     pub(super) title_bar: bool,
     /// Whether nothing of Discord's lay over the button in that frame.
     reachable: bool,
-    /// The chime was asked for and not yet taken by the host.
-    chime: bool,
 }
 
 impl Menu {
@@ -162,7 +156,7 @@ impl Menu {
             rows: plugins.into_iter().map(row_of).collect(),
             consent: Consent::default(),
             opened: false,
-            folded: CLOSE,
+            shown: 0.0,
             turned: TURN,
             themed: CHANGE,
             themed_from: None,
@@ -175,10 +169,7 @@ impl Menu {
             about: false,
             overview: false,
             pointer: (-1.0, -1.0),
-            age: 0.0,
-            flow: 0.0,
-            idle: 0.0,
-            chime: false,
+            stale: false,
             title_bar: true,
             reachable: true,
         }
@@ -215,7 +206,7 @@ impl Menu {
     /// Ask the user about these plugins' permissions, the first now.
     pub fn ask(&mut self, requests: Vec<ConsentRequest>) {
         self.consent.ask(requests);
-        self.idle = 0.0;
+        self.stale = true;
     }
 
     /// The questions waiting, for the host and tests to look at.
@@ -228,11 +219,6 @@ impl Menu {
         self.is_open() || self.consent.asking().is_some()
     }
 
-    /// Whether the last input asks for the chime; answers once.
-    pub fn take_chime(&mut self) -> bool {
-        std::mem::take(&mut self.chime)
-    }
-
     /// Offer `names` as themes, `selected` being the one in use.
     pub fn with_themes(mut self, names: Vec<String>, selected: usize) -> Self {
         self.themes = names;
@@ -240,7 +226,7 @@ impl Menu {
         self
     }
 
-    /// Color the light with each theme's own accent hue.
+    /// Color the switches with each theme's own accent hue.
     pub fn with_accents(mut self, accents: Vec<Option<f32>>) -> Self {
         self.accents = accents;
         self
@@ -270,7 +256,7 @@ impl Menu {
     /// Whether nothing but the closed button is painted, which then belongs on
     /// the title bar's layer.
     pub fn is_only_a_button(&self) -> bool {
-        !self.opened && self.folded >= CLOSE && self.consent.asking().is_none()
+        !self.opened && self.shown <= 0.0 && self.consent.asking().is_none()
     }
 
     /// Whether the menu is open, or opening. A closing one is not: it no
@@ -293,17 +279,12 @@ impl Menu {
 
     pub fn close(&mut self) {
         self.opened = false;
-        self.idle = 0.0;
+        self.stale = true;
     }
 
     fn open(&mut self) {
-        // Caught while closing, it unfolds again from where it is.
-        let caught = self.folded < CLOSE;
-        if !caught {
-            self.age = 0.0;
-            self.folded = 0.0;
-        }
-        self.turned = if caught && self.page.is_some() {
+        // Caught while closing, a settings page turns back to the list.
+        self.turned = if self.shown > 0.0 && self.page.is_some() {
             0.0
         } else {
             TURN
@@ -312,7 +293,7 @@ impl Menu {
         self.page = None;
         self.about = false;
         self.overview = false;
-        self.chime = true;
+        self.stale = true;
     }
 
     /// How far the change to a newly chosen theme is, while it goes on.
@@ -333,25 +314,6 @@ impl Menu {
         }
     }
 
-    /// How folded it is: `0` while open, `1` once closed.
-    pub(super) fn folding(&self) -> f32 {
-        (self.folded / CLOSE).clamp(0.0, 1.0)
-    }
-
-    /// The animation as it is now, in the colors of `palette`.
-    pub(super) fn flight(&self, palette: Palette) -> Flight {
-        Flight {
-            button: self.button_rect(),
-            panel: self.panel_rect(),
-            fit: self.fit(),
-            open: self.opened,
-            age: self.age,
-            folding: self.folding(),
-            flow: self.flow,
-            palette,
-        }
-    }
-
     /// Advance animations; returns whether another frame is needed.
     pub fn tick(&mut self, dt: f32) -> bool {
         let mut moving = self.button_hover.step(dt, 20.0);
@@ -368,20 +330,15 @@ impl Menu {
         moving |= advance(&mut self.themed, dt, CHANGE);
         // The frame that finishes closing puts the button back into the title
         // bar, so it still counts as moving.
-        if !self.opened {
-            moving |= advance(&mut self.folded, dt, CLOSE);
-        } else if self.folded > 0.0 {
-            self.folded = (self.folded - dt).max(0.0);
+        let (end, step) = match self.opened {
+            true => (1.0, dt / OPEN),
+            false => (0.0, -dt / SHUT),
+        };
+        if self.shown != end {
+            self.shown = (self.shown + step).clamp(0.0, 1.0);
             moving = true;
         }
-        // The light flows for as long as somebody is there to see it.
-        self.idle += dt;
-        if self.opened && self.idle < REST_AFTER {
-            self.age += dt * PACE;
-            self.flow += dt;
-            moving = true;
-        }
-        moving
+        moving | std::mem::take(&mut self.stale)
     }
 }
 

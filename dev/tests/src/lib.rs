@@ -63,6 +63,8 @@ mod dexnative_theme;
 #[cfg(test)]
 mod dexnative_titlebar;
 #[cfg(test)]
+mod dexnative_wave;
+#[cfg(test)]
 mod dexproxy;
 #[cfg(test)]
 mod dexproxy_ca;

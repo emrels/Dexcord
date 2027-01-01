@@ -72,6 +72,14 @@ impl Rect {
         )
     }
 
+    /// What both areas cover.
+    pub fn intersect(self, other: Self) -> Self {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let right = (self.x + self.w).min(other.x + other.w);
+        let bottom = (self.y + self.h).min(other.y + other.h);
+        Self::new(x, y, (right - x).max(0.0), (bottom - y).max(0.0))
+    }
+
     /// The same area with every length multiplied by `factor`.
     pub fn scaled(self, factor: f32) -> Self {
         Self::new(

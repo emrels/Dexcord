@@ -7,7 +7,7 @@ use super::layout::{HEADER, PADDING, ROW};
 use super::menu::{Menu, MenuAction, PluginRow};
 use super::palette::Palette;
 use super::quad::{Quad, Rect};
-use super::style::{RAISED, TEXT, TEXT_DIM};
+use super::style::{FAINT, HOVER, TEXT};
 use super::text::TextPainter;
 
 /// Height of the line that says the permissions begin.
@@ -16,10 +16,10 @@ const HEADING: f32 = 28.0;
 const BUTTON: f32 = 44.0;
 /// Characters of a permission's description that fit beside a switch, and
 /// across a row.
-const BESIDE: usize = 62;
-const ACROSS: usize = 72;
+const BESIDE: usize = 44;
+const ACROSS: usize = 52;
 /// Characters of plugin names that fit across a row.
-const NAMES: usize = 62;
+const NAMES: usize = 48;
 /// The step from one line of a description to the next.
 const LINE: f32 = 14.0;
 
@@ -42,8 +42,15 @@ fn asked(row: &PluginRow) -> &[Asked] {
 pub(super) fn access_height(row: &PluginRow) -> f32 {
     match &row.access {
         None => 0.0,
-        Some(access) => HEADING + ROW * access.asked.len() as f32 + BUTTON,
+        Some(access) => HEADING + access.asked.iter().map(asked_height).sum::<f32>() + BUTTON,
     }
+}
+
+/// The room a permission's row takes: more where its description needs more
+/// than two lines.
+fn asked_height(asked: &Asked) -> f32 {
+    let lines = wrap(&asked.tells, BESIDE).len();
+    ROW + LINE * lines.saturating_sub(2) as f32
 }
 
 impl Menu {
@@ -89,7 +96,7 @@ impl Menu {
         let width = 104.0;
         Rect::new(
             panel.x + panel.w - PADDING - width,
-            panel.y + 26.0,
+            panel.y + 17.0,
             width,
             26.0,
         )
@@ -103,15 +110,19 @@ impl Menu {
     /// Where permission `index` of the page of plugin `plugin` sits.
     pub fn permission_rect(&self, plugin: usize, index: usize) -> Rect {
         let row = Self::row_rect(self.panel_rect(), 0);
-        let top = self.permissions_top(plugin) + ROW * index as f32;
-        Rect::new(row.x, top, row.w, row.h)
+        let all = (self.rows.get(plugin)).map_or(&[][..], |r| asked(&r.plugin));
+        let above: f32 = all.iter().take(index).map(asked_height).sum();
+        let tall = all.get(index).map_or(ROW, asked_height);
+        let top = self.permissions_top(plugin) + above;
+        Rect::new(row.x, top, row.w, tall - 4.0)
     }
 
     /// Where the button under the permissions sits: it takes them all back, or
     /// asks about a plugin that is not allowed.
     pub fn access_button_rect(&self, plugin: usize) -> Rect {
-        let count = self.rows.get(plugin).map_or(0, |r| asked(&r.plugin).len());
-        let top = self.permissions_top(plugin) + ROW * count as f32;
+        let all = (self.rows.get(plugin)).map_or(&[][..], |r| asked(&r.plugin));
+        let above: f32 = all.iter().map(asked_height).sum();
+        let top = self.permissions_top(plugin) + above;
         let row = Self::row_rect(self.panel_rect(), 0);
         Rect::new(row.x, top + 4.0, row.w, 32.0)
     }
@@ -195,29 +206,29 @@ impl Menu {
             false => "Permissions",
         };
         let first = self.permission_rect(plugin, 0);
-        let at = (first.x + 14.0, first.y - 9.0);
-        text.draw(heading, at, 12.0, first.w, TEXT_DIM.fade(alpha), out);
+        let at = (first.x + 10.0, first.y - 9.0);
+        text.draw(heading, at, 12.0, first.w, FAINT.fade(alpha), out);
         for (index, asked) in asked(row).iter().enumerate() {
             let area = self.permission_rect(plugin, index);
-            out.push(Quad::fill(area, RAISED.fade(alpha * 0.35)).rounded(12.0));
+            out.push(Quad::fill(area, HOVER.fade(alpha)).rounded(8.0));
             let wide = area.w - 84.0;
             let lines = wrap(&asked.tells, BESIDE);
             let top = if lines.len() > 1 { 18.0 } else { 22.0 };
-            let at = (area.x + 14.0, area.y + top);
+            let at = (area.x + 10.0, area.y + top);
             text.draw(&asked.name, at, 14.0, wide, TEXT.fade(alpha), out);
             let mut baseline = area.y + if lines.len() > 1 { 33.0 } else { 40.0 };
             for line in lines {
-                let at = (area.x + 14.0, baseline);
-                text.draw(&line, at, 12.0, wide, TEXT_DIM.fade(alpha), out);
+                let at = (area.x + 10.0, baseline);
+                text.draw(&line, at, 12.0, wide, FAINT.fade(alpha), out);
                 baseline += LINE;
             }
             if asked.optional && !row.locked {
-                let track = Rect::new(area.x + area.w - 56.0, area.y + 15.0, 42.0, 22.0);
+                let track = Rect::new(area.x + area.w - 52.0, area.y + 15.0, 42.0, 22.0);
                 self.paint_switch(track, f32::from(u8::from(asked.on)), palette, alpha, out);
             } else {
                 let note = if asked.optional { "optional" } else { "needed" };
                 let at = (area.x + area.w - 60.0, area.y + 22.0);
-                text.draw(note, at, 11.0, 52.0, TEXT_DIM.fade(alpha), out);
+                text.draw(note, at, 11.0, 52.0, FAINT.fade(alpha), out);
             }
         }
         let label = match row.locked {
@@ -235,12 +246,12 @@ impl Menu {
         out: &mut Vec<Quad>,
     ) {
         self.paint_back(alpha, out);
-        let note = "What each plugin may do; change it on the plugin's page";
+        let note = "What each plugin may do; change it on its page";
         self.paint_header("Permissions", note, 0.0, panel, alpha, text, out);
         let holders = self.holders();
         if holders.is_empty() {
             let at = (panel.x + PADDING, panel.y + HEADER + 32.0);
-            let dim = TEXT_DIM.fade(alpha);
+            let dim = FAINT.fade(alpha);
             text.draw(
                 "No plugin holds any permission",
                 at,
@@ -256,19 +267,19 @@ impl Menu {
             let lines = wrap(&held.tells, ACROSS);
             let area = Rect::new(row.x, top, row.w, holder_height(held) - 4.0);
             top += holder_height(held);
-            out.push(Quad::fill(area, RAISED.fade(alpha * 0.35)).rounded(12.0));
+            out.push(Quad::fill(area, HOVER.fade(alpha)).rounded(8.0));
             let wide = area.w - 28.0;
-            let at = (area.x + 14.0, area.y + 20.0);
+            let at = (area.x + 10.0, area.y + 20.0);
             text.draw(&held.name, at, 14.0, wide, TEXT.fade(alpha), out);
             let mut baseline = area.y + 36.0;
             for line in lines {
-                let at = (area.x + 14.0, baseline);
-                text.draw(&line, at, 12.0, wide, TEXT_DIM.fade(alpha), out);
+                let at = (area.x + 10.0, baseline);
+                text.draw(&line, at, 12.0, wide, FAINT.fade(alpha), out);
                 baseline += LINE;
             }
             baseline += 3.0;
             for line in plugin_lines(held) {
-                let at = (area.x + 14.0, baseline);
+                let at = (area.x + 10.0, baseline);
                 text.draw(&line, at, 13.0, wide, TEXT.fade(alpha), out);
                 baseline += LINE;
             }

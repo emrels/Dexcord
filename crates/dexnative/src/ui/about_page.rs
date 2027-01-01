@@ -4,7 +4,7 @@
 use super::layout::{HEADER, PADDING, PANEL_WIDTH};
 use super::menu::{Menu, MenuAction};
 use super::quad::{Quad, Rect};
-use super::style::{TEXT, TEXT_DIM};
+use super::style::{FAINT, TEXT};
 use super::text::TextPainter;
 
 /// The step from one line to the next.
@@ -129,7 +129,7 @@ impl Menu {
 
     pub(super) fn about_button_in(panel: Rect) -> Rect {
         let x = panel.x + panel.w - PADDING - BUTTON;
-        Rect::new(x, panel.y + 26.0, BUTTON, 26.0)
+        Rect::new(x, panel.y + 17.0, BUTTON, 26.0)
     }
 
     /// Whether the page of plugin `index` offers it.
@@ -183,7 +183,7 @@ impl Menu {
             if line.text.is_empty() {
                 text.draw(&line.label, at, HEADING_SIZE, WIDE, TEXT.fade(alpha), out);
             } else {
-                text.draw(&line.label, at, SIZE, LABEL, TEXT_DIM.fade(alpha), out);
+                text.draw(&line.label, at, SIZE, LABEL, FAINT.fade(alpha), out);
                 let at = (left + LABEL, baseline);
                 text.draw(&line.text, at, SIZE, VALUE_WIDE, TEXT.fade(alpha), out);
             }

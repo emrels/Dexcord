@@ -1,6 +1,5 @@
-//! The menu's synthesized chime and when it asks for it.
+//! The parked animation's synthesized chime.
 
-use dexnative::ui::menu::Menu;
 use dexnative::ui::wave::chime::{wav, RATE};
 
 /// Left and right samples, as fractions of full scale.
@@ -60,20 +59,6 @@ fn chime_is_one_strike_with_a_tail_that_never_cuts_off() {
             "cut: {pair:?}"
         );
     }
-}
-
-#[test]
-fn the_menu_chimes_only_when_it_opens() {
-    let mut menu = Menu::new(Vec::new());
-    menu.set_viewport(1920.0, 1080.0);
-    let button = menu.button_rect();
-
-    menu.click(button.x + 1.0, button.y + 1.0);
-    assert!(menu.take_chime());
-    assert!(!menu.take_chime());
-
-    menu.close();
-    assert!(!menu.take_chime());
 }
 
 /// Writes the chime to `DEXCORD_SOUND_DIR` for listening.

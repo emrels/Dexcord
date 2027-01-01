@@ -22,4 +22,5 @@ pub mod text;
 pub mod theme;
 pub mod titlebar;
 mod tray;
+mod unfold;
 pub mod wave;

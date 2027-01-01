@@ -1,9 +1,9 @@
 //! The tray of theme swatches under the plugin list.
 
 use super::menu::{Menu, TITLE_BAR};
-use super::palette::{bump, Palette};
+use super::palette::bump;
 use super::quad::{Hsla, Quad, Rect};
-use super::style::{RAISED, TEXT, TEXT_DIM};
+use super::style::{FAINT, HOVER, TEXT};
 use super::text::TextPainter;
 
 impl Menu {
@@ -12,7 +12,6 @@ impl Menu {
     pub(super) fn paint_themes(
         &self,
         panel: Rect,
-        palette: Palette,
         alpha: f32,
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
@@ -21,19 +20,18 @@ impl Menu {
             return;
         }
         let tray = self.tray_rect(panel);
-        let wash = palette.tint(RAISED).fade(0.5 * alpha);
-        out.push(Quad::fill(tray, wash).rounded(16.0));
+        out.push(Quad::fill(tray, HOVER.fade(alpha)).rounded(8.0));
 
         let (x, y) = self.panel_pointer();
         let over = (0..self.themes.len())
             .find(|i| self.chip_rect(panel, *i).contains(x, y) && y >= TITLE_BAR);
-        let left = tray.x + 16.0;
-        let dim = TEXT_DIM.fade(alpha);
+        let left = tray.x + 10.0;
+        let dim = FAINT.fade(alpha);
         text.draw("Theme", (left, tray.y + 18.0), 11.0, tray.w, dim, out);
         let name = self.themes.get(over.unwrap_or(self.theme));
         let name = name.map(String::as_str).unwrap_or_default();
         let color = TEXT.fade(alpha);
-        text.draw(name, (left, tray.y + 34.0), 13.0, 120.0, color, out);
+        text.draw(name, (left, tray.y + 34.0), 13.0, 80.0, color, out);
 
         for index in 0..self.themes.len() {
             let swatch = self.chip_rect(panel, index);

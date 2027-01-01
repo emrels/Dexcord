@@ -24,7 +24,7 @@ impl Menu {
     /// What `Esc` does: put a question off, leave a settings page, or else
     /// close the menu.
     pub fn escape(&mut self) {
-        self.idle = 0.0;
+        self.stale = true;
         if self.consent.asking().is_some() {
             self.consent.put_off();
         } else if self.about {
@@ -39,12 +39,15 @@ impl Menu {
     /// Whether the menu owns this point, so Discord should not receive it.
     /// While open it is modal below the title bar.
     pub fn captures(&self, x: f32, y: f32) -> bool {
-        self.on_button(x, y) || (self.is_modal() && y >= TITLE_BAR)
+        // The top of the open box reaches into the title bar.
+        let boxed = self.is_open() && self.panel_rect().scaled(self.fit()).contains(x, y);
+        boxed || self.on_button(x, y) || (self.is_modal() && y >= TITLE_BAR)
     }
 
     pub fn pointer_moved(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
-        self.idle = 0.0;
+        // What lights up under the pointer is drawn anew.
+        self.stale |= self.is_modal();
         let over_button = self.on_button(x, y);
         self.button_hover.target = f32::from(u8::from(over_button));
         let panel = self.panel_rect();
@@ -85,7 +88,7 @@ impl Menu {
 
     /// Handle a primary click. Clicking outside the open panel closes it.
     pub fn click(&mut self, x: f32, y: f32) -> Option<MenuAction> {
-        self.idle = 0.0;
+        self.stale = true;
         // A question is answered before anything else is done.
         if self.consent.asking().is_some() {
             return self.consent.click(x, y, self.view);

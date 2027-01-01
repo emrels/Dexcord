@@ -1,6 +1,6 @@
-//! Management menu behavior, its light and the primitive encoding.
+//! Management menu behavior, its look and the primitive encoding.
 
-use dexnative::ui::menu::{Menu, MenuAction, PluginRow, REST_AFTER, TITLE_BAR};
+use dexnative::ui::menu::{Menu, MenuAction, PluginRow, TITLE_BAR};
 use dexnative::ui::palette::Palette;
 use dexnative::ui::quad::{Hsla, Quad, Rect};
 use dexnative::ui::settings_page::{Control, Setting};
@@ -75,11 +75,15 @@ fn open_menu_is_modal_below_the_title_bar() {
 }
 
 #[test]
-fn panel_is_centered() {
-    let panel = menu().panel_rect();
+fn the_top_of_the_box_over_the_title_bar_is_the_menus() {
+    let mut menu = menu();
+    open(&mut menu);
+    let panel = menu.panel_rect();
 
-    assert!((panel.x + panel.w / 2.0 - WIDTH / 2.0).abs() <= 1.0);
-    assert!((panel.y + panel.h / 2.0 - HEIGHT / 2.0).abs() <= 1.0);
+    assert!(panel.y < TITLE_BAR);
+    assert!(menu.captures(panel.x + 20.0, panel.y + 1.0));
+    assert_eq!(menu.click(panel.x + 20.0, panel.y + 1.0), None);
+    assert!(menu.is_open());
 }
 
 #[test]
@@ -88,7 +92,7 @@ fn clicking_a_row_toggles_the_plugin() {
     open(&mut menu);
     let panel = menu.panel_rect();
 
-    let action = menu.click(panel.x + 40.0, panel.y + 130.0);
+    let action = menu.click(panel.x + 40.0, panel.y + 90.0);
 
     assert_eq!(
         action,
@@ -107,7 +111,7 @@ fn a_locked_switch_that_asks_for_nothing_does_nothing() {
     open(&mut menu);
     let panel = menu.panel_rect();
 
-    assert_eq!(menu.click(panel.x + 40.0, panel.y + 130.0), None);
+    assert_eq!(menu.click(panel.x + 40.0, panel.y + 90.0), None);
 }
 
 #[test]
@@ -120,24 +124,12 @@ fn clicking_outside_closes_the_panel() {
 }
 
 #[test]
-fn the_light_flows_while_in_use_then_rests() {
-    let mut menu = menu();
-    open(&mut menu);
-    assert!(run(&mut menu, 1.0));
-
-    assert!(!run(&mut menu, REST_AFTER));
-
-    menu.pointer_moved(10.0, 500.0);
-    assert!(menu.tick(0.0));
-}
-
-#[test]
 fn closing_ends_the_animation_and_leaves_only_the_button() {
     let mut menu = menu();
     let mut text = painter();
     let closed = paint(&menu, &mut text).len();
     open(&mut menu);
-    assert!(paint(&menu, &mut text).len() > closed + 200);
+    assert!(paint(&menu, &mut text).len() > closed + 100);
 
     menu.close();
     assert!(!run(&mut menu, 2.0));
@@ -162,11 +154,11 @@ fn the_menu_itself_has_no_glows_or_gradients() {
     let mut text = painter();
     open(&mut menu);
     let panel = menu.panel_rect();
-    menu.pointer_moved(panel.x + 60.0, panel.y + 100.0);
+    menu.pointer_moved(panel.x + 60.0, panel.y + 90.0);
     run(&mut menu, 0.5);
 
     // The frame and everything inside it; the dark shadow around is as wide
-    // as the panel and is left out.
+    // as the panel and is left out. Nothing dims the window around.
     let fancy: Vec<Quad> = paint(&menu, &mut text)
         .into_iter()
         .filter(|q| q.gradient.is_some() || (q.blur.is_some() && q.bounds.w < panel.w))
@@ -175,6 +167,22 @@ fn the_menu_itself_has_no_glows_or_gradients() {
         .collect();
 
     assert!(fancy.is_empty(), "{fancy:?}");
+    let dim = paint(&menu, &mut text);
+    assert!(dim.iter().all(|q| q.bounds.w < WIDTH));
+}
+
+#[test]
+fn the_menu_is_drawn_without_a_hue_but_for_its_switches() {
+    let mut menu = menu_of(vec![plugin("logger", "Off", false)]);
+    let mut text = painter();
+    open(&mut menu);
+
+    let colored: Vec<Quad> = paint(&menu, &mut text)
+        .into_iter()
+        .filter(|q| q.background.a > 0.0 && q.background.s > 0.0 && q.background.l < 0.9)
+        .collect();
+
+    assert!(colored.is_empty(), "{colored:?}");
 }
 
 #[test]
@@ -294,7 +302,7 @@ fn dump_menu_frames() {
         let row = |index: f32| {
             (
                 (panel.x + 150.0) * fit,
-                (panel.y + 108.0 + 56.0 * index) * fit,
+                (panel.y + 86.0 + 56.0 * index) * fit,
             )
         };
         let middle = |area: Rect| ((area.x + area.w / 2.0) * fit, (area.y + area.h / 2.0) * fit);
@@ -368,7 +376,7 @@ fn only_what_reacts_to_a_press_is_clickable() {
 
     open(&mut menu);
     let panel = menu.panel_rect();
-    assert!(menu.clickable(panel.x + 60.0, panel.y + 100.0));
+    assert!(menu.clickable(panel.x + 60.0, panel.y + 90.0));
     // Outside the panel a press only closes the menu.
     assert!(!menu.clickable(10.0, 500.0));
 }

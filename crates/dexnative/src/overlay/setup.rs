@@ -13,7 +13,6 @@ use crate::ui::panels::Panels;
 use crate::ui::popup::Popups;
 use crate::ui::slots::Slots;
 use crate::ui::text::TextPainter;
-use crate::ui::wave::player;
 use dexcore::scene::SlotPlace;
 use dexcore::{DexError, DexResult};
 use parking_lot::Mutex;
@@ -71,7 +70,6 @@ pub fn install(
         }
     }
 
-    player::prepare();
     STATE
         .set(Mutex::new(State {
             menu,

@@ -1,12 +1,14 @@
 //! Where everything of the menu sits, in logical pixels.
 
-use super::menu::{Menu, TITLE_BAR};
+use super::menu::Menu;
 use super::quad::Rect;
 
-pub(super) const PANEL_WIDTH: f32 = 480.0;
-pub(super) const HEADER: f32 = 80.0;
+pub(super) const PANEL_WIDTH: f32 = 360.0;
+pub(super) const HEADER: f32 = 60.0;
 pub(super) const ROW: f32 = 56.0;
-pub(super) const PADDING: f32 = 26.0;
+pub(super) const PADDING: f32 = 16.0;
+/// Least distance between the panel and the window's edges.
+const MARGIN: f32 = 12.0;
 /// Room kept between the title bar and what is shrunk to fit below it.
 pub(super) const TITLE_BAR_GAP: f32 = 12.0;
 /// Theme swatches: their size, the step between two and between two lines.
@@ -17,8 +19,8 @@ const SWATCH_LINE: f32 = 34.0;
 /// swatches, and the room its label takes.
 const TRAY_GAP: f32 = 10.0;
 const TRAY: f32 = 44.0;
-const TRAY_LABEL: f32 = 150.0;
-const BOTTOM: f32 = 14.0;
+const TRAY_LABEL: f32 = 100.0;
+const BOTTOM: f32 = 8.0;
 const BUTTON: Rect = Rect::new(0.0, 4.0, 88.0, 26.0);
 /// Room left for Discord's inbox, help and caption buttons, and for the same
 /// gap before inbox as there is between it and help.
@@ -38,11 +40,18 @@ impl Menu {
         Self::button_in(self.view.0)
     }
 
+    /// Where the panel begins: right under the button.
+    fn under_button(&self) -> f32 {
+        let button = self.button_rect();
+        button.y + button.h
+    }
+
     /// How much the panel is shrunk to fit a window too low for it. The panel
     /// and everything on it is laid out before shrinking: a point of the window
     /// is that point divided by this in the panel's terms.
     pub fn fit(&self) -> f32 {
-        ((self.view.1 - TITLE_BAR - TITLE_BAR_GAP) / self.panel_height()).clamp(0.1, 1.0)
+        let room = self.view.1 - self.under_button() - MARGIN;
+        (room / self.panel_height()).clamp(0.1, 1.0)
     }
 
     /// The pointer in the panel's terms.
@@ -68,28 +77,29 @@ impl Menu {
         height.max(HEADER + self.pages_height() + BOTTOM)
     }
 
-    /// Where the open panel rests, in the middle of the window.
+    /// Where the open panel rests: under its button and centred on it, unless
+    /// that would take it closer than [`MARGIN`] to an edge of the window.
     pub fn panel_rect(&self) -> Rect {
         let fit = self.fit();
-        let height = self.panel_height();
-        let (wide, high) = (self.view.0 / fit, self.view.1 / fit);
-        let width = PANEL_WIDTH.min(wide - 32.0);
-        // A longer page reaches further down, so its top and its back button
-        // stay where they were, unless the window ends first.
-        let top = ((high - self.settled_height()) / 2.0).min(high - height - 6.0 / fit);
+        let button = self.button_rect();
+        let width = PANEL_WIDTH.min((self.view.0 - 2.0 * MARGIN) / fit);
+        let shown = width * fit;
+        let x = (button.x + button.w / 2.0 - shown / 2.0)
+            .min(self.view.0 - MARGIN - shown)
+            .max(MARGIN);
         Rect::new(
-            ((wide - width) / 2.0).round(),
-            top.max((TITLE_BAR + 6.0) / fit).round(),
+            (x / fit).round(),
+            self.under_button() / fit,
             width,
-            height,
+            self.panel_height(),
         )
     }
 
     pub(super) fn row_rect(panel: Rect, index: usize) -> Rect {
         Rect::new(
-            panel.x + 14.0,
+            panel.x + 8.0,
             panel.y + HEADER + ROW * index as f32,
-            panel.w - 28.0,
+            panel.w - 16.0,
             ROW - 4.0,
         )
     }
@@ -97,9 +107,9 @@ impl Menu {
     /// Where the theme swatches' tray sits, below the plugin rows.
     pub(super) fn tray_rect(&self, panel: Rect) -> Rect {
         Rect::new(
-            panel.x + 14.0,
+            panel.x + 8.0,
             panel.y + HEADER + ROW * self.rows.len().max(1) as f32 + TRAY_GAP,
-            panel.w - 28.0,
+            panel.w - 16.0,
             self.tray_height(panel.w),
         )
     }

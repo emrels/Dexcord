@@ -182,7 +182,7 @@ fn the_menu_is_longer_only_while_the_page_shows() {
     menu.set_viewport(1280.0, 720.0);
     assert!((menu.fit() - 1.0).abs() < f32::EPSILON);
     let about = menu.panel_rect();
-    assert!(about.y >= 40.0 && about.y + about.h <= 720.0);
+    assert!(about.y >= 30.0 && about.y + about.h <= 720.0);
     let mut quads = Vec::new();
     menu.paint(&mut painter(), &mut quads);
     assert!(quads.len() > 100);
