@@ -4,14 +4,14 @@
 use crate::script_plugins::manifest;
 use dexplugin::manifest::LoadedPlugin;
 use dexplugin::runtime::{
-    Budget, Ceilings, PluginInstance, PluginRuntime, RuntimeOptions, SendChanges, SendDraft,
-    SendVerdict,
+    Blockable, Budget, Ceilings, PluginInstance, PluginRuntime, RuntimeOptions, SendChanges,
+    SendDraft, SendVerdict,
 };
 use std::time::Duration;
 
 /// A script plugin called `name`, started against `budget`.
 async fn start(budget: &Budget, name: &str, source: &str) -> dexcore::DexResult<PluginInstance> {
-    let mut manifest = manifest(r#""outgoing""#, "").unwrap();
+    let mut manifest = manifest(r#""outgoing", "block""#, "").unwrap();
     manifest.name = name.to_string();
     let plugin = LoadedPlugin {
         manifest,
@@ -89,9 +89,12 @@ async fn script_that_waited_is_heard_again_in_the_next_window() {
         window: Duration::from_millis(500),
         ..Ceilings::default()
     });
-    let mut plugin = start(&budget, "demo", &working(1)).await.unwrap();
+    let source = working(1).replacen("=> {", "=> { dx.block(\"typing\");", 1);
+    let mut plugin = start(&budget, "demo", &source).await.unwrap();
     send(&mut plugin).await;
     assert!(!plugin.takes_message_send());
+    // What it blocks stays blocked meanwhile.
+    assert!(plugin.waits() && plugin.blocks(Blockable::Typing));
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert!(plugin.takes_message_send());
 }

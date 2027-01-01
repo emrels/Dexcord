@@ -46,7 +46,7 @@
 // | `messages.read` | Read all your messages, direct ones too                  |
 // | `messages.keep` | Keep deleted messages on screen; with `messages.read`    |
 // | `block`         | Stop Discord from showing others that you are typing,    |
-// |                 | and from sending its usage statistics                    |
+// |                 | and from uploading usage statistics                      |
 // | `outgoing`      | Read, change or stop messages before you send them. It   |
 // |                 | can put what it has seen into them, so others could      |
 // |                 | receive it                                               |
@@ -129,8 +129,9 @@ export interface Dexcord {
 
 /**
  * What `dx.block` stops. `typing`: that the user is typing, which others see.
- * `analytics`: the usage statistics Discord uploads. Its crash reports are not
- * among them: `dexcli launch` turns those off itself.
+ * `analytics`: the usage statistics Discord uploads. What it reports over its
+ * Gateway connection, such as session time, is not among them, nor are its
+ * crash reports: `dexcli launch` turns those off itself.
  */
 export type Blockable = "typing" | "analytics";
 

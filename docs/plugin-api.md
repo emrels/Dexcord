@@ -84,7 +84,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
 | `appearance` | low | change how Discord looks |
 | `interface` | low | add its own buttons and menus |
-| `block` | low | stop Discord from showing others that you are typing, and from sending its usage statistics |
+| `block` | low | stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `storage` | low | keep data on this computer |
 
 Two combinations are warned of: `storage` with `messages.read` or `outgoing` (it could keep copies of messages), and `appearance` with `interface` (it could imitate Discord's warnings).
@@ -168,11 +168,11 @@ export default (dx) => {
 | Name | What is not sent |
 |------|------------------|
 | `typing` | That you are typing, which others see (`POST` to a channel's `typing`) |
-| `analytics` | Discord's usage statistics (`POST` to `/science` and `/metrics`) |
+| `analytics` | The usage statistics Discord uploads (`POST` to `/science` and `/metrics`) |
 
-Dexcord answers such a request itself with `204`, as Discord's server does, and nothing of it leaves the computer. It stays blocked while any running plugin blocks it, also while that plugin is over its share of time, and until `remove()` or the plugin stops; one left stopped after failures blocks nothing. The plugin is not told what was stopped, and no other plugin sees the request. A plugin has at most 16 blocks at once, and any other name throws.
+Dexcord answers such a request itself with an empty `204`, and nothing of it leaves the computer. It stays blocked while any running plugin blocks it, also while that plugin is over its share of time, and until `remove()` or the plugin stops; one left stopped after failures blocks nothing. The plugin is not told what was stopped, and no other plugin sees the request. A plugin has at most 16 blocks at once, and any other name throws.
 
-What Discord reports over its Gateway connection, such as the time a session was in use, is not part of `analytics`. Neither are crash reports: they go to another host, which Dexcord does not open, and `dexcli launch` turns them off unless `privacy.block_crash_reports` is `false`.
+No upload to `/metrics` has been seen from Phoenix yet. What Discord reports over its Gateway connection, such as the time a session was in use, is not part of `analytics`. Neither are crash reports: they go to another host, which Dexcord does not open, and `dexcli launch` turns them off unless `privacy.block_crash_reports` is `false`.
 
 #### Timers
 

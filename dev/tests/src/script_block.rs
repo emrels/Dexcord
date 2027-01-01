@@ -3,7 +3,9 @@
 //! `DEXCORD_JS_ENGINE=<path> cargo test -- --ignored script_`
 
 use crate::dexproxy::{discord_override, read_http_response, TestProxy, TEST_TIMEOUT};
+use crate::plugin_privacy::{component, interceptor, SEEN};
 use crate::script_plugins::start;
+use dexplugin::capability::Capability;
 use dexplugin::runtime::{Blockable, GATEWAY_MESSAGE_EXPORT};
 use dexproxy::{PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction};
 use std::sync::Arc;
@@ -93,9 +95,76 @@ async fn script_cannot_block_without_the_permission_or_by_address() {
         r#"dx.block("/api/v9/science")"#,
         "dx.block()",
         r#"for (let n = 0; n < 17; n++) dx.block("typing")"#,
+        // Blocking gives no sight of messages.
+        r#"dx.on("messageSend", () => {})"#,
     ] {
         let source = format!("export default (dx) => {{ {bad}; }};");
         assert!(start(r#""block""#, &source).await.is_err(), "{bad}");
+    }
+    let most = r#"export default (dx) => {
+        for (let n = 0; n < 15; n++) dx.block("typing");
+        dx.block("typing").remove();
+        dx.block("analytics");
+    };"#;
+    assert!(start(r#""block""#, most).await.is_ok());
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_that_goes_blocks_nothing_more() {
+    let request = || RestRequest {
+        method: "POST".into(),
+        uri: TYPING.into(),
+        host: "discord.com".into(),
+        headers: http::HeaderMap::new(),
+        body: Vec::new(),
+    };
+    let mut interceptor = PluginProxyInterceptor::new();
+    interceptor.add_plugin(start(r#""block""#, BOTH).await.unwrap());
+    let before = interceptor.on_rest_request(request()).await;
+    assert!(matches!(before, RestRequestAction::Respond(_)));
+    interceptor.sync(Vec::new()).await.unwrap();
+    let after = interceptor.on_rest_request(request()).await;
+    assert!(!matches!(after, RestRequestAction::Respond(_)));
+
+    let stops = r#"export default (dx) => { dx.block("typing"); dx.on("stop", () => {}); };"#;
+    let mut plugin = start(r#""block""#, stops).await.unwrap();
+    assert!(plugin.blocks(Blockable::Typing));
+    plugin.stop().await.unwrap();
+    assert!(!plugin.blocks(Blockable::Typing));
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_block_hides_the_request_from_plugins_before_it() {
+    // Changes the first request it is shown, and no later one.
+    let first = format!(
+        "(i32.store (i32.const 0) (i32.const 1024))
+         (i32.store (i32.const 4) (i32.mul (i32.eqz (i32.load (i32.const 8))) (i32.const {})))
+         (i32.store (i32.const 8) (i32.const 1))
+         (i32.const 0)",
+        SEEN.len()
+    );
+    let wat = component("on-rest-request", &["json"], SEEN, &first);
+    for (blocking, changed) in [(true, true), (false, false)] {
+        let mut probe = interceptor(Capability::Rest, &wat).await;
+        if blocking {
+            probe.add_plugin(start(r#""block""#, BOTH).await.unwrap());
+        }
+        let mut last = Vec::new();
+        for uri in [TYPING, "/api/v9/channels/7"] {
+            let request = RestRequest {
+                method: "POST".into(),
+                uri: uri.into(),
+                host: "discord.com".into(),
+                headers: http::HeaderMap::new(),
+                body: b"own".to_vec(),
+            };
+            if let RestRequestAction::Modify(out) = probe.on_rest_request(request).await {
+                last = out.body;
+            }
+        }
+        assert_eq!(last != b"own", changed, "blocking: {blocking}");
     }
 }
 

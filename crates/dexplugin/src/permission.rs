@@ -96,7 +96,7 @@ pub const PERMISSIONS: &[Entry] = &[
         permission: Permission::Block,
         name: "block",
         risk: RiskLevel::Low,
-        tells: "stop Discord from showing others that you are typing, and from sending its usage statistics",
+        tells: "stop Discord from showing others that you are typing, and from uploading usage statistics",
         capability: Some(Capability::Rest),
     },
     Entry {

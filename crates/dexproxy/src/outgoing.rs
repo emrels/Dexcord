@@ -180,7 +180,7 @@ pub(crate) fn blockable(req: &RestRequest) -> Option<Blockable> {
     }
 }
 
-/// What Discord's server answers to a request of [`blockable`].
+/// What Discord is told of a blocked request: that it arrived.
 pub(crate) fn blocked() -> RestResponse {
     RestResponse {
         status: 204,

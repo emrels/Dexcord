@@ -1,4 +1,4 @@
-// Others do not see the user typing, and Discord's usage statistics stay here.
+// Others do not see the user typing, and Discord's usage statistics are not uploaded.
 // Permissions: block. Setting: `typing`, a boolean.
 import type { Plugin } from "dexcord";
 
