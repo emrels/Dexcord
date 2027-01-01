@@ -206,7 +206,8 @@ export interface MessageDraft {
   /**
    * The files going with a new message, in order. A name can be changed; no
    * file can be added or removed. A name that is a path, empty or over 255
-   * characters is not used.
+   * characters is not used, and a spoiler stays one (`SPOILER_` is put back).
+   * Discord may have learnt the first name while the file was uploaded.
    */
   readonly attachments: readonly { name: string }[];
   /**

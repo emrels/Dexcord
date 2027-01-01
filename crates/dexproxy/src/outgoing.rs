@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 const SILENT: u64 = 1 << 12;
 /// The longest file name put in the place of another, in characters.
 const NAME: usize = 255;
+/// How the name of a file marked as a spoiler starts.
+const SPOILER: &str = "SPOILER_";
 
 /// A message on its way out.
 pub(crate) struct Draft {
@@ -105,13 +107,26 @@ impl Draft {
             if let (Some(names), Some(files)) = (changes.names, message.get_mut("attachments")) {
                 let files = files.as_array_mut().into_iter().flatten();
                 for (file, name) in files.zip(names) {
-                    if is_file_name(&name) {
-                        file["filename"] = Value::String(name);
-                    }
+                    rename(file, name);
                 }
             }
         }
         req.body = self.body.to_string().into_bytes();
+    }
+}
+
+/// Give `file` the name `name`, unless that is no file name.
+fn rename(file: &mut Value, mut name: String) {
+    if !is_file_name(&name) {
+        return;
+    }
+    // Discord hides such a file until it is clicked, which the user chose.
+    let old = file["filename"].as_str().unwrap_or_default();
+    if old.starts_with(SPOILER) && !name.starts_with(SPOILER) {
+        name.insert_str(0, SPOILER);
+    }
+    if is_file_name(&name) {
+        file["filename"] = Value::String(name);
     }
 }
 

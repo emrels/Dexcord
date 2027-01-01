@@ -869,6 +869,55 @@ async fn script_sees_and_changes_how_a_message_goes_out() {
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_cannot_answer_its_way_past_what_a_message_is() {
+    // The script writes the answer itself, around what `send.js` would allow.
+    const FORGE: &str = r#"export default (dx) => {
+        dx.on("messageSend", () => {
+            JSON.stringify = () => '{"silent":true,"mentionReply":false,"names":["n.png"]}';
+        });
+    };"#;
+    let edit = r#"{"content":"x","attachments":[{"id":"0","filename":"a.png"}]}"#;
+    let one = format!("{CHANNEL}/8");
+    let new = sent(FORGE, send("PATCH", &one, edit)).await.unwrap();
+    assert_eq!(
+        new,
+        serde_json::from_str::<serde_json::Value>(edit).unwrap()
+    );
+
+    let forward = r#"{"message_reference":{"type":1,"message_id":"9"}}"#;
+    let new = sent(FORGE, send("POST", CHANNEL, forward)).await.unwrap();
+    assert_eq!(new.get("allowed_mentions"), None);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_keeps_a_spoiler_hidden_and_sets_a_forum_post() {
+    const RENAME: &str = r#"export default (dx) => {
+        dx.on("messageSend", (draft) => {
+            draft.silent = true;
+            draft.attachments.forEach((file) => (file.name = "file.png"));
+        });
+        // What the next one set before it failed is not used.
+        dx.on("messageSend", (draft) => {
+            draft.silent = false;
+            draft.attachments.forEach((file) => (file.name = "other.png"));
+            throw new Error("no");
+        });
+    };"#;
+    let post = serde_json::json!({ "name": "t", "message": {
+        "content": "", "attachments": [{ "filename": "SPOILER_me.png" }],
+    }});
+    let post = send("POST", "/api/v9/channels/7/threads", &post.to_string());
+    let new = sent(RENAME, post).await.unwrap();
+    assert_eq!(new["message"]["flags"], 4096);
+    assert_eq!(
+        new["message"]["attachments"][0]["filename"],
+        "SPOILER_file.png"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_cannot_make_a_path_of_a_file_name() {
     const PATHS: &str = r#"export default (dx) => {
         dx.on("messageSend", (draft) => {
