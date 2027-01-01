@@ -4,7 +4,7 @@ use clap::Subcommand;
 use dexcli::{
     accept_plugin, check_plugin, download_client, file_hash, info_lines, matches_search,
     new_plugin, open_plugin_loader, pack_plugin, prepare_rollback, print_updates, replace_plugin,
-    state_word, uninstall_plugin, PendingUpdate, Source,
+    set_aside_folder, state_word, uninstall_plugin, PendingUpdate, Source,
 };
 use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
@@ -239,6 +239,7 @@ async fn installed(command: PluginCommands) -> DexResult<()> {
             {
                 Ok(manifest) => {
                     println!("Installed plugin '{}' v{}", manifest.name, manifest.version);
+                    print_set_aside(&manifest.name);
                     accept(&loader, &manifest)?;
                 }
                 Err(e) => println!("Not installed: {e}"),
@@ -285,6 +286,16 @@ async fn locate(source: &str, sha256: Option<&str>) -> DexResult<Source> {
         .build()
         .map_err(|e| DexError::config(format!("Cannot fetch plugins: {e}")))?;
     Source::locate(&dexcore::data_dir(), &client, source, sha256).await
+}
+
+/// Say where what an installed plugin did not take over was put.
+fn print_set_aside(name: &str) {
+    if let Some(folder) = set_aside_folder(&dexcore::data_dir(), name) {
+        println!(
+            "Settings or data of another plugin of this name were set aside in {}",
+            folder.display()
+        );
+    }
 }
 
 /// Show what `manifest` asks for, and keep what the user says to it.

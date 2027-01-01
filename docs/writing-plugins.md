@@ -162,8 +162,11 @@ dexcli plugin pack word-swap
 This writes `word-swap-0.1.0.zip` and prints its SHA-256. Publish both, for
 instance on a release page.
 
-You can also sign it, so that an update somebody else made under your plugin's
-name is pointed out to the people who have yours. Make a key once, keep it to
+You can also sign it. An update signed with the same key keeps what the plugin
+stored, its settings and its permissions without a question, wherever it comes
+from, and one somebody else made under your plugin's name is pointed out. An
+unsigned one is taken for the same plugin only from the same file, address or
+GitHub repository; otherwise the user is asked. Make a key once, keep it to
 yourself, and pack with it:
 
 ```powershell

@@ -9,8 +9,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use tracing::warn;
+use uuid::Uuid;
 
 const FILE: &str = "storage.json";
+/// Marks whose the storage in a folder is: changed whenever it passes to another
+/// plugin, so that an instance still running of the one before does not reach
+/// it.
+const HOLDER: &str = "storage.holder";
 /// Longest name of a stored value, in bytes.
 const MAX_KEY: usize = 128;
 /// Most one plugin may keep, as the size of its file.
@@ -19,11 +24,31 @@ const MAX_BYTES: usize = 256 * 1024;
 /// Whether a file of this name in a plugin's folder holds what it stored. Such
 /// a file changes as the plugin runs and is no reason to load the plugin again.
 pub fn is_storage_file(name: &OsStr) -> bool {
-    // The last two are a damaged file set aside and a write under way. In any
-    // case of letters: to Windows it is the same file.
-    [FILE, "storage.json.bak", "storage.tmp"]
+    // Then a damaged file set aside, a write under way and the holder's mark.
+    // In any case of letters: to Windows it is the same file.
+    [FILE, "storage.json.bak", "storage.tmp", HOLDER]
         .iter()
         .any(|file| name.eq_ignore_ascii_case(file))
+}
+
+/// Mark the storage in `folder` as passing to another plugin. Returns the mark
+/// it had, for [`restore_holder`].
+pub fn change_holder(folder: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let before = holder_of(folder);
+    std::fs::write(folder.join(HOLDER), Uuid::new_v4().to_string())?;
+    Ok(before)
+}
+
+/// Take back a [`change_holder`], where the storage did not pass on after all.
+pub fn restore_holder(folder: &Path, before: Option<&[u8]>) -> std::io::Result<()> {
+    match before {
+        Some(mark) => std::fs::write(folder.join(HOLDER), mark),
+        None => std::fs::remove_file(folder.join(HOLDER)),
+    }
+}
+
+fn holder_of(folder: &Path) -> Option<Vec<u8>> {
+    std::fs::read(folder.join(HOLDER)).ok()
 }
 
 #[derive(Debug, Default)]
@@ -36,6 +61,10 @@ struct Kept {
     /// The file was there when last read or written.
     on_disk: bool,
     changed: bool,
+    /// The folder's mark when this was read.
+    holder: Option<Vec<u8>>,
+    /// The folder's storage is another plugin's now.
+    away: bool,
 }
 
 /// One plugin's storage. Clones are the same storage.
@@ -64,7 +93,14 @@ impl PluginStorages {
     pub(crate) fn open(&self, plugin: &str, folder: &Path) -> Storage {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(kept) = open.get(folder).and_then(Weak::upgrade) {
-            return Storage(kept);
+            let mark = kept
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .holder
+                .clone();
+            if !self.to_disk || mark == holder_of(folder) {
+                return Storage(kept);
+            }
         }
         let kept = if self.to_disk {
             Kept::read(plugin, folder.join(FILE))
@@ -80,6 +116,7 @@ impl PluginStorages {
 impl Kept {
     fn read(plugin: &str, file: PathBuf) -> Self {
         let plugin = plugin.to_string();
+        let holder = file.parent().and_then(holder_of);
         let text = match std::fs::read(&file) {
             Ok(text) => Some(text),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
@@ -113,6 +150,26 @@ impl Kept {
             file: Some(file),
             on_disk,
             changed: false,
+            holder,
+            away: false,
+        }
+    }
+
+    /// Forget what is held while the folder's storage is another plugin's, and
+    /// read it again should it come back.
+    fn follow_holder(&mut self) {
+        let Some(file) = &self.file else {
+            return;
+        };
+        let away = file.parent().and_then(holder_of) != self.holder;
+        if away == self.away {
+            return;
+        }
+        if away {
+            self.forget();
+            self.away = true;
+        } else {
+            *self = Self::read(&self.plugin, file.clone());
         }
     }
 
@@ -145,6 +202,7 @@ fn size(key: &str, value: &Value) -> usize {
 impl Storage {
     fn kept(&self) -> MutexGuard<'_, Kept> {
         let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        kept.follow_holder();
         kept.forget_if_removed();
         kept
     }
@@ -185,7 +243,7 @@ impl Storage {
     pub(crate) fn save(&self) {
         // Held while writing, so that two writers do not mix their files.
         let mut kept = self.kept();
-        if !kept.changed {
+        if !kept.changed || kept.away {
             return;
         }
         let Some(file) = &kept.file else {

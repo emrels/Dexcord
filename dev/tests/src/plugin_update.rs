@@ -1,6 +1,6 @@
 //! Replacing an installed plugin with another version, and going back.
 
-use dexcli::{install_plugin, open_plugin_loader, prepare_rollback, prepare_update};
+use dexcli::{install_plugin, open_plugin_loader, prepare_rollback, prepare_update, PendingUpdate};
 use dexplugin::grant::{Grant, Grants};
 use dexplugin::permission::Permission;
 use dexplugin::record::InstallRecords;
@@ -54,6 +54,15 @@ fn version(data: &Path) -> String {
         .version
 }
 
+/// A version from another folder that the user says is the installed plugin:
+/// it is not signed, so nothing else shows it.
+fn vouched(data: &Path, from: &Path) -> PendingUpdate {
+    let mut update = prepare_update(data, from).unwrap().unwrap();
+    assert!(update.may_be_another());
+    update.is_the_same();
+    update
+}
+
 #[test]
 fn an_update_replaces_the_files_and_keeps_what_was_stored() {
     let data = tempfile::tempdir().unwrap();
@@ -64,7 +73,7 @@ fn an_update_replaces_the_files_and_keeps_what_was_stored() {
 
     let new = source("1.1.0", STORAGE, "2;");
     std::fs::write(new.path().join("other.js"), "export const b = 2;").unwrap();
-    let update = prepare_update(data.path(), new.path()).unwrap().unwrap();
+    let update = vouched(data.path(), new.path());
     assert_eq!(update.replaced_version(), "1.0.0");
     assert_eq!(update.manifest().version, "1.1.0");
     // Nothing changes before it is applied.
@@ -139,7 +148,7 @@ fn an_update_that_needs_more_waits_for_an_answer() {
     let folder = installed(data.path(), &source("1.0.0", STORAGE, "1;"));
     let new = source("1.1.0", BOTH, "2;");
 
-    let update = prepare_update(data.path(), new.path()).unwrap().unwrap();
+    let update = vouched(data.path(), new.path());
     let refused = update.apply(None).unwrap_err().to_string();
     assert!(refused.contains("needs more"), "{refused}");
     assert!(read(folder.join("main.js")).contains("1;"));
@@ -158,8 +167,7 @@ fn what_an_update_no_longer_asks_for_is_no_longer_allowed() {
     let data = tempfile::tempdir().unwrap();
     installed(data.path(), &source("1.0.0", BOTH, "1;"));
     let new = source("1.1.0", STORAGE, "2;");
-    let update = prepare_update(data.path(), new.path()).unwrap().unwrap();
-    update.apply(None).unwrap();
+    vouched(data.path(), new.path()).apply(None).unwrap();
     assert_eq!(granted(data.path()).permissions, [Permission::Storage]);
 
     // So going back asks again.
@@ -176,8 +184,7 @@ fn a_rollback_brings_the_replaced_version_and_can_be_taken_back() {
     assert!(prepare_rollback(data.path(), "fresh").is_err());
 
     let new = source("1.1.0", STORAGE, "2;");
-    let update = prepare_update(data.path(), new.path()).unwrap().unwrap();
-    update.apply(None).unwrap();
+    vouched(data.path(), new.path()).apply(None).unwrap();
     std::fs::write(folder.join("storage.json"), "{\"later\":1}").unwrap();
 
     for (expected, code) in [("1.0.0", "1;"), ("1.1.0", "2;"), ("1.0.0", "1;")] {
@@ -271,8 +278,8 @@ fn the_user_is_asked_before_anything_changes() {
         assert!(said.contains("Replace it? [y/N] Nothing changed"), "{said}");
         assert!(old_code());
     }
-    // Yes to replacing it, no to what it asks for.
-    let said = conversation(data.path(), &new, "y\nn\n");
+    // Yes to replacing it and to its being the same, no to what it asks for.
+    let said = conversation(data.path(), &new, "y\ny\nn\n");
     assert!(
         said.contains("Needs more:  appearance") && said.contains("the installed version stays"),
         "{said}"
@@ -280,7 +287,7 @@ fn the_user_is_asked_before_anything_changes() {
     assert!(old_code());
     assert_eq!(granted(data.path()).permissions, [Permission::Storage]);
 
-    let said = conversation(data.path(), &new, "y\ny\n");
+    let said = conversation(data.path(), &new, "y\ny\ny\n");
     assert!(said.contains("Plugin 'fresh' is now v1.1.0"), "{said}");
     assert!(!old_code());
     assert_eq!(
@@ -295,7 +302,7 @@ fn a_new_optional_permission_stays_off_until_allowed() {
     installed(data.path(), &source("1.0.0", STORAGE, "1;"));
     let optional = "permissions = [\"storage\"]\noptional_permissions = [\"appearance\"]\n\
                     [reasons]\nstorage = \"To test\"\nappearance = \"To test\"\n";
-    let said = conversation(data.path(), &source("1.1.0", optional, "2;"), "y\n");
+    let said = conversation(data.path(), &source("1.1.0", optional, "2;"), "y\ny\n");
     assert!(
         said.contains("Off until you allow them: appearance"),
         "{said}"
@@ -307,7 +314,7 @@ fn a_new_optional_permission_stays_off_until_allowed() {
 fn a_plugin_never_accepted_is_asked_about_after_an_update() {
     let data = tempfile::tempdir().unwrap();
     install_plugin(data.path(), source("1.0.0", STORAGE, "1;").path()).unwrap();
-    let said = conversation(data.path(), &source("1.1.0", STORAGE, "2;"), "y\ny\n");
+    let said = conversation(data.path(), &source("1.1.0", STORAGE, "2;"), "y\ny\ny\n");
     assert!(said.contains("Accepted: plugin 'fresh' is on"), "{said}");
     assert_eq!(granted(data.path()).permissions, [Permission::Storage]);
 }

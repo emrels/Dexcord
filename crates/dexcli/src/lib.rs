@@ -6,6 +6,7 @@ mod download;
 mod injector;
 pub mod launch;
 mod plugin_check;
+mod plugin_identity;
 mod plugin_info;
 mod plugin_install;
 mod plugin_update;
@@ -26,6 +27,7 @@ pub use launch::{
     resolve_phoenix_executable, run_launch,
 };
 pub use plugin_check::{check_plugin, Checked};
+pub use plugin_identity::set_aside_folder;
 pub use plugin_info::{info_lines, matches_search};
 pub use plugin_install::{install_lines, install_plugin, pack_plugin, uninstall_plugin};
 pub use plugin_update::{

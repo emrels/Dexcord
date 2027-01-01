@@ -31,6 +31,11 @@ pub struct InstallRecord {
     /// The public key what was installed is signed with, if it is.
     #[serde(default)]
     pub signer: Option<String>,
+    /// Set where this version did not take over the settings, stored data and
+    /// grants held under its name: the folder under `plugin-set-aside/<name>/`
+    /// those went to.
+    #[serde(default)]
+    pub set_aside: Option<String>,
 }
 
 impl InstallRecord {
@@ -50,6 +55,7 @@ impl InstallRecord {
             optional_permissions: manifest.optional_permissions.clone(),
             capabilities: manifest.capabilities.clone(),
             signer: package::signer(&package::package_files(folder, manifest)?)?,
+            set_aside: None,
         })
     }
 
@@ -151,6 +157,14 @@ impl InstallRecords {
     pub fn new(data_dir: &Path) -> Self {
         Self {
             dir: data_dir.join("plugin-records"),
+        }
+    }
+
+    /// The records kept of uninstalled plugins, so that what is left of one
+    /// can be told to be another's.
+    pub fn of_removed(data_dir: &Path) -> Self {
+        Self {
+            dir: data_dir.join("plugin-removed-records"),
         }
     }
 

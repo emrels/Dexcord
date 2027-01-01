@@ -11,6 +11,7 @@ use dexplugin::runtime::{
     Blockable, PluginInstance, PluginRuntime, RuntimeOptions, GATEWAY_MESSAGE_EXPORT,
 };
 use dexplugin::storage::PluginStorages;
+use dexplugin::storage::{change_holder, restore_holder};
 use dexproxy::{PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction};
 
 pub(crate) fn manifest(permissions: &str, rest: &str) -> dexcore::DexResult<PluginManifest> {
@@ -1072,6 +1073,41 @@ async fn script_storage_of_an_uninstalled_plugin_is_not_written_again() {
         .await
         .unwrap();
     assert_eq!(marked(&again), [Target::Element("run-1".to_string())]);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_storage_that_passed_to_another_plugin_is_out_of_reach() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("storage.json");
+    let storages = PluginStorages::on_disk();
+    let start = || start_storing(&storages, dir.path(), COUNTING, COUNT);
+    let mut first = start().await.unwrap();
+    let stored = std::fs::read_to_string(&file).unwrap();
+
+    // It passes to another plugin while the first still runs, which then finds
+    // a file that is not its own.
+    let before = change_holder(dir.path()).unwrap();
+    std::fs::write(&file, r#"{"runs":40}"#).unwrap();
+    first.on_gateway_message("s2c", &delete("7")).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"runs":40}"#);
+
+    // The one that comes in its place reads that file and shares nothing.
+    let second = start().await.unwrap();
+    assert_eq!(marked(&second), [Target::Element("run-41".to_string())]);
+    first.on_gateway_message("s2c", &delete("8")).await.unwrap();
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(!written.contains("last"), "{written}");
+    drop(second);
+
+    // Where it did not pass on after all, the first has its own again.
+    restore_holder(dir.path(), before.as_deref()).unwrap();
+    std::fs::write(&file, &stored).unwrap();
+    first.on_gateway_message("s2c", &delete("9")).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        r#"{"last":{"id":"9"},"runs":1}"#
+    );
 }
 
 #[tokio::test]
