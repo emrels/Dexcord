@@ -11,13 +11,21 @@ use futures_util::{SinkExt, StreamExt};
 use http::{HeaderMap, HeaderName, HeaderValue};
 use rustls::pki_types::ServerName;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::handshake::client::generate_key;
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
+
+/// How often a connection whose stream is not unpacked is checked for a plugin
+/// that now wants it.
+const READER_CHECK: Duration = Duration::from_secs(1);
+/// Discord's close code for "unknown error": the client connects again.
+const CONNECT_AGAIN: u16 = 4000;
 
 /// Handle an incoming Gateway WebSocket connection over MITM TLS.
 pub async fn handle_gateway_connection<S>(
@@ -135,12 +143,30 @@ where
     } else {
         None
     };
+    // So a plugin switched on later, which would see nothing of a stream left
+    // packed, needs a new connection.
+    let left_packed = compressed.is_none() && ServerStream::for_uri(&captured_uri)?.is_some();
+    let mut reader_check = tokio::time::interval(READER_CHECK);
 
     let (mut client_tx, mut client_rx) = client_ws.split();
     let (mut upstream_tx, mut upstream_rx) = upstream_ws.split();
 
     loop {
         tokio::select! {
+            _ = reader_check.tick(), if left_packed => {
+                if interceptor.reads_server_messages().await {
+                    info!("A plugin reads messages now: closing the Gateway connection for the client to resume");
+                    let _ = client_tx
+                        .send(Message::Close(Some(CloseFrame {
+                            code: CONNECT_AGAIN.into(),
+                            reason: "".into(),
+                        })))
+                        .await;
+                    // Upstream is dropped with no close frame, which would end
+                    // the session the client is to resume.
+                    break;
+                }
+            }
             next_client = client_rx.next() => {
                 match next_client {
                     Some(Ok(msg)) => {
