@@ -33,6 +33,8 @@ pub fn add_shortcut(folder: &Path, program: &Path) -> DexResult<PathBuf> {
     let status =
         Command::new(Path::new(&system).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            // A terminal of PowerShell 7 would point this one at its modules.
+            .env_remove("PSModulePath")
             .env("DEXCORD_LINK", &link)
             .env("DEXCORD_PROGRAM", program)
             .env("DEXCORD_WINDOW", MINIMIZED)
