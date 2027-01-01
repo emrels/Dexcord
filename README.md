@@ -49,7 +49,7 @@ Dexcord is early-stage, and there is no download yet: you build it yourself.
 | Network layer (proxy) | Works on your computer between Discord and its servers |
 | Plugins | Work; the API is still small ([what is not there yet](docs/plugin-api.md#not-there-yet)) |
 | Menu, plugin buttons, style rules, themes | Work on Phoenix `2.0.102170` only; other versions are left untouched |
-| Command line | Partial: the certificate is added and removed by hand, `check` prints a fixed summary, and `install` is not needed (it pins one Discord version folder in the config, which stops `launch` working after Discord updates) |
+| Command line | Partial: `check` prints a fixed summary, and `install` is not needed (it pins one Discord version folder in the config, which stops `launch` working after Discord updates) |
 
 ## Install
 
@@ -75,22 +75,16 @@ cargo install wasm-tools --version 1.264.0 --locked
 powershell -ExecutionPolicy Bypass -File dev/build-js.ps1
 ```
 
-### 3. Trust the certificate (once)
-
-To run plugins, Dexcord reads Discord's traffic on your computer, so Windows has to trust a certificate that Dexcord makes for you. Start the proxy once to create it, wait until it says it is listening, and press `Ctrl+C`:
+### 3. Set up (once)
 
 ```powershell
-.\target\release\dexcli.exe proxy
+.\target\release\dexcli.exe setup
 ```
 
-Then add it for your Windows account; Windows asks you to confirm:
-
-```powershell
-Import-Certificate -FilePath "$env:APPDATA\dexcord\Dexcord\data\ca-cert.der" -CertStoreLocation Cert:\CurrentUser\Root
-```
+To run plugins, Dexcord reads Discord's traffic on your computer, so Windows has to trust a certificate. `setup` makes one for you alone, asks whether to trust it (Windows then asks you too) and offers to add Dexcord to the Start menu.
 
 > [!CAUTION]
-> This certificate can vouch for **any** website to your Windows account, and its key is a plain file in Dexcord's data folder: whoever copies that file can impersonate websites to you. [Remove the certificate](#removing-dexcord) when you stop using Dexcord. If you only want the menu and themes, skip this step and start with `launch --no-proxy`.
+> The certificate can vouch for Discord's servers only, but its key is a plain file in Dexcord's data folder: whoever copies that file can pose as Discord to you. A certificate made by an earlier Dexcord can vouch for **any** website; `setup` offers to replace it. [Remove Dexcord](#removing-dexcord) when you stop using it. If you only want the menu and themes, skip this step and start with `launch --no-proxy`.
 
 ### 4. Add a plugin and start
 
@@ -100,13 +94,13 @@ Import-Certificate -FilePath "$env:APPDATA\dexcord\Dexcord\data\ca-cert.der" -Ce
 
 `install` lists what the plugin asks for and asks you to accept it; answer `y` to switch it on. A plugin you have not answered about is also asked about inside Discord.
 
-Quit Discord completely (from the tray too), then:
+Quit Discord completely (from the tray too), then start **Dexcord** from the Start menu, or run:
 
 ```powershell
 .\target\release\dexcli.exe launch
 ```
 
-Discord opens with a **Dexcord** button in its title bar. Keep the terminal window open while you use it; `Ctrl+C` there stops both Dexcord and Discord.
+Discord opens with a **Dexcord** button in its title bar. Keep the terminal window open while you use it (the Start menu shortcut opens it minimized); `Ctrl+C` there stops both Dexcord and Discord.
 
 ## Everyday use
 
@@ -178,20 +172,14 @@ Add `--typescript` for TypeScript. To share it, `plugin pack my-plugin` writes a
 
 ## Removing Dexcord
 
-1. Quit Discord and close Dexcord. Discord started the usual way is unchanged. If you ever ran `dexcli install`, run `dexcli uninstall` too.
-2. Remove the certificate:
+1. Quit Discord and close Dexcord. Discord started the usual way is unchanged.
+2. Remove what Dexcord put on your computer: its certificate, the Start menu shortcut, every plugin and what it stored, themes, settings and logs. It lists them and asks once; Windows asks about the certificate.
 
    ```powershell
-   Get-ChildItem Cert:\CurrentUser\Root | Where-Object Subject -like '*Dexcord Proxy CA*' | Remove-Item
+   .\target\release\dexcli.exe uninstall --all
    ```
 
-3. Delete Dexcord's data: plugins, themes, settings and the certificate's key.
-
-   ```powershell
-   Remove-Item -Recurse -Force "$env:APPDATA\dexcord"
-   ```
-
-4. Delete the folder you cloned, and `%LOCALAPPDATA%\dexcord-build`, where the build script keeps the WASI SDK.
+3. Delete the folder you cloned, and `%LOCALAPPDATA%\dexcord-build`, where the build script keeps the WASI SDK.
 
 ## Safety and privacy
 

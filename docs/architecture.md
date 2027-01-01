@@ -48,7 +48,7 @@ Local proxy server that intercepts Discord's network traffic:
 - **Gateway interception**: WebSocket proxy for real-time events; plugin results preserve the original frame kind (text stays text; ping/pong payloads are base64 in the plugin ABI and decoded back to the same frame kind; close/frame handled separately). Credentials are withheld from plugins; see [What Plugins Never See](plugin-api.md#what-plugins-never-see)
 - **The server's compressed stream** (`zstd-stream`, `zlib-stream`) is one stream per connection. While a `gateway` plugin runs, the proxy unpacks it and packs it again (`compressed.rs`), showing plugins the message events; otherwise it passes through as it is. If it cannot be unpacked the connection is closed, and the client connects anew
 - **REST interception**: HTTPS proxy for API requests
-- **TLS termination**: Generates certificates on-the-fly for MITM; the CLI keeps the CA in the data directory so it can be trusted once
+- **TLS termination**: Generates certificates on-the-fly for MITM; the CLI keeps the CA in the data directory so it can be trusted once. A new CA carries name constraints for the intercepted domains and the server-authentication purpose, so it can vouch for nothing else
 - Runs as a separate process (safe, survives updates) and is started by `dexcli launch --no-native` when using safe mode
 - Covered by local mock upstream tests and real Phoenix validation (2026-12-16, Phoenix `2.0.101652`, proxy-only safe mode)
 
@@ -105,7 +105,9 @@ Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for r
 
 `dexcli install --native` copies `dexhost.dll` and a `.dexcord-native` marker file to the Discord directory and saves the Discord path to the config. It does not deploy `dwmapi.dll`, so nothing loads the DLL on a normal Discord start.
 
-`dexcli uninstall` removes `dexhost.dll` and the marker file and clears the saved Discord path. It does not remove the CA certificate or plugin data. `dexcli plugin uninstall` removes the plugin's folder, what it stored and the version kept from before an update, not its settings.
+`dexcli setup` (`setup.rs`) makes the CA if there is none, adds it to the current user's root store after a yes (`trust.rs`, the Windows certificate API; Windows asks too), offers to replace an unconstrained CA of an earlier version and to remove Dexcord CAs it does not use, and offers a Start menu shortcut that runs `launch` minimized (`shortcut.rs`).
+
+`dexcli uninstall` removes `dexhost.dll` and the marker file and clears the saved Discord path. It does not remove the CA certificate or plugin data; `uninstall --all` removes those too, with the shortcut and the config, after listing them and asking once. `dexcli plugin uninstall` removes the plugin's folder, what it stored and the version kept from before an update, not its settings.
 
 See [Manual Testing](contributing.md#manual-testing) for commands and [README Status](../README.md#status) for current limits.
 
@@ -195,7 +197,7 @@ Dexcord will install:
 - `dexhost.dll` - Native injection DLL
 - Plugin WASM files in `%APPDATA%\dexcord\Dexcord\data\plugins\`
 
-Setting up and removing Dexcord in one step is not implemented yet; `dexcli install`/`uninstall` cover only part of this (see [dexcli](#dexcli)).
+`dexcli setup` prepares a computer in one step and `dexcli uninstall --all` removes what it and later use put there, all but the program itself (see [dexcli](#dexcli)).
 
 ## Safe Mode
 

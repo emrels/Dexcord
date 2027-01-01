@@ -20,6 +20,8 @@ mod dexcli_plugin_check;
 mod dexcli_plugin_info;
 mod dexcli_plugins;
 #[cfg(test)]
+mod dexcli_setup;
+#[cfg(test)]
 mod dexcli_updates;
 #[cfg(test)]
 mod dexcore;
@@ -60,6 +62,8 @@ mod dexnative_titlebar;
 mod dexplugin_runtime;
 #[cfg(test)]
 mod dexproxy;
+#[cfg(test)]
+mod dexproxy_ca;
 #[cfg(test)]
 mod error;
 #[cfg(test)]

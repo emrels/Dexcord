@@ -4,9 +4,9 @@ mod command;
 
 use clap::{Parser, Subcommand};
 use command::plugin::PluginCommands;
-use dexcli::{launch, run_launch};
+use dexcli::{launch, run_launch, show_error};
 use dexcore::{init_logging, DexConfig, DexResult};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tracing::error;
 
 #[derive(Parser)]
@@ -28,6 +28,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Make the certificate, ask to trust it and add a Start menu shortcut
+    Setup,
+
     /// Install Dexcord (proxy + optional native)
     Install {
         /// Discord installation path
@@ -44,6 +47,11 @@ enum Commands {
         /// Discord installation path
         #[arg(short, long)]
         discord_path: Option<PathBuf>,
+
+        /// Also remove the certificate, the shortcut, every plugin and all
+        /// settings
+        #[arg(long)]
+        all: bool,
     },
 
     /// Run proxy server
@@ -79,6 +87,10 @@ enum Commands {
         /// Disable plugin loading (minimal safe mode)
         #[arg(long)]
         no_plugins: bool,
+
+        /// Say in a window why Discord could not be started
+        #[arg(long)]
+        show_errors: bool,
     },
 
     /// Plugin management
@@ -109,45 +121,63 @@ async fn main() -> DexResult<()> {
         // TODO: Set log level to debug via tracing subscriber
     }
 
-    // Load config
     let config_path = cli
         .config
         .unwrap_or_else(|| dexcore::config_dir().join("config.toml"));
-    let config = DexConfig::load_or_default(&config_path)?;
+    // The shortcut's window is not looked at.
+    let shown = matches!(
+        cli.command,
+        Commands::Launch {
+            show_errors: true,
+            ..
+        }
+    );
+    let result = match DexConfig::load_or_default(&config_path) {
+        Ok(config) => run(cli.command, &config_path, &config).await,
+        Err(e) => Err(e),
+    };
 
-    let result = match cli.command {
+    if let Err(e) = &result {
+        error!("Command failed: {}", e);
+        if shown {
+            show_error(e);
+        }
+    }
+
+    result
+}
+
+async fn run(command: Commands, config_path: &Path, config: &DexConfig) -> DexResult<()> {
+    match command {
         Commands::Install {
             discord_path,
             native,
-        } => command::install::install(discord_path, native, &config).await,
-        Commands::Uninstall { discord_path } => {
-            command::install::uninstall(discord_path, &config).await
-        }
+        } => command::install::install(discord_path, native, config).await,
+        Commands::Setup => command::setup::set_up(config).await,
+        Commands::Uninstall { discord_path, all } => match all {
+            true => command::setup::remove_all(discord_path, config),
+            false => command::install::uninstall(discord_path, config).await,
+        },
         Commands::Proxy {
             port,
             bind,
             no_plugins,
-        } => command::proxy::run(port, bind, no_plugins, &config).await,
+        } => command::proxy::run(port, bind, no_plugins, config).await,
         Commands::Launch {
             discord_path,
             no_native,
             no_proxy,
             no_plugins,
+            show_errors: _,
         } => {
             if no_proxy {
-                launch::launch_menu_only(discord_path, &config).await
+                launch::launch_menu_only(discord_path, config).await
             } else {
-                run_launch(discord_path, no_native, no_plugins, &config_path, &config).await
+                run_launch(discord_path, no_native, no_plugins, config_path, config).await
             }
         }
         Commands::Plugin { command } => command::plugin::run(command).await,
-        Commands::Check { discord_path } => command::status::check(discord_path, &config).await,
-        Commands::Status => command::status::status(&config).await,
-    };
-
-    if let Err(e) = &result {
-        error!("Command failed: {}", e);
+        Commands::Check { discord_path } => command::status::check(discord_path, config).await,
+        Commands::Status => command::status::status(config).await,
     }
-
-    result
 }

@@ -24,7 +24,9 @@ use rustls::crypto::ring::default_provider as ring_default_provider;
 const MAX_CONNECTIONS: usize = 1000;
 const MAX_CONNECT_HEAD_BYTES: usize = 16 * 1024;
 
-const DEFAULT_INTERCEPT_SUFFIXES: &[&str] = &[
+/// The domains whose traffic is read, and the only ones a new certificate
+/// authority may vouch for.
+pub(crate) const DEFAULT_INTERCEPT_SUFFIXES: &[&str] = &[
     "discord.com",
     "discord.gg",
     "discordapp.com",
