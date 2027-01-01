@@ -9,6 +9,7 @@ use dexcli::{
 use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{printable, PluginManifest};
+use dexplugin::package;
 use dexplugin::record::changed_since_install;
 use std::path::{Path, PathBuf};
 
@@ -74,7 +75,13 @@ pub(crate) enum PluginCommands {
         /// The file to write; <name>-<version>.zip here if not given
         #[arg(long)]
         output: Option<PathBuf>,
+        /// Sign it with a key made by `keygen`
+        #[arg(long)]
+        key: Option<PathBuf>,
     },
+
+    /// Make a key to sign your plugins with, in a new file only you should see
+    Keygen { file: PathBuf },
 
     /// Uninstall a plugin
     Uninstall { name: String },
@@ -112,8 +119,19 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             check(&folder).await;
             Ok(())
         }
-        PluginCommands::Pack { folder, output } => {
-            let written = pack_plugin(&folder, output.as_deref())?;
+        PluginCommands::Keygen { file } => {
+            let fingerprint = package::generate_key(&file)?;
+            println!("Wrote a signing key to {}", file.display());
+            println!("Keep it to yourself, and out of your plugins' folders.");
+            println!("Fingerprint: {fingerprint}");
+            Ok(())
+        }
+        PluginCommands::Pack {
+            folder,
+            output,
+            key,
+        } => {
+            let written = pack_plugin(&folder, output.as_deref(), key.as_deref())?;
             println!("Wrote {}", written.display());
             println!("SHA-256: {}", file_hash(&written)?);
             Ok(())
@@ -142,8 +160,10 @@ async fn installed(command: PluginCommands) -> DexResult<()> {
     let loader = open_plugin_loader(&dexcore::data_dir())?;
 
     match command {
-        PluginCommands::New { .. } | PluginCommands::Check { .. } | PluginCommands::Pack { .. } => {
-        }
+        PluginCommands::New { .. }
+        | PluginCommands::Check { .. }
+        | PluginCommands::Keygen { .. }
+        | PluginCommands::Pack { .. } => {}
         PluginCommands::List { search } => {
             let mut plugins = loader.plugins();
             plugins.sort_by(|a, b| a.name.cmp(&b.name));

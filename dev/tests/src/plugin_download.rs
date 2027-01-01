@@ -97,7 +97,7 @@ fn archive(version: &str) -> (Vec<u8>, String) {
     std::fs::write(folder.path().join("main.js"), "export default () => {};").unwrap();
     let out = tempfile::tempdir().unwrap();
     let file = out.path().join("fresh.zip");
-    pack_plugin(folder.path(), Some(&file)).unwrap();
+    pack_plugin(folder.path(), Some(&file), None).unwrap();
     (std::fs::read(&file).unwrap(), file_hash(&file).unwrap())
 }
 

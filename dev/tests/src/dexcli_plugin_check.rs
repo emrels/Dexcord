@@ -196,7 +196,7 @@ async fn script_the_plugin_of_the_guide_checks_packs_installs_and_swaps() {
     assert_eq!(without_size(&printed), without_size(&shown));
 
     let zip = dir.path().join("word-swap-0.1.0.zip");
-    pack_plugin(&plugin, Some(&zip)).unwrap();
+    pack_plugin(&plugin, Some(&zip), None).unwrap();
     let data = dir.path().join("data");
     install_plugin(&data, &zip).unwrap();
     let loader = open_plugin_loader(&data).unwrap();

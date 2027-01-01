@@ -28,6 +28,9 @@ pub struct InstallRecord {
     #[serde(default)]
     pub optional_permissions: Vec<Permission>,
     pub capabilities: Vec<Capability>,
+    /// The public key what was installed is signed with, if it is.
+    #[serde(default)]
+    pub signer: Option<String>,
 }
 
 impl InstallRecord {
@@ -46,6 +49,7 @@ impl InstallRecord {
             permissions: manifest.permissions.clone(),
             optional_permissions: manifest.optional_permissions.clone(),
             capabilities: manifest.capabilities.clone(),
+            signer: package::signer(&package::package_files(folder, manifest)?)?,
         })
     }
 
@@ -71,13 +75,18 @@ pub fn install_facts(
         "no"
     };
     let source = printable(&record.source);
-    Ok(vec![
+    let mut facts = vec![
         (
             "Installed",
             format!("{} from {source}", day(record.installed)),
         ),
         ("Changed", changed.to_string()),
-    ])
+    ];
+    if let Some(key) = &record.signer {
+        let key = package::fingerprint(key);
+        facts.push(("Signed", format!("with the key {key}")));
+    }
+    Ok(facts)
 }
 
 /// Whether `plugin` is where `install` put it and is no longer what was

@@ -3,6 +3,7 @@
 //! one Windows reads as something else.
 
 mod archive;
+mod signature;
 
 use crate::manifest::{disturbs, printable, resolve_code_path, PluginManifest};
 use crate::storage::is_storage_file;
@@ -11,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub use archive::{pack, unpack, MAX_ARCHIVE_BYTES, MAX_ENTRIES};
+pub use signature::{fingerprint, generate_key, signer, SIGNATURE_FILE};
 
 /// What a plugin's folder may say of it beside its code.
 const DOCUMENTS: [&str; 4] = ["README.md", "LICENSE", "LICENSE.md", "LICENSE.txt"];
@@ -112,12 +114,13 @@ fn is_packaged(path: &str) -> bool {
             || folders.is_none()
                 && (name == "dexcord-plugin.toml"
                     || name == "plugin.wasm"
+                    || name == SIGNATURE_FILE
                     || DOCUMENTS.contains(&name)))
 }
 
 /// The files the plugin of `manifest` in `folder` is made of, each by its path
-/// in a package and where it is now: the manifest, the code, and its README,
-/// license and icon. Nothing else of the folder is part of it.
+/// in a package and where it is now: the manifest, the code, its README,
+/// license and icon, and its signature. Nothing else of the folder is part of it.
 pub fn package_files(
     folder: &Path,
     manifest: &PluginManifest,
@@ -143,7 +146,7 @@ pub fn package_files(
         }
         None => files.push(("plugin.wasm".to_string(), code)),
     }
-    for name in DOCUMENTS {
+    for name in DOCUMENTS.into_iter().chain([SIGNATURE_FILE]) {
         let path = folder.join(name);
         if path.is_file() {
             extra(name, &path)?;

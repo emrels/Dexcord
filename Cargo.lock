@@ -819,6 +819,7 @@ dependencies = [
  "dexcore",
  "flate2",
  "parking_lot",
+ "ring",
  "semver",
  "serde",
  "serde_json",

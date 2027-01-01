@@ -57,16 +57,18 @@ pub(crate) fn prepare_update_from(
     }
     let installed = PluginManifest::load_from_dir(&target).ok();
     let record = InstallRecords::new(data_dir).load(name)?;
-    let warnings = differences(
+    let mut new = InstallRecord::new(source, &files, &manifest)?;
+    new.source = from.to_string();
+    let mut warnings = differences(
         &target,
         installed.as_ref(),
         record.as_ref(),
         &manifest,
         from,
     );
+    let pinned = record.as_ref().and_then(|record| record.signer.as_deref());
+    warnings.extend(other_signer(pinned, new.signer.as_deref()));
     let replaced = version_of(installed.as_ref(), record.as_ref());
-    let mut new = InstallRecord::new(source, &files, &manifest)?;
-    new.source = from.to_string();
     Ok(Some(PendingUpdate {
         data_dir: data_dir.to_path_buf(),
         staging,
@@ -346,6 +348,23 @@ pub fn same_place(before: &str, now: &str) -> bool {
             .map_or(source, |(repository, _)| repository)
     }
     place(before) == place(now)
+}
+
+/// What to say where the installed version was signed with `before` and the
+/// new one is not.
+fn other_signer(before: Option<&str>, now: Option<&str>) -> Option<String> {
+    let before = before?;
+    let was = package::fingerprint(before);
+    match now {
+        Some(now) if now == before => None,
+        Some(now) => Some(format!(
+            "It was signed with the key {was}, and this version with {}",
+            package::fingerprint(now)
+        )),
+        None => Some(format!(
+            "It was signed with the key {was}, and this version is not signed"
+        )),
+    }
 }
 
 /// What tells that `new` may not be the plugin that is installed in `target`,
