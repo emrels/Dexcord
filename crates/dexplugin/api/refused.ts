@@ -24,6 +24,12 @@ export const refused = (dx: Dexcord) => {
   dx.ui.slot("userPanel", () => null);
   // @ts-expect-error not a thing that can be blocked
   dx.block("/api/v9/science");
+  dx.on("presenceSend", (draft) => {
+    // @ts-expect-error not a status
+    draft.status = "busy";
+    // @ts-expect-error a custom status is an account setting
+    draft.add({ type: "custom", name: "a" });
+  });
   // @ts-expect-error no network yet
   dx.fetch("https://example.com");
   // @ts-expect-error what the manifest says is read only

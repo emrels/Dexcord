@@ -5,6 +5,7 @@ use super::budget::Limits;
 use super::{save_storage, start, PluginState};
 use super::{GATEWAY_MESSAGE_EXPORT, UI_EVENT_EXPORT};
 use crate::capability::Capability;
+use crate::manifest::PluginManifest;
 use crate::script::Script;
 use dexcore::scene::Scene;
 use dexcore::{DexError, DexResult};
@@ -266,6 +267,11 @@ impl PluginInstance {
         self.store
             .set_fuel(self.fuel_limit)
             .map_err(|e| DexError::plugin(format!("Failed to refuel plugin: {e}")))
+    }
+
+    /// The manifest it was started from.
+    pub fn manifest(&self) -> &PluginManifest {
+        &self.store.data().manifest
     }
 
     /// Get the plugin's manifest name.

@@ -17,7 +17,8 @@ use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::Script;
 pub use crate::script::{
-    without_kept, Blockable, SendAttachment, SendChanges, SendDraft, SendVerdict,
+    without_kept, Activity, ActivityKind, Blockable, Presence, PresenceChanges, SendAttachment,
+    SendChanges, SendDraft, SendVerdict, Status,
 };
 use crate::settings::typed_settings;
 use crate::storage::PluginStorages;

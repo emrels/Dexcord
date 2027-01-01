@@ -81,6 +81,12 @@ const MEMBERS: &[(&str, &str, &str, &str)] = &[
     ("ui.menu.close", "Interface", "menu(", "`dx.ui.menu("),
     ("block.add", "Dexcord", "block(", "`dx.block("),
     ("block.remove", "Dexcord", "block(", "`dx.block("),
+    (
+        "presence.refresh",
+        "PresenceControl",
+        "refresh(",
+        "`dx.presence.refresh(",
+    ),
     ("timer.set", "Dexcord", "setTimeout(", "`dx.setTimeout("),
     ("timer.clear", "Dexcord", "setInterval(", "`dx.setInterval("),
     (
@@ -164,6 +170,7 @@ fn each_member_states_the_permission_the_table_asks_for() {
     for event in EVENTS {
         let written = match event.name {
             "messageSend" => "`dx.on(\"messageSend\"",
+            "presenceSend" => "`dx.on(\"presenceSend\"",
             "stop" => "`dx.on(\"stop\"",
             name => name,
         };

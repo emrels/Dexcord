@@ -4,7 +4,7 @@ use dexplugin::capability::RiskLevel;
 use dexplugin::permission::{allows, sees_messages, warnings, Permission, PERMISSIONS};
 use std::collections::HashSet;
 
-fn all() -> [Permission; 9] {
+fn all() -> [Permission; 10] {
     use Permission::*;
     let all = [
         Appearance,
@@ -14,6 +14,7 @@ fn all() -> [Permission; 9] {
         MessagesKeep,
         Outgoing,
         Block,
+        Presence,
         Storage,
         Network,
     ];
@@ -21,7 +22,7 @@ fn all() -> [Permission; 9] {
     for permission in all {
         match permission {
             Appearance | Interface | Messages | MessagesRead | MessagesKeep => {}
-            Outgoing | Block | Storage | Network => {}
+            Outgoing | Block | Presence | Storage | Network => {}
         }
     }
     all
@@ -70,6 +71,7 @@ fn combinations_are_warned_of() {
     assert_eq!(warnings(&[MessagesRead]), [""; 0]);
     assert_eq!(warnings(&[MessagesKeep, Storage]), [""; 0]);
     assert!(warnings(&[MessagesRead, Storage])[0].contains("copies"));
+    assert!(warnings(&[MessagesRead, Presence])[0].contains("show them to others"));
     assert!(warnings(&[Appearance, Interface])[0].contains("imitate"));
     assert_eq!(
         warnings(&[Messages, Storage, Appearance, Interface]).len(),

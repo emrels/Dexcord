@@ -7,6 +7,7 @@ pub mod intercept;
 mod outgoing;
 pub mod plugin_interceptor;
 mod plugin_view;
+mod presence;
 pub mod proxy;
 pub mod rest;
 mod stream;

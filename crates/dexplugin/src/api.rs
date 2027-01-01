@@ -53,7 +53,7 @@ pub(crate) enum Source {
         read: Reader,
         keeps: bool,
     },
-    /// What the user is sending: a handler may change it or stop it.
+    /// What goes out for the user: a handler may change it, and stop a message.
     Outgoing,
     /// Dexcord itself: nothing is answered.
     Dexcord,
@@ -122,6 +122,7 @@ pub const EVENTS: &[Event] = &[
         },
     ),
     event("messageSend", Permission::Outgoing, Source::Outgoing),
+    event("presenceSend", Permission::Presence, Source::Outgoing),
     Event {
         name: "stop",
         permission: None,
@@ -139,6 +140,7 @@ pub const REQUESTS: &[Request] = &[
     needs("ui.menu.close", Permission::Interface),
     needs("block.add", Permission::Block),
     needs("block.remove", Permission::Block),
+    needs("presence.refresh", Permission::Presence),
     free("timer.set"),
     free("timer.clear"),
     free("permissions.has"),

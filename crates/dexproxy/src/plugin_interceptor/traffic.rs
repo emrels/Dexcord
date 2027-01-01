@@ -7,6 +7,7 @@ use crate::intercept::{
 };
 use crate::outgoing::{self, Draft};
 use crate::plugin_view;
+use crate::presence::{client_op, IDENTIFY, PRESENCE};
 use base64::Engine as _;
 use dexplugin::runtime::{without_kept, SendVerdict};
 use tracing::{debug, error};
@@ -16,6 +17,13 @@ impl ProxyInterceptor for PluginProxyInterceptor {
         Box::pin(async move {
             let plugins = self.plugins.read().await;
             plugins.iter().any(|slot| slot.reads_gateway)
+        })
+    }
+
+    fn due_client_message(&self) -> BoxFuture<'_, Option<tokio_tungstenite::tungstenite::Message>> {
+        Box::pin(async move {
+            let due = self.presence_due().await?;
+            Some(tokio_tungstenite::tungstenite::Message::Text(due))
         })
     }
 
@@ -36,8 +44,19 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 return InterceptAction::Modify(current_frame);
             }
             if let tokio_tungstenite::tungstenite::Message::Text(text) = &current_frame {
+                let op = match msg.direction {
+                    GatewayDirection::ClientToServer => client_op(text),
+                    GatewayDirection::ServerToClient => None,
+                };
+                if op == Some(IDENTIFY) {
+                    self.forget_presence().await;
+                }
                 if plugin_view::carries_token(msg.direction, text) {
                     return InterceptAction::Modify(current_frame);
+                }
+                if op == Some(PRESENCE) {
+                    let out = self.presence_out(text).await;
+                    current_frame = tokio_tungstenite::tungstenite::Message::Text(out);
                 }
             }
 

@@ -24,6 +24,11 @@ use tracing::{debug, info, warn};
 /// How often a connection whose stream is not unpacked is checked for a plugin
 /// that now wants it.
 const READER_CHECK: Duration = Duration::from_secs(1);
+/// How often to look for something to send of our own.
+const OWN_CHECK: Duration = Duration::from_secs(1);
+/// How long after the client signed in that may start: Discord closes a
+/// connection that sends anything before it is.
+const SIGNED_IN: Duration = Duration::from_secs(5);
 /// Discord's close code for "unknown error": the client connects again.
 const CONNECT_AGAIN: u16 = 4000;
 
@@ -147,6 +152,8 @@ where
     // packed, needs a new connection.
     let left_packed = compressed.is_none() && ServerStream::for_uri(&captured_uri)?.is_some();
     let mut reader_check = tokio::time::interval(READER_CHECK);
+    let mut own_check = tokio::time::interval(OWN_CHECK);
+    let mut signed_in: Option<tokio::time::Instant> = None;
 
     let (mut client_tx, mut client_rx) = client_ws.split();
     let (mut upstream_tx, mut upstream_rx) = upstream_ws.split();
@@ -167,6 +174,18 @@ where
                     break;
                 }
             }
+            _ = own_check.tick(), if signed_in.is_some() => {
+                if signed_in.is_some_and(|at| at.elapsed() < SIGNED_IN) {
+                    continue;
+                }
+                if let Some(own) = interceptor.due_client_message().await {
+                    debug!("Sending a presence that plugins changed");
+                    if let Err(e) = upstream_tx.send(own).await {
+                        warn!("Failed sending to upstream Gateway: {e}");
+                        break;
+                    }
+                }
+            }
             next_client = client_rx.next() => {
                 match next_client {
                     Some(Ok(msg)) => {
@@ -175,6 +194,11 @@ where
                             break;
                         }
                         log_frame_metadata(GatewayDirection::ClientToServer, &msg);
+                        if let Message::Text(text) = &msg {
+                            if plugin_view::carries_token(GatewayDirection::ClientToServer, text) {
+                                signed_in = Some(tokio::time::Instant::now());
+                            }
+                        }
                         let action = interceptor
                             .on_gateway_message(GatewayMessage {
                                 direction: GatewayDirection::ClientToServer,

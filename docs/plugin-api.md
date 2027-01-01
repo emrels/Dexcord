@@ -60,6 +60,8 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep` (without it, it throws and Dexcord logs that); it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.block("typing" \| "analytics")` | `block` | Keep Discord from sending it. See [Blocking](#blocking) |
+| `dx.on("presenceSend", handler)` | `presence` | Change the status and activities others see. See [Presence](#presence) |
+| `dx.presence.refresh()` | `presence` | Have that handler asked again |
 | `dx.on("stop", handler)` | none | Just before the plugin is switched off or restarted. See [Stopping](#stopping) |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
@@ -79,6 +81,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | Permission | Risk | The plugin can |
 |------------|------|----------------|
 | `outgoing` | critical | read, change or stop the messages you send, and put what it has seen into them |
+| `presence` | critical | read and change the status and activities others see, and put what it has seen into them |
 | `messages` | high | what the next two say |
 | `messages.read` | high | read all your messages, direct ones too |
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
@@ -87,7 +90,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `block` | low | stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `storage` | low | keep data on this computer |
 
-Two combinations are warned of: `storage` with `messages.read` or `outgoing` (it could keep copies of messages), and `appearance` with `interface` (it could imitate Discord's warnings).
+Three combinations are warned of: with `messages.read` or `outgoing`, `storage` (it could keep copies of messages) and `presence` (it could show them to others), and `appearance` with `interface` (it could imitate Discord's warnings).
 
 A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions` (which may overlap neither with them nor with each other, as `messages` does with `messages.read`), and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. The user may refuse an optional one, and `dx.permissions.has` tells what the plugin holds.
 
@@ -173,6 +176,29 @@ export default (dx) => {
 Dexcord answers such a request itself with an empty `204`, and nothing of it leaves the computer. It stays blocked while any running plugin blocks it, also while that plugin is over its share of time, and until `remove()` or the plugin stops; one left stopped after failures blocks nothing. The plugin is not told what was stopped, and no other plugin sees the request. A plugin has at most 16 blocks at once, and any other name throws.
 
 No upload to `/metrics` has been seen from Phoenix yet. What Discord reports over its Gateway connection, such as the time a session was in use, is not part of `analytics`. Neither are crash reports: they go to another host, which Dexcord does not open, and `dexcli launch` turns them off unless `privacy.block_crash_reports` is `false`.
+
+#### Presence
+
+```js
+export default (dx) => {
+  const since = Date.now();
+  dx.on("presenceSend", (presence) => {
+    for (const activity of presence.activities) {
+      if (activity.name === "Secret Game") activity.remove();
+    }
+    if (presence.activities.length > 0) presence.status = "dnd";
+    presence.add({ type: "listening", name: "the rain", startedAt: since });
+  });
+};
+```
+
+The handler is called each time Discord tells others what the user is doing: after signing in, when the user changes the status, and when a game Discord knows starts or ends. `dx.presence.refresh()` has it asked again, as from a timer; others are told only if the result is another, within seconds and at most once in 5. When the plugin stops, Dexcord sends what it would have been without it.
+
+- `status` is `online`, `idle`, `dnd` or `invisible` and can be set. Only what others see changes, not what this Discord shows or whether it notifies.
+- `activities` lists those so far, each with `type`, `name`, `details`, `state`, `startedAt` and `remove()`; `add()` puts up to 4 more: `playing`, `listening`, `watching` or `competing`, with texts of one line and 128 characters. Pictures, buttons and streams cannot be given.
+- The **custom status** is not part of this: Discord keeps it in the account's settings.
+- Everyone who can see the user's activities sees what a plugin adds.
+- Until the first presence after signing in, others see what Discord sent as it signed in, without activities.
 
 #### Timers
 

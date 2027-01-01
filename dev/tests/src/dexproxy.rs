@@ -827,6 +827,37 @@ async fn open_gateway(
     (proxy, ws)
 }
 
+/// Always has a message of its own to send.
+struct Talkative;
+
+impl ProxyInterceptor for Talkative {
+    fn due_client_message(&self) -> BoxFuture<'_, Option<Message>> {
+        Box::pin(async { Some(Message::Text("own".to_string())) })
+    }
+}
+
+#[tokio::test]
+async fn gateway_sends_its_own_messages_only_once_the_client_signed_in() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let (addr, root) = spawn_gateway_upstream("gateway.discord.gg").await;
+        let (_proxy, mut ws) = open_gateway(Arc::new(Talkative), addr, root, "v=9").await;
+        let ready = ws.next().await.unwrap().unwrap();
+        assert!(ready.to_text().unwrap().contains("READY"));
+        // Longer than it waits after a sign-in.
+        let early = tokio::time::timeout(Duration::from_secs(7), ws.next()).await;
+        assert!(early.is_err(), "{early:?}");
+
+        let identify = r#"{"op":2,"d":{"token":"t"}}"#;
+        ws.send(Message::Text(identify.to_string())).await.unwrap();
+        let echoed = ws.next().await.unwrap().unwrap();
+        assert_eq!(echoed.to_text().unwrap(), format!("echo:{identify}"));
+        let own = ws.next().await.unwrap().unwrap();
+        assert_eq!(own.to_text().unwrap(), "echo:own");
+    })
+    .await
+    .expect("test timed out");
+}
+
 /// Keeps deleted messages and rewrites edits, and notes what it was shown.
 #[derive(Default)]
 struct MessageWatcher {

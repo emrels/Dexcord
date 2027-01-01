@@ -155,10 +155,11 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 | `messages` | Both of the two above |
 | `block` | Stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `outgoing` | Read, change or stop messages before you send them |
+| `presence` | Read and change the status and activities others see |
 | `storage` | Keep data on your computer |
 
 > [!IMPORTANT]
-> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages.
+> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages; with `presence` instead, it could show them to others.
 
 Most examples in [`plugins/`](plugins) are an older kind: Rust compiled to WebAssembly, which you [build yourself](docs/plugin-api.md#building). Their manifests list `capabilities` instead of permissions, and one with `gateway` or `rest` can change the traffic between Discord and its servers. Do not install a `.wasm` plugin someone else built.
 
