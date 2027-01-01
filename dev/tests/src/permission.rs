@@ -4,7 +4,7 @@ use dexplugin::capability::RiskLevel;
 use dexplugin::permission::{allows, sees_messages, warnings, Permission, PERMISSIONS};
 use std::collections::HashSet;
 
-fn all() -> [Permission; 10] {
+fn all() -> [Permission; 11] {
     use Permission::*;
     let all = [
         Appearance,
@@ -17,12 +17,13 @@ fn all() -> [Permission; 10] {
         Presence,
         Storage,
         Network,
+        Directory,
     ];
     // Adding a permission must add it here too.
     for permission in all {
         match permission {
             Appearance | Interface | Messages | MessagesRead | MessagesKeep => {}
-            Outgoing | Block | Presence | Storage | Network => {}
+            Outgoing | Block | Presence | Storage | Network | Directory => {}
         }
     }
     all

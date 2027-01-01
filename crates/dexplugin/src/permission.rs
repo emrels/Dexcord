@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 /// What a script plugin asks for in its manifest, as `dexcord.d.ts` names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Permission {
+    /// Who and where the user knows: servers, channels, people, roles, voice.
+    #[serde(rename = "directory")]
+    Directory,
     #[serde(rename = "appearance")]
     Appearance,
     #[serde(rename = "interface")]
@@ -86,6 +89,13 @@ pub const PERMISSIONS: &[Entry] = &[
         name: "messages.keep",
         risk: RiskLevel::High,
         tells: "keep deleted messages on screen",
+        capability: Some(Capability::Gateway),
+    },
+    Entry {
+        permission: Permission::Directory,
+        name: "directory",
+        risk: RiskLevel::Medium,
+        tells: "see your servers, their channels and roles, the people in them, your friends and who is in voice",
         capability: Some(Capability::Gateway),
     },
     Entry {

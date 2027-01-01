@@ -291,6 +291,16 @@
     log: Object.freeze({ info: log(INFO), warn: log(WARN), error: log(ERROR) }),
     icons: Object.freeze({ replace: missing("icons.replace") }),
     ui: Object.freeze({ slot, menu: openMenu }),
+    users: Object.freeze({
+      get: (id) => ask("users.get", { id: String(id) }),
+      me: () => ask("users.me", {}),
+    }),
+    guilds: Object.freeze({ get: (id) => ask("guilds.get", { id: String(id) }) }),
+    channels: Object.freeze({ get: (id) => ask("channels.get", { id: String(id) }) }),
+    members: Object.freeze({
+      get: (guildId, userId) => ask("members.get", { guild: String(guildId), user: String(userId) }),
+    }),
+    voice: Object.freeze({ get: (userId) => ask("voice.get", { user: String(userId) }) }),
     permissions: Object.freeze({ has: (permission) => ask("permissions.has", { permission: String(permission) }) }),
     settings: Object.freeze({ get: (key) => ask("settings.get", { key: String(key) }) }),
     setTimeout: timer("setTimeout", false),

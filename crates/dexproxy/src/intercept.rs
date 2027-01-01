@@ -97,6 +97,16 @@ pub enum RestResponseAction {
 }
 
 /// Hook interface for observing, modifying, or suppressing Gateway and REST traffic.
+/// Whether sign-ins are to ask the server for everything it would tell a
+/// client that has nothing cached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FullState {
+    NotWanted,
+    /// Wanted, and no session has been asked for it yet.
+    Unasked,
+    Asked,
+}
+
 pub trait ProxyInterceptor: Send + Sync {
     /// Intercept a Gateway WebSocket frame in either direction.
     fn on_gateway_message(&self, _msg: GatewayMessage) -> BoxFuture<'_, InterceptAction<Message>> {
@@ -111,6 +121,19 @@ pub trait ProxyInterceptor: Send + Sync {
 
     /// A message to send to Discord's Gateway now as if the client had. It is
     /// asked for about once a second while a session is signed in.
+    /// A message of the main Gateway, as the server sent it, before anything
+    /// else is done with it.
+    fn observe_server_message<'a>(&'a self, _text: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn full_state(&self) -> BoxFuture<'_, FullState> {
+        Box::pin(async { FullState::NotWanted })
+    }
+
+    /// A session is being signed in for it.
+    fn asked_full_state(&self) {}
+
     fn due_client_message(&self) -> BoxFuture<'_, Option<Message>> {
         Box::pin(async { None })
     }

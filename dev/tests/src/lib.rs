@@ -43,6 +43,10 @@ mod dexnative_menu;
 mod dexnative_motion;
 #[cfg(test)]
 mod dexnative_rules;
+#[cfg(test)]
+mod directory;
+#[cfg(test)]
+mod directory_proxy;
 
 #[cfg(test)]
 mod dexnative_popup;

@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod capability;
+pub mod directory;
 pub mod fields;
 pub mod grant;
 pub mod loader;
