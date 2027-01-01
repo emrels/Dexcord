@@ -34,8 +34,8 @@ pub struct SettingField {
 }
 
 /// The values in effect: the schema's property defaults, overridden by the
-/// manifest's `default_settings`, overridden by what is stored. For a script
-/// plugin a stored value that is not of its setting's type does not count.
+/// manifest's `default_settings`, overridden by what is stored. A stored value
+/// that is not of its setting's type does not count.
 pub fn effective_values(manifest: &PluginManifest, stored: Option<Value>) -> Value {
     let mut values = Map::new();
     for (key, property) in properties(manifest).into_iter().flatten() {
@@ -46,10 +46,9 @@ pub fn effective_values(manifest: &PluginManifest, stored: Option<Value>) -> Val
     for layer in [manifest.default_settings.clone(), stored] {
         if let Some(Value::Object(layer)) = layer {
             let usable = |(key, value): &(String, Value)| {
-                manifest.main.is_none()
-                    || properties(manifest)
-                        .and_then(|declared| declared.get(key))
-                        .is_none_or(|property| validate_against_schema(property, value).is_ok())
+                properties(manifest)
+                    .and_then(|declared| declared.get(key))
+                    .is_none_or(|property| validate_against_schema(property, value).is_ok())
             };
             values.extend(layer.into_iter().filter(usable));
         }

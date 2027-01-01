@@ -3,14 +3,14 @@
 use super::PluginProxyInterceptor;
 use crate::intercept::{
     BoxFuture, FullState, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor,
-    RestRequest, RestRequestAction, RestResponse, RestResponseAction,
+    RestRequest, RestRequestAction,
 };
 use crate::outgoing::{self, Draft};
 use crate::plugin_view;
 use crate::presence::{client_op, IDENTIFY, PRESENCE, RESUME};
-use base64::Engine as _;
 use dexplugin::runtime::{told_first, without_kept, SendVerdict};
 use std::sync::atomic::Ordering;
+use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, error};
 
 impl ProxyInterceptor for PluginProxyInterceptor {
@@ -55,177 +55,57 @@ impl ProxyInterceptor for PluginProxyInterceptor {
         self.directory_asked.store(true, Ordering::SeqCst);
     }
 
-    fn due_client_message(&self) -> BoxFuture<'_, Option<tokio_tungstenite::tungstenite::Message>> {
+    fn due_client_message(&self) -> BoxFuture<'_, Option<Message>> {
         Box::pin(async move {
             let due = self.presence_due().await?;
-            Some(tokio_tungstenite::tungstenite::Message::Text(due))
+            Some(Message::Text(due))
         })
     }
 
-    fn on_gateway_message(
-        &self,
-        msg: GatewayMessage,
-    ) -> BoxFuture<'_, InterceptAction<tokio_tungstenite::tungstenite::Message>> {
+    fn on_gateway_message(&self, msg: GatewayMessage) -> BoxFuture<'_, InterceptAction<Message>> {
         Box::pin(async move {
             let mut current_frame = msg.frame;
-            let plugins = self.instances(|slot| slot.reads_gateway).await;
-
-            // Close/frame messages bypass plugin interception.
-            if matches!(
-                current_frame,
-                tokio_tungstenite::tungstenite::Message::Close(_)
-                    | tokio_tungstenite::tungstenite::Message::Frame(_)
-            ) {
+            let Message::Text(text) = &current_frame else {
                 return InterceptAction::Modify(current_frame);
-            }
-            if let tokio_tungstenite::tungstenite::Message::Text(text) = &current_frame {
-                let op = match msg.direction {
-                    GatewayDirection::ClientToServer => client_op(text),
-                    GatewayDirection::ServerToClient => None,
-                };
-                match op {
+            };
+            if msg.direction == GatewayDirection::ClientToServer {
+                match client_op(text) {
                     Some(IDENTIFY) => self.forget_presence().await,
                     Some(RESUME) => self.presence_may_be_lost().await,
+                    Some(PRESENCE) => {
+                        current_frame = Message::Text(self.presence_out(text).await);
+                    }
                     _ => {}
                 }
-                if plugin_view::carries_token(msg.direction, text) {
-                    return InterceptAction::Modify(current_frame);
-                }
-                if op == Some(PRESENCE) {
-                    let out = self.presence_out(text).await;
-                    current_frame = tokio_tungstenite::tungstenite::Message::Text(out);
-                }
+                return InterceptAction::Modify(current_frame);
+            }
+            if plugin_view::carries_token(msg.direction, text) {
+                return InterceptAction::Modify(current_frame);
             }
 
             // Every script is told of every deletion, also of what one before
             // it keeps; what any of them keeps is taken out at the end.
             let mut kept = Vec::new();
-            for plugin_lock in plugins {
-                let mut plugin = plugin_lock.lock().await;
-
-                // Check if plugin exports on-gateway-message
-                if !plugin.has_export(dexplugin::runtime::GATEWAY_MESSAGE_EXPORT) {
+            for plugin in self.instances(|slot| slot.reads_gateway).await {
+                let mut plugin = plugin.lock().await;
+                if !plugin.hears_gateway() {
                     continue;
                 }
-
-                let direction = match msg.direction {
-                    GatewayDirection::ClientToServer => "c2s",
-                    GatewayDirection::ServerToClient => "s2c",
-                };
-
-                // Serialize frame to string for the plugin
-                let payload = match &current_frame {
-                    tokio_tungstenite::tungstenite::Message::Text(text) => text.clone(),
-                    // Compressed: a plugin cannot read it as it is, and unpacked
-                    // it can carry tokens.
-                    tokio_tungstenite::tungstenite::Message::Binary(_) => String::new(),
-                    tokio_tungstenite::tungstenite::Message::Ping(p) => {
-                        base64::engine::general_purpose::STANDARD.encode(p)
-                    }
-                    tokio_tungstenite::tungstenite::Message::Pong(p) => {
-                        base64::engine::general_purpose::STANDARD.encode(p)
-                    }
-                    tokio_tungstenite::tungstenite::Message::Close(_)
-                    | tokio_tungstenite::tungstenite::Message::Frame(_) => {
-                        return InterceptAction::Modify(current_frame);
-                    }
-                };
-
-                if plugin.is_script() {
-                    match plugin.kept_of(direction, &payload).await {
-                        Ok(ids) => kept.extend(ids),
-                        Err(e) => error!(
-                            plugin = %plugin.manifest_name(),
-                            "Plugin error in on-gateway-message: {}", e
-                        ),
-                    }
-                    continue;
-                }
-
-                match plugin.on_gateway_message(direction, &payload).await {
-                    Ok(result) => {
-                        // A plugin is not shown a binary frame, so it cannot
-                        // replace one.
-                        if matches!(
-                            current_frame,
-                            tokio_tungstenite::tungstenite::Message::Binary(_)
-                        ) {
-                            continue;
-                        }
-                        if result.is_empty() {
-                            if matches!(
-                                current_frame,
-                                tokio_tungstenite::tungstenite::Message::Text(_)
-                            ) {
-                                // Empty string suppresses text frames.
-                                debug!(
-                                    plugin = %plugin.manifest_name(),
-                                    "Plugin suppressed Gateway frame"
-                                );
-                                return InterceptAction::Suppress;
-                            }
-                            // Non-text frames are base64-encoded, so an empty
-                            // result is ambiguous with an empty payload; keep
-                            // the frame rather than dropping a control frame.
-                            continue;
-                        }
-                        match &current_frame {
-                            tokio_tungstenite::tungstenite::Message::Text(_) => {
-                                current_frame =
-                                    tokio_tungstenite::tungstenite::Message::Text(result);
-                            }
-                            tokio_tungstenite::tungstenite::Message::Ping(_) => {
-                                match base64::engine::general_purpose::STANDARD.decode(result) {
-                                    Ok(bytes) => {
-                                        current_frame =
-                                            tokio_tungstenite::tungstenite::Message::Ping(bytes);
-                                    }
-                                    Err(e) => {
-                                        error!(
-                                            plugin = %plugin.manifest_name(),
-                                            "Plugin returned invalid base64 for Ping Gateway frame: {e}"
-                                        );
-                                    }
-                                }
-                            }
-                            tokio_tungstenite::tungstenite::Message::Pong(_) => {
-                                match base64::engine::general_purpose::STANDARD.decode(result) {
-                                    Ok(bytes) => {
-                                        current_frame =
-                                            tokio_tungstenite::tungstenite::Message::Pong(bytes);
-                                    }
-                                    Err(e) => {
-                                        error!(
-                                            plugin = %plugin.manifest_name(),
-                                            "Plugin returned invalid base64 for Pong Gateway frame: {e}"
-                                        );
-                                    }
-                                }
-                            }
-                            tokio_tungstenite::tungstenite::Message::Binary(_)
-                            | tokio_tungstenite::tungstenite::Message::Close(_)
-                            | tokio_tungstenite::tungstenite::Message::Frame(_) => {}
-                        }
-                    }
-                    Err(e) => {
-                        error!(
-                            plugin = %plugin.manifest_name(),
-                            "Plugin error in on-gateway-message: {}", e
-                        );
-                        // Continue with other plugins
-                    }
+                match plugin.kept_of("s2c", text).await {
+                    Ok(ids) => kept.extend(ids),
+                    Err(e) => error!(
+                        plugin = %plugin.manifest_name(),
+                        "Plugin failed on an event: {e}"
+                    ),
                 }
             }
-
-            if let tokio_tungstenite::tungstenite::Message::Text(text) = &current_frame {
-                if !kept.is_empty() {
-                    let rest = without_kept(text, &kept);
-                    if rest.is_empty() {
-                        debug!("Plugins kept what a frame deletes");
-                        return InterceptAction::Suppress;
-                    }
-                    current_frame = tokio_tungstenite::tungstenite::Message::Text(rest);
+            if !kept.is_empty() {
+                let rest = without_kept(text, &kept);
+                if rest.is_empty() {
+                    debug!("Plugins kept what a frame deletes");
+                    return InterceptAction::Suppress;
                 }
+                current_frame = Message::Text(rest);
             }
 
             InterceptAction::Modify(current_frame)
@@ -248,105 +128,33 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 return RestRequestAction::Pass;
             }
             let mut current_req = req;
-            let plugins = self.instances(|slot| slot.reads_rest).await;
-
-            for plugin_lock in plugins {
-                let mut plugin = plugin_lock.lock().await;
-
+            for plugin in self.instances(|slot| slot.reads_rest).await {
+                let mut plugin = plugin.lock().await;
                 // A script is given a message on its way out, never a request.
-                if plugin.takes_message_send() {
-                    let Some(draft) = Draft::read(&current_req) else {
-                        continue;
-                    };
-                    let verdict = plugin.on_message_send(&draft.message).await;
-                    match verdict {
-                        Ok(SendVerdict::Unchanged) => {}
-                        Ok(SendVerdict::Changed(changes)) => {
-                            draft.write(&mut current_req, changes);
-                        }
-                        Ok(SendVerdict::Cancelled) => {
-                            return RestRequestAction::Respond(outgoing::stopped());
-                        }
-                        Err(e) => {
-                            error!(
-                                plugin = %plugin.manifest_name(),
-                                "Plugin error on a message being sent: {}", e
-                            );
-                        }
+                if !plugin.takes_message_send() {
+                    continue;
+                }
+                let Some(draft) = Draft::read(&current_req) else {
+                    continue;
+                };
+                match plugin.on_message_send(&draft.message).await {
+                    Ok(SendVerdict::Unchanged) => {}
+                    Ok(SendVerdict::Changed(changes)) => {
+                        draft.write(&mut current_req, changes);
                     }
-                    continue;
-                }
-
-                if !plugin.has_export(dexplugin::runtime::REST_REQUEST_EXPORT) {
-                    continue;
-                }
-
-                let request_json = plugin_view::request_json(&current_req);
-                match plugin.on_rest_request(&request_json).await {
-                    // Empty means no change
-                    Ok(result) if result.is_empty() => {}
-                    Ok(result) => {
-                        if let Err(e) = plugin_view::apply_request(&mut current_req, &result) {
-                            error!(
-                                plugin = %plugin.manifest_name(),
-                                "Failed to parse modified REST request: {}", e
-                            );
-                        }
+                    Ok(SendVerdict::Cancelled) => {
+                        return RestRequestAction::Respond(outgoing::stopped());
                     }
                     Err(e) => {
                         error!(
                             plugin = %plugin.manifest_name(),
-                            "Plugin error in on-rest-request: {}", e
+                            "Plugin error on a message being sent: {}", e
                         );
                     }
                 }
             }
 
             RestRequestAction::Modify(current_req)
-        })
-    }
-
-    fn on_rest_response<'a>(
-        &'a self,
-        req: &'a RestRequest,
-        resp: RestResponse,
-    ) -> BoxFuture<'a, RestResponseAction> {
-        Box::pin(async move {
-            if plugin_view::is_private_answer(req, &resp) {
-                return RestResponseAction::Pass;
-            }
-            let mut current_resp = resp;
-            let plugins = self.instances(|slot| slot.reads_rest).await;
-
-            for plugin_lock in plugins {
-                let mut plugin = plugin_lock.lock().await;
-
-                if !plugin.has_export(dexplugin::runtime::REST_RESPONSE_EXPORT) {
-                    continue;
-                }
-
-                let response_json = plugin_view::response_json(&current_resp);
-                match plugin.on_rest_response(&response_json).await {
-                    // Empty means no change
-                    Ok(result) if result.is_empty() => {}
-                    Ok(result) => {
-                        if let Err(e) = plugin_view::apply_response(&mut current_resp, &result) {
-                            error!(
-                                plugin = %plugin.manifest_name(),
-                                "Failed to parse modified REST response: {}", e
-                            );
-                        }
-                    }
-                    Err(e) => {
-                        error!(
-                            plugin = %plugin.manifest_name(),
-                            "Plugin error in on-rest-response: {}", e
-                        );
-                    }
-                }
-            }
-
-            RestResponseAction::Modify(current_resp)
         })
     }
 }

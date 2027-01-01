@@ -15,7 +15,7 @@ fn every_kind_of_plugin_change_shows_in_the_stamp() {
     let mut seen = vec![plugin_stamp(data.path())];
 
     for (path, content) in [
-        (plugin.join("plugin.wasm"), "a"),
+        (plugin.join("main.js"), "a"),
         (data.path().join("plugins").join("plugin-state.json"), "{}"),
         (settings.join("demo.json"), "{}"),
         (settings.join("demo.json"), "{ }"),

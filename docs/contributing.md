@@ -9,7 +9,6 @@
    - Rust (via `rustup`, toolchain pinned in `rust-toolchain.toml`)
    - Visual Studio Build Tools 2022 or newer with the MSVC C++ toolchain (for `wasmtime` and native code; verified locally with Visual Studio 2026)
    - PowerShell 5.1 or newer (for `dev/check.ps1`)
-   - For plugin/WASM work: the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`) and `wasm-tools` (`1.264.0` is used in CI) for componentizing core modules
    - For the plugin API types: Node.js, to run TypeScript through `npx`
    - For the script engine (`crates/dexjs`): the `wasm32-wasip1` target and `wasm-tools`. `dev/build-js.ps1` downloads the WASI SDK (about 650 MB) to `%LOCALAPPDATA%\dexcord-build` once and checks its digest; set `WASI_SDK` to use one of your own. Then `DEXCORD_JS_ENGINE=<repo>\target\dexjs.wasm cargo test --manifest-path dev/Cargo.toml script_ -- --include-ignored` runs the script plugin tests
 3. **Clone and build**:
@@ -69,20 +68,20 @@ GitHub Actions workflows under `.github/workflows/`. The Windows build jobs of C
 
 | Workflow | Trigger | Runs On | Description |
 |----------|---------|---------|-------------|
-| `ci.yml` | push/PR to main | windows-latest, ubuntu-latest | Quality gate (fmt, clippy, build, test) + Dependency audit (cargo-deny) + Plugin Wasm checks |
+| `ci.yml` | push/PR to main | windows-latest, ubuntu-latest | Quality gate (fmt, clippy, build, test) + Dependency audit (cargo-deny) + Script engine |
 | `coverage.yml` | push/PR to main, manual | windows-latest | Code coverage via `cargo-llvm-cov` on `dev/` workspace; uploads to Codecov and as artifact |
 | `release.yml` | manual (`workflow_dispatch`) | windows-latest | Semantic version release: bumps versions, tags, builds the download, creates GitHub Release with notes |
 
 **CI (`ci.yml`)** runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, type-checks the plugin API types, their examples and the JavaScript plugins with TypeScript (`tsc -p crates/dexplugin/api`), and has two additional jobs:
 
-- **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml`, `plugins/dexcord-logger/Cargo.toml`, `plugins/dexcord-message-editor/Cargo.toml`, `plugins/dexcord-gateway-test/Cargo.toml`, `plugins/dexcord-no-analytics/Cargo.toml`, `plugins/dexcord-panel/Cargo.toml`, `crates/dexjs/Cargo.toml`, `plugins/dexcord-theme/Cargo.toml`, and `plugins/dexcord-ui-hider/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
-- **Plugin Wasm checks**: builds `plugins/dexcord-logger`, `plugins/dexcord-gateway-test`, `plugins/dexcord-no-analytics`, `plugins/dexcord-panel` and `plugins/dexcord-message-editor` for `wasm32-unknown-unknown --release --locked`, installs `wasm-tools` `1.264.0`, converts each core module with `wasm-tools component new`, runs `wasm-tools validate`, and asserts each output has the Component Model header (`00 61 73 6d 0d 00 01 00`). The built components are then loaded by dev tests to verify c2s modification/suppression, pass-through behavior, logger functionality, a button press through the UI pipe. It also builds and lints the script engine with `dev/build-js.ps1 -Lint` and runs the script plugin tests against it.
+- **Dependency audit**: `cargo-deny` (via `EmbarkStudios/cargo-deny-action@v2`) checks advisories, bans, sources, and licenses for `Cargo.toml`, `dev/Cargo.toml` and `crates/dexjs/Cargo.toml` with `.github/deny.toml`. The license allowlist is compatible with Dexcord's GPL-3.0-only license.
+- **Script engine**: installs `wasm-tools` `1.264.0`, builds and lints the engine with `dev/build-js.ps1 -Lint` and runs the script plugin tests against it.
 
 **Coverage (`coverage.yml`)** runs `cargo-llvm-cov` on the `dev/` test workspace, generates LCOV and HTML reports, uploads to Codecov (if `CODECOV_TOKEN` secret is configured), and posts a coverage summary comment on PRs.
 
 **Release (`release.yml`)** is manually triggered with a version input (semver, e.g., `0.1.0`, `1.0.0-rc.1`). It:
 1. Runs the full quality gate
-2. Sets the version with `dev/set-version.ps1`: the workspace, what its crates require of each other, every plugin's crate and the lock files (a `dexcord-plugin.toml` keeps its own version)
+2. Sets the version with `dev/set-version.ps1`: the workspace, what its crates require of each other and the lock files (a plugin's `dexcord-plugin.toml` keeps its own version)
 3. Commits and tags `v<version>`
 4. Builds the script engine, then the download with `dev/package.ps1`
 5. Pushes the commit and the tag to `main`, both or neither
@@ -95,27 +94,12 @@ powershell -ExecutionPolicy Bypass -File dev/build-js.ps1
 powershell -ExecutionPolicy Bypass -File dev/package.ps1 -Version 0.1.0
 ```
 
-`dev/check.ps1` omits dependency audit, Wasm checks, the plugin API type check, and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`, Node.js) not in the default toolchain. Run equivalent checks locally when changing dependencies or plugins: The type check is `npx -p typescript@5.9.3 tsc -p crates/dexplugin/api`.
+`dev/check.ps1` omits the dependency audit, the script engine, the plugin API type check and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`, Node.js) not in the default toolchain. Run equivalent checks locally when changing dependencies, the engine or the API. The type check is `npx -p typescript@5.9.3 tsc -p crates/dexplugin/api`.
 
 ```powershell
 cargo deny --manifest-path Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path dev/Cargo.toml --config .github/deny.toml check
-cargo deny --manifest-path plugins/dexcord-logger/Cargo.toml --config .github/deny.toml check
-cargo deny --manifest-path plugins/dexcord-gateway-test/Cargo.toml --config .github/deny.toml check
-cargo deny --manifest-path plugins/dexcord-no-analytics/Cargo.toml --config .github/deny.toml check
-cargo deny --manifest-path plugins/dexcord-panel/Cargo.toml --config .github/deny.toml check
 cargo deny --manifest-path crates/dexjs/Cargo.toml --config .github/deny.toml check
-cargo deny --manifest-path plugins/dexcord-message-editor/Cargo.toml --config .github/deny.toml check
-cargo deny --manifest-path plugins/dexcord-theme/Cargo.toml --config .github/deny.toml check
-cargo deny --manifest-path plugins/dexcord-ui-hider/Cargo.toml --config .github/deny.toml check
-cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --release --locked
-cargo build --manifest-path plugins/dexcord-gateway-test/Cargo.toml --target wasm32-unknown-unknown --release --locked
-$out = 'plugins\dexcord-gateway-test\target\wasm32-unknown-unknown\release'
-wasm-tools component new "$out\dexcord_gateway_test.wasm" -o "$out\dexcord_gateway_test.component.wasm"
-wasm-tools validate "$out\dexcord_gateway_test.component.wasm"
-$out = 'plugins\dexcord-logger\target\wasm32-unknown-unknown\release'
-wasm-tools component new "$out\dexcord_logger.wasm" -o "$out\dexcord_logger.component.wasm"
-wasm-tools validate "$out\dexcord_logger.component.wasm"
 ```
 
 ### Commit Standards
@@ -161,7 +145,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 /
 ├── .github/                # CI workflows, hooks, deny.toml
 │   ├── workflows/
-│   │   ├── ci.yml          # Quality gate + dependency audit + Wasm checks
+│   │   ├── ci.yml          # Quality gate + dependency audit + script engine
 │   │   ├── coverage.yml    # Code coverage (cargo-llvm-cov)
 │   │   └── release.yml     # Manual semantic version release
 │   ├── deny.toml           # cargo-deny policy (licenses, bans, advisories)
@@ -178,13 +162,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 │   ├── dexjs/            # The script engine; its own workspace, built for wasm32-wasip1
 │   └── dexcli/
 ├── plugins/
-│   ├── dexcord-logger/
-│   ├── dexcord-message-editor/
-│   ├── dexcord-gateway-test/
-│   ├── dexcord-no-analytics/
-│   ├── dexcord-panel/
-│   ├── dexcord-theme/
-│   └── dexcord-ui-hider/
+│   └── dexcord-keep-deleted/
 ├── docs/
 │   ├── architecture.md
 │   ├── contributing.md
@@ -209,7 +187,7 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 - `dev/fixtures/` and `dev/tools/` are local-only working directories and are ignored by git
 - New top-level folders need maintainer approval
 - Dependencies point one way, no cycles
-- Plugins use only the `dexplugin` API, never internals of the host
+- A plugin is a folder of script files and uses only the script API
 - One file = one responsibility; split above ~400 lines (the larger test files in `dev/` still need splitting)
 - Modules: `foo.rs` + `foo/` folder (not `mod.rs`)
 - No catch-all names: `utils`, `helpers`, `common`, `misc`
@@ -222,7 +200,6 @@ A PowerShell version (`.github/pre-commit-hook.ps1`) is also available for direc
 
 - Public API in `lib.rs` only; re-export deliberately
 - Internal modules private (`mod foo;` not `pub mod foo;`)
-- `dexplugin` is the **only** crate plugins may depend on
 
 ### Naming
 
@@ -279,7 +256,7 @@ unsafe fn content_mask_x(primitive: *const u8) -> f32 {
 
 ### Plugin Structure
 
-Plugins live in `plugins/<name>/`. Directory layout, manifest fields and defaults, settings schema, API versioning and capabilities are documented in [docs/plugin-api.md](plugin-api.md#plugin-structure). See [Building](plugin-api.md#building) for the WIT bindings flow and current build output status.
+Plugins live in `plugins/<name>/`: a manifest and readable `.js` or `.ts` files. Layout, manifest, permissions and the API are documented in [docs/plugin-api.md](plugin-api.md#script-plugins).
 
 ## Testing
 
@@ -289,13 +266,13 @@ Plugins live in `plugins/<name>/`. Directory layout, manifest fields and default
 cargo test --manifest-path dev/Cargo.toml
 ```
 
-The suite covers `dexcore`, `dexproxy` (CONNECT, Gateway, and REST interception against local mock upstreams), `dexcli` (launch helpers), and `dexplugin` (manifest, loader, settings, capability gating, and in-memory WAT component runtime tests).
+The suite covers `dexcore`, `dexproxy` (CONNECT, Gateway, and REST interception against local mock upstreams), `dexcli` (launch helpers), and `dexplugin` (manifest, loader, settings, permissions and packages; the tests that run a script need the engine).
 
 ### Integration with Real Discord Phoenix
 
 - Follow the manual procedure in [docs/phoenix-validation.md](phoenix-validation.md): prerequisites, copy-paste commands, expected output, failure triage, privacy rules, and result recording
 - Requires a real Discord Phoenix install and a secondary account
-- Real Phoenix validation passed on 2026-12-16 with Phoenix `2.0.101652` (proxy-only safe mode, Gateway frame modification/suppression via `plugins/dexcord-gateway-test`, and safe-mode recovery). Repeat the procedure after Phoenix updates or proxy/plugin behavior changes; update the README compatibility table with the result
+- Real Phoenix validation passed on 2026-12-16 with Phoenix `2.0.101652` (proxy-only safe mode, Gateway frame modification and suppression, and safe-mode recovery). Repeat the procedure after Phoenix updates or proxy/plugin behavior changes; update the README compatibility table with the result
 
 ### Manual Testing
 
@@ -338,11 +315,11 @@ cargo run --bin dexcli -- plugin rollback <name>
 cargo run --bin dexcli -- plugin updates
 ```
 
-Plugin commands work on the plugins installed in the data directory; see [Current Status](plugin-api.md#current-status). `setup` changes the current user's certificate store after asking, and `uninstall --all` deletes Dexcord's data, your plugins included; `install` and `uninstall` change the Discord directory and `config.toml`; see [dexcli](architecture.md#dexcli) for exactly what they do.
+Plugin commands work on the plugins installed in the data directory; see [How Plugins Run](plugin-api.md#how-plugins-run). `setup` changes the current user's certificate store after asking, and `uninstall --all` deletes Dexcord's data, your plugins included; `install` and `uninstall` change the Discord directory and `config.toml`; see [dexcli](architecture.md#dexcli) for exactly what they do.
 
 ## Plugin Development
 
-Create the plugin under `plugins/<name>/` and follow [docs/plugin-api.md](plugin-api.md) for the directory structure, manifest, WIT contract, bindings flow, build steps and distribution flow. To install a built plugin, copy the `.component.wasm` output into the plugin directory as `plugin.wasm`, then run `dexcli plugin install <plugin-dir>`.
+Start with `dexcli plugin new` and follow [Writing a Plugin](writing-plugins.md); the reference is [docs/plugin-api.md](plugin-api.md).
 
 ## Documentation
 

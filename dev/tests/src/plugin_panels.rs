@@ -4,11 +4,8 @@
 use dexcore::scene::{rgba, PluginScene, Scene, UiEvent, UiReply, UiRequest};
 use dexnative::ui::panels::Panels;
 use dexnative::ui::text::TextPainter;
-use dexplugin::manifest::{LoadedPlugin, PluginManifest};
-use dexplugin::runtime::PluginRuntime;
 use dexproxy::{serve_ui, PluginProxyInterceptor};
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 fn scene(json: &str) -> Panels {
@@ -135,54 +132,6 @@ async fn the_pipe_answers_one_client_after_another() {
         for _ in 0..2 {
             assert!(exchange(&mut connect(&name), Vec::new()).scenes.is_empty());
         }
-    })
-    .await
-    .unwrap();
-    server.abort();
-}
-
-/// Needs the built component:
-/// `DEXCORD_PANEL_WASM=<path> cargo test -- --ignored panel_plugin`
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs DEXCORD_PANEL_WASM"]
-async fn panel_plugin_opens_its_window_through_the_pipe() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/dexcord-panel");
-    let plugin = LoadedPlugin {
-        manifest: PluginManifest::load_from_dir(&dir).unwrap(),
-        path: dir,
-        code: std::fs::read(std::env::var("DEXCORD_PANEL_WASM").unwrap()).unwrap(),
-        modules: Default::default(),
-        enabled: true,
-        instance_id: uuid::Uuid::new_v4(),
-    };
-    let mut interceptor = PluginProxyInterceptor::new();
-    interceptor.add_plugin(
-        PluginRuntime::new()
-            .unwrap()
-            .instantiate(&plugin)
-            .await
-            .unwrap(),
-    );
-    let name = pipe_name("panel");
-    let server = tokio::spawn(serve_ui(name.clone(), Arc::new(interceptor)));
-
-    tokio::task::spawn_blocking(move || {
-        let mut pipe = connect(&name);
-        let closed = exchange(&mut pipe, Vec::new()).scenes;
-        assert_eq!(closed[0].panels.len(), 1);
-
-        let mut panels = Panels::default();
-        panels.set_viewport(1280.0, 800.0);
-        panels.set_scenes(closed.clone());
-        let button = panels.bounds(&closed[0].panels[0]);
-        let press = panels.click(button.x + 5.0, button.y + 5.0).unwrap();
-
-        exchange(&mut pipe, vec![press]);
-        let opened = (0..100).any(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            exchange(&mut pipe, Vec::new()).scenes[0].panels.len() == 2
-        });
-        assert!(opened, "the window did not open");
     })
     .await
     .unwrap();

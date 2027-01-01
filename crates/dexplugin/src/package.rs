@@ -113,7 +113,6 @@ fn is_packaged(path: &str) -> bool {
             || name.ends_with(".png")
             || folders.is_none()
                 && (name == "dexcord-plugin.toml"
-                    || name == "plugin.wasm"
                     || name == SIGNATURE_FILE
                     || DOCUMENTS.contains(&name)))
 }
@@ -125,27 +124,19 @@ pub fn package_files(
     folder: &Path,
     manifest: &PluginManifest,
 ) -> DexResult<Vec<(String, PathBuf)>> {
+    let main = &manifest.main;
     let code = resolve_code_path(folder, manifest).ok_or_else(|| {
-        DexError::plugin(match &manifest.main {
-            Some(main) => format!(
-                "No script file {main} found: its name is matched exactly, and it may not be a link"
-            ),
-            None => "No WASM component file found (expected plugin.wasm, <name>.wasm, or <name_with_underscores>.wasm)".to_string(),
-        })
+        DexError::plugin(format!(
+            "No script file {main} found: its name is matched exactly, and it may not be a link"
+        ))
     })?;
     let mut files = vec![(
         "dexcord-plugin.toml".to_string(),
         folder.join("dexcord-plugin.toml"),
     )];
-    // A script is kept under its own name, a component as plugin.wasm.
-    match &manifest.main {
-        Some(main) => {
-            files.push((main.clone(), code));
-            let others = script_files(folder)?.into_iter();
-            files.extend(others.filter(|(name, _)| name != main));
-        }
-        None => files.push(("plugin.wasm".to_string(), code)),
-    }
+    files.push((main.clone(), code));
+    let others = script_files(folder)?.into_iter();
+    files.extend(others.filter(|(name, _)| name != main));
     for name in DOCUMENTS.into_iter().chain([SIGNATURE_FILE]) {
         let path = folder.join(name);
         if path.is_file() {
@@ -189,14 +180,11 @@ fn extra(name: &str, path: &Path) -> DexResult<Vec<u8>> {
 }
 
 /// What the script of `manifest`'s plugin in `folder` can import: its other
-/// script files. A component has none.
+/// script files.
 pub fn modules(folder: &Path, manifest: &PluginManifest) -> DexResult<BTreeMap<String, Vec<u8>>> {
-    let Some(main) = &manifest.main else {
-        return Ok(BTreeMap::new());
-    };
     let mut modules = BTreeMap::new();
     for (name, path) in script_files(folder)? {
-        if name != *main {
+        if name != manifest.main {
             modules.insert(name, std::fs::read(path)?);
         }
     }

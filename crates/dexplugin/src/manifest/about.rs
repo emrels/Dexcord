@@ -233,13 +233,7 @@ impl PluginManifest {
 
     fn texts(&self) -> Result<(), String> {
         line("the name", &self.name, MAX_NAME)?;
-        line("the entry", &self.entry, MAX_AUTHOR)?;
-        if let Some(main) = &self.main {
-            line("`main`", main, MAX_AUTHOR)?;
-        }
-        if let Some(file) = &self.wasm_file {
-            line("`wasm_file`", file, MAX_AUTHOR)?;
-        }
+        line("`main`", &self.main, MAX_AUTHOR)?;
         for value in [&self.settings_schema, &self.default_settings]
             .into_iter()
             .flatten()

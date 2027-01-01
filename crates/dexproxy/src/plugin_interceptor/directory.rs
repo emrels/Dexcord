@@ -5,7 +5,6 @@ use dexplugin::capability::Permission;
 use dexplugin::directory::SharedDirectory;
 use dexplugin::manifest::PluginManifest;
 use dexplugin::permission;
-use dexplugin::runtime::GATEWAY_MESSAGE_EXPORT;
 use std::sync::atomic::Ordering;
 use tracing::{info, warn};
 
@@ -38,14 +37,13 @@ impl PluginProxyInterceptor {
     }
 
     /// Tell scripts of what the server says happened, which none can answer.
-    /// Compiled plugins are shown message events only.
     pub(super) async fn tell_notice(&self, text: &str) {
         for instance in self
             .instances(|slot| slot.reads_gateway || slot.asks_directory)
             .await
         {
             let mut plugin = instance.lock().await;
-            if !plugin.is_script() || !plugin.has_export(GATEWAY_MESSAGE_EXPORT) {
+            if !plugin.hears_gateway() {
                 continue;
             }
             if let Err(e) = plugin.kept_of("s2c", text).await {
@@ -65,5 +63,5 @@ impl PluginProxyInterceptor {
 }
 
 pub(super) fn asks_directory(manifest: &PluginManifest) -> bool {
-    manifest.main.is_some() && permission::allows(&manifest.held(), Permission::Directory)
+    permission::allows(&manifest.held(), Permission::Directory)
 }

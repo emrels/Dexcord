@@ -163,7 +163,7 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 > [!IMPORTANT]
 > Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages; with `presence` instead, it could show them to others.
 
-Most examples in [`plugins/`](plugins) are an older kind: Rust compiled to WebAssembly, which you [build yourself](docs/plugin-api.md#building). Their manifests list `capabilities` instead of permissions, and one with `gateway` or `rest` can change the traffic between Discord and its servers. Do not install a `.wasm` plugin someone else built.
+[`plugins/dexcord-keep-deleted`](plugins/dexcord-keep-deleted) is an example to read. Plugins are always readable script files: compiled ones, Wasm built from Rust or any other language, are not loaded.
 
 Write your own:
 
@@ -188,7 +188,7 @@ Add `--typescript` for TypeScript. To share it, `plugin pack my-plugin` writes a
 ## Safety and privacy
 
 - No telemetry. Dexcord does not store or log your token, password or message content, and plugins are never given your token or password ([what they never see](docs/plugin-api.md#what-plugins-never-see)).
-- A script plugin cannot send, react, join or click on its own. That is not guaranteed for [`.wasm` plugins](#plugins).
+- A plugin cannot send, react, join or click on its own.
 - The proxy opens Discord's encrypted traffic on your computer (`discord.com`, `discord.gg`, `discordapp.com`, `discord.media`); other connections pass through unopened. Its local port asks for no password.
 - `launch` turns Discord's own crash and error reports off, because they record that the client was modified (`privacy.block_crash_reports = false` in the config keeps them). This does not make the modification undetectable.
 

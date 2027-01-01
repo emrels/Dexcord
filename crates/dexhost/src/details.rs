@@ -23,10 +23,7 @@ pub fn of(
         }),
         None => Vec::new(),
     };
-    let runs = match &manifest.main {
-        Some(main) => format!("the script {}", printable(main)),
-        None => "compiled code".to_string(),
-    };
+    let runs = format!("the script {}", printable(&manifest.main));
     known.push(("Runs", runs));
     // A long text keeps its lines; nothing in one may change how others show.
     let claimed: Vec<_> = (manifest.claims().into_iter())

@@ -1,28 +1,10 @@
-//! What plugins see of the traffic, and what they may change in it.
+//! What of the traffic plugins are told of.
 //!
-//! Credentials stay in the proxy: headers that carry them are withheld,
-//! messages that carry them are not shown at all, and a plugin cannot choose
-//! where a request goes. Of REST traffic only Discord's API is shown.
+//! Credentials stay in the proxy: messages that carry them are not shown at
+//! all. A script is never given a request, and of REST traffic only a message
+//! on its way to Discord's API concerns it.
 
-use crate::intercept::{GatewayDirection, RestRequest, RestResponse};
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine as _;
-use dexcore::{DexError, DexResult};
-use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
-use std::collections::HashMap;
-
-/// Headers that carry credentials or send the client somewhere else.
-const HIDDEN_HEADERS: [&str; 9] = [
-    "authorization",
-    "cookie",
-    "set-cookie",
-    "proxy-authorization",
-    "x-fingerprint",
-    "x-discord-mfa-authorization",
-    "x-captcha-key",
-    "location",
-    "refresh",
-];
+use crate::intercept::{GatewayDirection, RestRequest};
 
 /// Hosts that serve the API. Others serve updates, files and calls.
 const API_HOSTS: [&str; 3] = ["discord.com", "ptb.discord.com", "canary.discord.com"];
@@ -64,11 +46,6 @@ pub(crate) fn is_private(req: &RestRequest) -> bool {
             .windows(2)
             .any(|pair| pair[0] == "users" && matches!(pair[1], "@me" | "%40me"));
     own_account || has_field(&req.body, &["password", "new_password", "code"])
-}
-
-/// Whether an answer hands the client a token.
-pub(crate) fn is_private_answer(req: &RestRequest, resp: &RestResponse) -> bool {
-    is_private(req) || has_field(&resp.body, &["token"])
 }
 
 fn has_field(body: &[u8], fields: &[&str]) -> bool {
@@ -120,104 +97,4 @@ pub(crate) fn same_dispatch(original: &str, changed: &str) -> bool {
         Some(["op", "t", "s"].map(|key| value.get(key).cloned()))
     };
     head(changed).is_some_and(|changed| Some(changed) == head(original))
-}
-
-/// The JSON a plugin is given for a request.
-pub(crate) fn request_json(req: &RestRequest) -> String {
-    serde_json::json!({
-        "method": req.method,
-        "uri": req.uri,
-        "host": req.host,
-        "headers": visible(&req.headers),
-        "body": STANDARD.encode(&req.body),
-    })
-    .to_string()
-}
-
-/// Take a plugin's answer over into `req`. Only headers and body are its to
-/// change.
-pub(crate) fn apply_request(req: &mut RestRequest, answer: &str) -> DexResult<()> {
-    #[derive(serde::Deserialize)]
-    struct Answer {
-        headers: HashMap<String, String>,
-        body: String,
-    }
-    let answer: Answer = serde_json::from_str(answer)?;
-    req.body = decode(&answer.body)?;
-    req.headers = merged(answer.headers, &req.headers);
-    Ok(())
-}
-
-/// The JSON a plugin is given for a response.
-pub(crate) fn response_json(resp: &RestResponse) -> String {
-    serde_json::json!({
-        "status": resp.status,
-        "reason": resp.reason,
-        "headers": visible(&resp.headers),
-        "body": STANDARD.encode(&resp.body),
-    })
-    .to_string()
-}
-
-/// Take a plugin's answer over into `resp`. The status may not become a
-/// redirect, and the reason phrase is never the plugin's.
-pub(crate) fn apply_response(resp: &mut RestResponse, answer: &str) -> DexResult<()> {
-    #[derive(serde::Deserialize)]
-    struct Answer {
-        status: u16,
-        headers: HashMap<String, String>,
-        body: String,
-    }
-    let answer: Answer = serde_json::from_str(answer)?;
-    let body = decode(&answer.body)?;
-    if answer.status != resp.status {
-        let status = StatusCode::from_u16(answer.status)
-            .ok()
-            .filter(|s| s.is_success() || s.is_client_error() || s.is_server_error())
-            .ok_or_else(|| DexError::plugin(format!("Status {} refused", answer.status)))?;
-        resp.status = answer.status;
-        resp.reason = status.canonical_reason().unwrap_or("Unknown").to_string();
-    }
-    resp.body = body;
-    resp.headers = merged(answer.headers, &resp.headers);
-    Ok(())
-}
-
-fn hidden(name: &HeaderName) -> bool {
-    HIDDEN_HEADERS.contains(&name.as_str())
-}
-
-fn visible(headers: &HeaderMap) -> HashMap<String, String> {
-    headers
-        .iter()
-        .filter(|(name, _)| !hidden(name))
-        .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_string())))
-        .collect()
-}
-
-/// The plugin's headers, with the hidden ones as they were in `original`.
-fn merged(answered: HashMap<String, String>, original: &HeaderMap) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    for (name, value) in answered {
-        if let (Ok(name), Ok(value)) = (
-            HeaderName::from_bytes(name.as_bytes()),
-            HeaderValue::from_str(&value),
-        ) {
-            if !hidden(&name) {
-                headers.append(name, value);
-            }
-        }
-    }
-    for (name, value) in original {
-        if hidden(name) {
-            headers.append(name.clone(), value.clone());
-        }
-    }
-    headers
-}
-
-fn decode(body: &str) -> DexResult<Vec<u8>> {
-    STANDARD
-        .decode(body)
-        .map_err(|e| DexError::plugin(format!("Base64 decode error: {e}")))
 }

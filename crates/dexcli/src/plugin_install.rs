@@ -10,7 +10,6 @@ use dexplugin::manifest::{is_plugin_name, LoadedPlugin, PluginManifest};
 use dexplugin::order::Order;
 use dexplugin::package;
 use dexplugin::record::{install_facts, InstallRecord, InstallRecords};
-use dexplugin::runtime::WIT_VERSION;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -18,9 +17,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) fn read(folder: &Path) -> DexResult<PluginManifest> {
     let manifest = PluginManifest::load_from_dir(folder)?;
     manifest.validate()?;
-    if !manifest.is_compatible(WIT_VERSION) {
+    if !manifest.is_compatible() {
         return Err(DexError::plugin(format!(
-            "Plugin '{}' needs another API version or a newer Dexcord",
+            "Plugin '{}' needs a newer Dexcord",
             manifest.name
         )));
     }

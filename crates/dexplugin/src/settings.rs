@@ -54,21 +54,6 @@ impl PluginSettings {
                 setting.values = upgrade_values(manifest, setting.values);
                 setting.schema_version = manifest.settings_version;
             }
-            // A script plugin's stored values are checked one by one where
-            // they are used: an update that changes one setting's type must not
-            // cost the user the others.
-            if let Some(schema) = manifest
-                .settings_schema
-                .as_ref()
-                .filter(|_| manifest.main.is_none())
-            {
-                validate_against_schema(schema, &setting.values).map_err(|e| {
-                    DexError::plugin(format!(
-                        "Invalid settings for plugin '{}': {e}",
-                        manifest.name
-                    ))
-                })?;
-            }
             self.settings.insert(manifest.name.clone(), setting);
             if outdated {
                 // Keep the previous file so a bad upgrade can be undone by hand.

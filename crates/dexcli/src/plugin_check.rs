@@ -70,12 +70,8 @@ pub async fn check_plugin(folder: &Path) -> Checked {
             return checked;
         }
     };
-    if plugin.manifest.main.is_some() {
-        start(&mut checked, &plugin).await;
-        permissions(&mut checked, &plugin);
-    } else {
-        checked.say("Starts: not tried, a compiled component");
-    }
+    start(&mut checked, &plugin).await;
+    permissions(&mut checked, &plugin);
     for warning in warnings(&plugin.manifest.held()) {
         checked.warn(format!("the user is warned that {warning}"));
     }

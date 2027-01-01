@@ -11,11 +11,11 @@ fn install(data_dir: &Path, name: &str) {
         dir.join("dexcord-plugin.toml"),
         format!(
             "name = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"Test\"\n\
-             capabilities = [\"gateway\"]\n"
+             main = \"main.js\"\n"
         ),
     )
     .unwrap();
-    std::fs::write(dir.join("plugin.wasm"), b"").unwrap();
+    std::fs::write(dir.join("main.js"), b"").unwrap();
     accept(data_dir, name);
 }
 
@@ -147,7 +147,7 @@ fn a_new_typescript_plugin_has_its_file_and_config() {
     let folder = dir.path().join("typed");
     dexcli::new_plugin(&folder, true).unwrap();
     let manifest = dexplugin::manifest::PluginManifest::load_from_dir(&folder).unwrap();
-    assert_eq!(manifest.main.as_deref(), Some("main.ts"));
+    assert_eq!(manifest.main, "main.ts");
     for file in ["main.ts", "dexcord.d.ts", "tsconfig.json"] {
         assert!(folder.join(file).is_file(), "{file}");
     }
@@ -256,7 +256,7 @@ fn a_plugin_that_does_not_install_leaves_nothing() {
     for extra in [
         "main = \"missing.js\"\n",
         "main = \"main.js\"\nmin_dexcord_version = \"99.0.0\"\n",
-        "wasm_file = \"../../other.wasm\"\n",
+        "main = \"../../other.js\"\n",
     ] {
         let from = source(extra);
         assert!(

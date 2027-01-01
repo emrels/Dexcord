@@ -7,7 +7,6 @@ use crate::fields::{effective_values, runtime_values, setting_fields, SettingFie
 use crate::grant::Grants;
 use crate::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
 use crate::order::Order;
-use crate::runtime::WIT_VERSION;
 use crate::settings::{replace_file, validate_against_schema, PluginSettings};
 use dexcore::{DexError, DexResult};
 use parking_lot::RwLock;
@@ -108,12 +107,8 @@ impl PluginLoader {
                         tracing::warn!("Invalid plugin manifest in {}: {e}", path.display());
                         continue;
                     }
-                    if !manifest.is_compatible(WIT_VERSION) {
-                        tracing::warn!(
-                            "Plugin {} needs another API version than {}, or a newer Dexcord",
-                            manifest.name,
-                            WIT_VERSION
-                        );
+                    if !manifest.is_compatible() {
+                        tracing::warn!("Plugin {} needs a newer Dexcord", manifest.name);
                         continue;
                     }
                     let code_path = match resolve_code_path(&path, &manifest) {

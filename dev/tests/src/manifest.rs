@@ -4,32 +4,6 @@ use dexplugin::manifest::PluginManifest;
 use tempfile::tempdir;
 
 #[test]
-fn plugin_manifest_is_compatible() {
-    let temp_dir = tempdir().unwrap();
-    let manifest_path = temp_dir.path().join("dexcord-plugin.toml");
-
-    std::fs::write(
-        &manifest_path,
-        r#"
-name = "test"
-version = "0.1.0"
-description = "Test"
-capabilities = ["gateway"]
-entry = "test::init"
-min_api_version = "0.1.0"
-"#,
-    )
-    .unwrap();
-
-    let manifest = PluginManifest::load_from_dir(temp_dir.path()).unwrap();
-
-    assert!(manifest.is_compatible("0.1.0"));
-    assert!(manifest.is_compatible("0.2.0"));
-    assert!(manifest.is_compatible("1.0.0"));
-    assert!(!manifest.is_compatible("0.0.1"));
-}
-
-#[test]
 fn plugin_manifest_validate_empty_name_error() {
     let temp_dir = tempdir().unwrap();
     let manifest_path = temp_dir.path().join("dexcord-plugin.toml");
@@ -40,9 +14,7 @@ fn plugin_manifest_validate_empty_name_error() {
 name = ""
 version = "0.1.0"
 description = "Test"
-capabilities = ["gateway"]
-entry = "test::init"
-min_api_version = "0.1.0"
+main = "main.js"
 "#,
     )
     .unwrap();
@@ -63,9 +35,7 @@ fn plugin_manifest_validate_empty_version_error() {
 name = "test"
 version = ""
 description = "Test"
-capabilities = ["gateway"]
-entry = "test::init"
-min_api_version = "0.1.0"
+main = "main.js"
 "#,
     )
     .unwrap();
@@ -76,31 +46,6 @@ min_api_version = "0.1.0"
 }
 
 #[test]
-fn plugin_manifest_validate_empty_entry_error() {
-    let temp_dir = tempdir().unwrap();
-    let manifest_path = temp_dir.path().join("dexcord-plugin.toml");
-
-    std::fs::write(
-        &manifest_path,
-        r#"
-name = "test"
-version = "0.1.0"
-description = "Test"
-capabilities = ["gateway"]
-entry = ""
-min_api_version = "0.1.0"
-"#,
-    )
-    .unwrap();
-
-    let manifest = PluginManifest::load_from_dir(temp_dir.path()).unwrap();
-    let err = manifest.validate().unwrap_err();
-    assert!(err
-        .to_string()
-        .contains("Plugin entry point cannot be empty"));
-}
-
-#[test]
 fn plugin_manifest_load_missing_file_error() {
     let temp_dir = tempdir().unwrap();
     let err = PluginManifest::load_from_dir(temp_dir.path()).unwrap_err();
@@ -108,45 +53,37 @@ fn plugin_manifest_load_missing_file_error() {
 }
 
 #[test]
-fn builtin_plugin_manifests_parse_and_validate() {
-    let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap();
-    let plugins_dir = workspace_root.join("plugins");
+fn the_plugins_of_the_repository_parse_and_validate() {
+    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(plugins).unwrap() {
+        let manifest = PluginManifest::load_from_dir(&entry.unwrap().path()).unwrap();
+        manifest.validate().unwrap();
+        seen += 1;
+    }
+    assert!(seen > 0);
+}
 
-    let logger = PluginManifest::load_from_dir(&plugins_dir.join("dexcord-logger")).unwrap();
-    logger.validate().unwrap();
-    assert_eq!(logger.name, "dexcord-logger");
-    assert!(logger.settings_schema.is_some());
-
-    let theme = PluginManifest::load_from_dir(&plugins_dir.join("dexcord-theme")).unwrap();
-    theme.validate().unwrap();
-    assert_eq!(theme.name, "dexcord-theme");
-    let theme_schema = theme.settings_schema.as_ref().unwrap();
-    assert!(theme_schema["properties"]["theme_name"]["default"] == "default");
-    assert!(theme_schema["properties"]["custom_css"]["default"] == "");
-
-    let ui_hider = PluginManifest::load_from_dir(&plugins_dir.join("dexcord-ui-hider")).unwrap();
-    ui_hider.validate().unwrap();
-    assert_eq!(ui_hider.name, "dexcord-ui-hider");
-    let ui_schema = ui_hider.settings_schema.as_ref().unwrap();
-    assert_eq!(
-        ui_schema["properties"]["hidden_elements"]["type"],
-        serde_json::json!("array")
-    );
-    assert_eq!(
-        ui_schema["properties"]["hidden_elements"]["items"]["type"],
-        serde_json::json!("string")
-    );
+#[test]
+fn a_manifest_without_a_script_is_refused() {
+    let dir = tempdir().unwrap();
+    let toml = "name = \"old\"\nversion = \"1.0.0\"\ndescription = \"Test\"\n\
+                capabilities = [\"gateway\"]\n";
+    std::fs::write(dir.path().join("dexcord-plugin.toml"), toml).unwrap();
+    let why = PluginManifest::load_from_dir(dir.path())
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("compiled plugins are not supported"), "{why}");
 }
 
 fn described(rest: &str) -> dexcore::DexResult<PluginManifest> {
     let dir = tempdir().unwrap();
     std::fs::write(
         dir.path().join("dexcord-plugin.toml"),
-        format!("name = \"about\"\nversion = \"1.0.0\"\ndescription = \"Test\"\n{rest}"),
+        format!(
+            "name = \"about\"\nversion = \"1.0.0\"\ndescription = \"Test\"\n\
+             main = \"main.js\"\n{rest}"
+        ),
     )
     .unwrap();
     let manifest = PluginManifest::load_from_dir(dir.path())?;
@@ -182,7 +119,7 @@ limits = { most = 3 }
     assert_eq!(about.authors[1].url, None);
     assert_eq!(about.tags, ["chat", "look-2"]);
     assert_eq!(about.metadata["limits"]["most"], 3);
-    assert!(manifest.is_compatible("0.1.0"));
+    assert!(manifest.is_compatible());
     // Describing a plugin gives it nothing.
     assert!(manifest.capabilities.is_empty() && manifest.permissions.is_empty());
 }
@@ -190,7 +127,7 @@ limits = { most = 3 }
 #[test]
 fn a_plugin_for_a_newer_dexcord_is_incompatible() {
     let manifest = described("min_dexcord_version = \"99.0.0\"").unwrap();
-    assert!(!manifest.is_compatible("0.1.0"));
+    assert!(!manifest.is_compatible());
 }
 
 #[test]
@@ -221,7 +158,6 @@ fn a_manifest_with_hostile_texts_is_refused() {
         "author = \"a\\u2028b\"".to_string(),
         "long_description = \"seen\\rhidden\"".to_string(),
         format!("changelog = \"{}\"", "\\n".repeat(8001)),
-        "entry = \"a\\u001b[2J::init\"".to_string(),
         "[settings_schema]\ntype = \"object\"\n[settings_schema.properties.a]\ntype = \"string\"\ntitle = \"a\\nb\"".to_string(),
         "[default_settings]\na = \"\\u001b[2J\"".to_string(),
     ];
@@ -236,7 +172,7 @@ fn a_refused_name_is_not_printed_as_it_is() {
     let dir = tempdir().unwrap();
     std::fs::write(
         dir.path().join("dexcord-plugin.toml"),
-        "name = \"\\u001b[2J\"\nversion = \"1.0.0\"\ndescription = \"Test\"\n",
+        "name = \"\\u001b[2J\"\nversion = \"1.0.0\"\ndescription = \"Test\"\nmain = \"main.js\"\n",
     )
     .unwrap();
     let manifest = PluginManifest::load_from_dir(dir.path()).unwrap();
