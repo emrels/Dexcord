@@ -16,9 +16,9 @@
   const described = ({ type = "playing", name, details, state, startedAt }) => {
     if (!TYPES.includes(type)) throw new Error(`type must be one of ${TYPES.join(", ")}`);
     const activity = { type, name: text(name, "name") };
-    if (details !== undefined) activity.details = text(details, "details");
-    if (state !== undefined) activity.state = text(state, "state");
-    if (startedAt !== undefined) {
+    if (details != null) activity.details = text(details, "details");
+    if (state != null) activity.state = text(state, "state");
+    if (startedAt != null) {
       if (!Number.isSafeInteger(startedAt) || startedAt < 0) {
         throw new Error("startedAt must be milliseconds since 1970");
       }

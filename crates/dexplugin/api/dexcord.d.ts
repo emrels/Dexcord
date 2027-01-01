@@ -73,8 +73,8 @@ export type Plugin = (dx: Dexcord) => void;
 export interface Dexcord {
   /**
    * Register a handler. Handlers are synchronous and run one at a time: Discord
-   * waits for `messageDelete` and `messageSend` before it goes on. A handler
-   * that throws changes nothing about its event (`keep`, `cancel`, `content`),
+   * waits for `messageDelete`, `messageSend` and `presenceSend` before it goes on.
+   * A handler that throws changes nothing about its event (`keep`, `cancel`, `content`),
    * and one that runs out of its instruction budget restarts the plugin. An
    * `async` handler counts as returned at its first `await`, after which
    * `keep()`, `cancel()` and setting `content` do nothing. Throwing in one only
@@ -222,8 +222,9 @@ export interface MessageDelete {
 /**
  * What others are to see of the user. Each handler, and each plugin after this
  * one, sees what the ones before made of it. Changes count until the handler
- * returns; one that throws changes nothing. Once the plugin stops, Dexcord
- * sends what it would have been without it.
+ * returns; one that throws changes nothing, and others then see what it would
+ * have hidden, as while the plugin is over its share of time. Once the plugin stops,
+ * Dexcord sends what it would have been without it.
  */
 export interface PresenceDraft {
   /**
@@ -250,10 +251,10 @@ export interface Activity {
   /** `playing` unless given. */
   readonly type?: ActivityType;
   readonly name: string;
-  readonly details?: string;
-  readonly state?: string;
+  readonly details?: string | null;
+  readonly state?: string | null;
   /** Milliseconds since 1970: others see the time since. */
-  readonly startedAt?: number;
+  readonly startedAt?: number | null;
 }
 
 export interface ShownActivity {

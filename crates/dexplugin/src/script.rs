@@ -187,6 +187,7 @@ impl Script {
             self.storage.clone(),
         );
         fresh.timers = self.timers.fresh();
+        fresh.refresh_presence = self.refresh_presence;
         fresh
     }
 

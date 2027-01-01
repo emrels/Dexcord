@@ -848,11 +848,13 @@ async fn gateway_sends_its_own_messages_only_once_the_client_signed_in() {
         assert!(early.is_err(), "{early:?}");
 
         let identify = r#"{"op":2,"d":{"token":"t"}}"#;
+        let signed_in = std::time::Instant::now();
         ws.send(Message::Text(identify.to_string())).await.unwrap();
         let echoed = ws.next().await.unwrap().unwrap();
         assert_eq!(echoed.to_text().unwrap(), format!("echo:{identify}"));
         let own = ws.next().await.unwrap().unwrap();
         assert_eq!(own.to_text().unwrap(), "echo:own");
+        assert!(signed_in.elapsed() >= Duration::from_secs(5));
     })
     .await
     .expect("test timed out");

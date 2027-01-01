@@ -225,7 +225,7 @@ fn a_plugin_for_another_api_version_is_refused_with_the_reason() {
 
     // The reason is the version, not what this one cannot read of the rest.
     for rest in [
-        "permissions = [\"presence\"]\n",
+        "permissions = [\"teleport\"]\n",
         "permissions = [\"network\"]\n",
         "[settings.a]\ntype = \"color\"\ndefault = \"\"\n",
     ] {

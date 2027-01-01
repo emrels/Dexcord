@@ -117,6 +117,13 @@ async fn script_cannot_send_what_is_not_allowed() {
         let sent = out(&with(&[&source]).await, &playing()).await;
         assert_eq!(sent, playing(), "{bad}");
     }
+    // The forged answers above do arrive.
+    let forged = r#"export default (dx) => dx.on("presenceSend", () => {
+        JSON.stringify = () => '{"status":"dnd"}';
+    });"#;
+    let sent = out(&with(&[forged]).await, &playing()).await;
+    assert_eq!(sent["d"]["status"], "dnd");
+
     for bad in [
         r#"dx.on("presenceSend", () => {})"#,
         "dx.presence.refresh()",
@@ -187,6 +194,93 @@ async fn script_leaves_nothing_behind_when_it_goes() {
         interceptor.run_due_timers().await;
     }
     assert_eq!(due(&interceptor).await, Some(playing()));
+}
+
+const HIDES: &str = r#"export default (dx) => dx.on("presenceSend", (p) => {
+    for (const activity of p.activities) activity.remove();
+});"#;
+
+fn resume() -> Value {
+    json!({ "op": 6, "d": { "token": "t", "seq": 1 } })
+}
+
+#[tokio::test(start_paused = true)]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_presence_that_may_be_lost_is_sent_again_once() {
+    let interceptor = with(&[HIDES]).await;
+    let hidden = out(&interceptor, &playing()).await;
+    assert_eq!(hidden["d"]["activities"], json!([]));
+    out(&interceptor, &resume()).await;
+    advance(PAST).await;
+    assert_eq!(due(&interceptor).await, Some(hidden));
+    advance(PAST).await;
+    assert_eq!(due(&interceptor).await, None);
+
+    // Also what was restored when the plugin went.
+    interceptor.sync(Vec::new()).await.unwrap();
+    assert_eq!(due(&interceptor).await, Some(playing()));
+    out(&interceptor, &resume()).await;
+    advance(PAST).await;
+    assert_eq!(due(&interceptor).await, Some(playing()));
+
+    // What the client sent itself is its own to send again.
+    let interceptor = with(&[]).await;
+    assert_eq!(out(&interceptor, &playing()).await, playing());
+    out(&interceptor, &resume()).await;
+    advance(PAST).await;
+    assert_eq!(due(&interceptor).await, None);
+}
+
+#[tokio::test(start_paused = true)]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_that_failed_once_is_asked_again() {
+    // In its handler: the storage outlives the restart.
+    let fails = r#"export default (dx) => dx.on("presenceSend", (p) => {
+        if (!dx.storage.get("failed")) { dx.storage.set("failed", true); for (;;) {} }
+        for (const activity of p.activities) activity.remove();
+    });"#;
+    let mut interceptor = PluginProxyInterceptor::new();
+    let both = r#""presence", "storage""#;
+    interceptor.add_plugin(start(both, fails).await.unwrap());
+    assert_eq!(out(&interceptor, &playing()).await, playing());
+    assert_eq!(due(&interceptor).await, None);
+    advance(PAST).await;
+    let again = due(&interceptor).await.expect("it is asked again");
+    assert_eq!(again["d"]["activities"], json!([]));
+
+    // In something else, which starts it over with another answer.
+    let fails = r#"export default (dx) => {
+        const run = (dx.storage.get("run") ?? 0) + 1;
+        dx.storage.set("run", run);
+        dx.on("presenceSend", (p) => p.add({ name: `run ${run}` }));
+        if (run === 1) dx.setTimeout(() => { for (;;) {} }, 1000);
+    };"#;
+    let mut interceptor = PluginProxyInterceptor::new();
+    interceptor.add_plugin(start(both, fails).await.unwrap());
+    out(&interceptor, &playing()).await;
+    advance(PAST).await;
+    interceptor.run_due_timers().await;
+    let again = due(&interceptor).await.expect("it is asked again");
+    assert_eq!(again["d"]["activities"][1]["name"], "run 2");
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_sees_no_presence_that_cannot_be_read() {
+    for text in [
+        r#"{"op":3, "d":{"status":"idle"}}"#,
+        r#"{"op":3, "d":null}"#,
+    ] {
+        let message = GatewayMessage {
+            direction: GatewayDirection::ClientToServer,
+            frame: Message::Text(text.to_string()),
+        };
+        let sent = with(&[HIDES]).await.on_gateway_message(message).await;
+        let InterceptAction::Modify(Message::Text(sent)) = sent else {
+            panic!("it goes on as text");
+        };
+        assert_eq!(sent, text);
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -7,7 +7,7 @@ use crate::intercept::{
 };
 use crate::outgoing::{self, Draft};
 use crate::plugin_view;
-use crate::presence::{client_op, IDENTIFY, PRESENCE};
+use crate::presence::{client_op, IDENTIFY, PRESENCE, RESUME};
 use base64::Engine as _;
 use dexplugin::runtime::{without_kept, SendVerdict};
 use tracing::{debug, error};
@@ -48,8 +48,10 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                     GatewayDirection::ClientToServer => client_op(text),
                     GatewayDirection::ServerToClient => None,
                 };
-                if op == Some(IDENTIFY) {
-                    self.forget_presence().await;
+                match op {
+                    Some(IDENTIFY) => self.forget_presence().await,
+                    Some(RESUME) => self.presence_may_be_lost().await,
+                    _ => {}
                 }
                 if plugin_view::carries_token(msg.direction, text) {
                     return InterceptAction::Modify(current_frame);

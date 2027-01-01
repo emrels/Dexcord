@@ -192,6 +192,8 @@ impl PluginInstance {
         self.poisoned = true;
         if let Some(script) = self.store.data_mut().script.as_mut() {
             script.timers.failed();
+            // It starts over, and may make something else of it.
+            script.refresh_presence = true;
         }
     }
 

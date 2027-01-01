@@ -16,6 +16,8 @@ pub(crate) fn client_op(text: &str) -> Option<u64> {
 
 /// Signs a new session in.
 pub(crate) const IDENTIFY: u64 = 2;
+/// Goes on with a session on a new connection.
+pub(crate) const RESUME: u64 = 6;
 /// Says what others are to see.
 pub(crate) const PRESENCE: u64 = 3;
 

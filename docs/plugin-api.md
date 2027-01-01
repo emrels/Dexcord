@@ -198,6 +198,8 @@ The handler is called each time Discord tells others what the user is doing: aft
 - `activities` lists those so far, each with `type`, `name`, `details`, `state`, `startedAt` and `remove()`; `add()` puts up to 4 more: `playing`, `listening`, `watching` or `competing`, with texts of one line and 128 characters. Pictures, buttons and streams cannot be given.
 - The **custom status** is not part of this: Discord keeps it in the account's settings.
 - Everyone who can see the user's activities sees what a plugin adds.
+- **Do not rely on a plugin to keep an activity secret**: when the handler throws, runs out of its budget, or the plugin is over its share of time, others see the presence without its changes. Dexcord asks a handler that ran out of its budget again after 5 seconds.
+- A compiled `gateway` plugin sees and may change what Discord sends after the scripts have, but not what Dexcord sends again itself.
 - Until the first presence after signing in, others see what Discord sent as it signed in, without activities.
 
 #### Timers
@@ -385,7 +387,7 @@ The user has one order of plugins. A plugin takes the last place when it is firs
 - `dexcli proxy` and `launch` load every enabled script plugin, and every enabled component that has the `gateway`, `rest` or `ui` capability; a plugin that fails to instantiate is logged and skipped.
 - A running proxy looks at the plugin and settings directories every two seconds and, once they have stayed the same that long, applies what changed: enabled or disabled, installed, removed or reconfigured. Only changed plugins restart; what such a plugin held in memory is gone. If the new version cannot start, the running one stays.
 - A plugin that traps is restarted on its next event (a script that has set timers, within a second), keeping its settings and storage, and is left stopped after three failures in a row. The event that trapped it passes through unchanged. Each event gets 500 units of fuel per byte (at most 2,000,000,000) on top of the fixed budget.
-- A plugin may hold 128 MiB of memory, of which it always gets 48 MiB; past that it grows only while all plugins together hold less than 512 MiB, and otherwise fails as when out of memory. Their calls share 15 seconds of each minute: once it is used up, the plugin that took the most, and any that took at least half as much, are told nothing until the minute ends, so a message being sent goes out without asking them, and their timers run afterwards.
+- A plugin may hold 128 MiB of memory, of which it always gets 48 MiB; past that it grows only while all plugins together hold less than 512 MiB, and otherwise fails as when out of memory. Their calls share 15 seconds of each minute: once it is used up, the plugin that took the most, and any that took at least half as much, are told nothing until the minute ends, so a message being sent or a presence goes out without asking them, and their timers run afterwards.
 
 ## What Plugins Never See
 
