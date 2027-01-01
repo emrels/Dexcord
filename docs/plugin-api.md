@@ -582,7 +582,7 @@ The runtime looks up the manifest `entry` export (default `init`) and calls it o
 - `direction` is `"c2s"` (client to server) or `"s2c"` (server to client).
 - `payload` is text for WebSocket text frames, base64 for ping/pong frames and empty for binary frames; close/frame messages bypass plugin interception.
 - Discord compresses what its server sends. While a plugin with `gateway` is running, the proxy unpacks that stream: **message events** (`MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`) are then shown as text, and returning an empty string keeps one from reaching Discord. Keeping a `MESSAGE_DELETE` leaves the message on screen until Discord loads the channel again. For all other server messages a plugin only learns that one arrived.
-- Whether the stream is unpacked is settled when Discord connects: a plugin enabled later sees server messages after the next reconnect, at the latest when Discord is restarted.
+- Whether the stream is unpacked is settled when Discord connects. When a plugin that reads it is enabled later, the proxy closes the connection within a second of loading it and Discord resumes on a new one, which the plugin sees.
 - Return the (possibly modified) payload, or an empty string to suppress a text frame. What is returned for a binary frame is ignored. For ping/pong frames an empty result leaves the frame unchanged.
 - The proxy handler preserves the original frame type: text results are sent as text frames, and ping/pong results are base64-decoded back to their original frame kind. Invalid base64 for a ping/pong result is logged and the frame is left at the state produced by earlier plugins.
 - A plugin trap or error is logged and the frame continues with the remaining plugins.

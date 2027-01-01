@@ -776,6 +776,29 @@ async fn frames_through(
     // A zlib message may arrive in more than one frame; a zstd one does not.
     let split = compression == "zlib-stream" && expected < messages.len();
     let (upstream_addr, root) = spawn_packing_upstream(compression, messages, split).await;
+    let query = format!("encoding=json&v=9&compress={compression}");
+    let (_proxy, mut ws) = open_gateway(interceptor, upstream_addr, root, &query).await;
+    let mut frames = Vec::new();
+    while frames.len() < expected {
+        match ws.next().await.expect("frame").expect("frame ok") {
+            Message::Binary(frame) => frames.push(frame),
+            other => panic!("unexpected frame: {other:?}"),
+        }
+    }
+    frames
+}
+
+/// A client's Gateway connection to `upstream_addr` through a proxy with
+/// `interceptor`.
+async fn open_gateway(
+    interceptor: Arc<dyn ProxyInterceptor>,
+    upstream_addr: SocketAddr,
+    root: CertificateDer<'static>,
+    query: &str,
+) -> (
+    TestProxy,
+    tokio_tungstenite::WebSocketStream<TlsStream<TcpStream>>,
+) {
     let proxy = TestProxy::start(
         interceptor,
         vec![root],
@@ -787,9 +810,7 @@ async fn frames_through(
         .await;
     let request = http::Request::builder()
         .method("GET")
-        .uri(format!(
-            "wss://gateway.discord.gg/?encoding=json&v=9&compress={compression}"
-        ))
+        .uri(format!("wss://gateway.discord.gg/?{query}"))
         .header("Host", "gateway.discord.gg")
         .header("Connection", "Upgrade")
         .header("Upgrade", "websocket")
@@ -803,14 +824,7 @@ async fn frames_through(
     let (mut ws, _) = tokio_tungstenite::client_async(request, tls)
         .await
         .expect("WS handshake through proxy");
-    let mut frames = Vec::new();
-    while frames.len() < expected {
-        match ws.next().await.expect("frame").expect("frame ok") {
-            Message::Binary(frame) => frames.push(frame),
-            other => panic!("unexpected frame: {other:?}"),
-        }
-    }
-    frames
+    (proxy, ws)
 }
 
 /// Keeps deleted messages and rewrites edits, and notes what it was shown.
@@ -995,6 +1009,81 @@ async fn a_stream_that_cannot_be_unpacked_closes_the_connection() {
             None | Some(Err(_)) | Some(Ok(Message::Close(_))) => {}
             Some(Ok(other)) => panic!("unexpected frame: {other:?}"),
         }
+    })
+    .await
+    .expect("test timed out");
+}
+
+/// A plugin that is switched on when the test says so.
+#[derive(Default)]
+struct LateReader(std::sync::atomic::AtomicBool);
+
+impl LateReader {
+    fn switch_on(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl ProxyInterceptor for LateReader {
+    fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { self.0.load(std::sync::atomic::Ordering::SeqCst) })
+    }
+}
+
+#[tokio::test]
+async fn a_plugin_switched_on_later_gets_a_new_connection() {
+    tokio::time::timeout(TEST_TIMEOUT, async {
+        let (acceptor, root) = upstream_tls("gateway.discord.gg");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let (ended, how_it_ended) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.expect("accept");
+            let tls = acceptor.accept(tcp).await.expect("TLS");
+            let mut ws = tokio_tungstenite::accept_async(tls).await.expect("WS");
+            let frame = Packer::new("zstd-stream").pack(r#"{"op":0,"t":"READY","d":{}}"#);
+            let _ = ws.send(Message::Binary(frame)).await;
+            let mut closed = false;
+            while let Some(Ok(msg)) = ws.next().await {
+                closed |= matches!(msg, Message::Close(_));
+            }
+            let _ = ended.send(closed);
+        });
+
+        let reader = Arc::new(LateReader::default());
+        let query = "encoding=json&v=9&compress=zstd-stream";
+        let (_proxy, mut ws) = open_gateway(reader.clone(), addr, root, query).await;
+        let first = ws.next().await.expect("frame").expect("frame ok");
+        assert!(matches!(first, Message::Binary(_)), "{first:?}");
+
+        reader.switch_on();
+        match ws.next().await.expect("frame").expect("frame ok") {
+            Message::Close(Some(close)) => assert_eq!(u16::from(close.code), 4000),
+            other => panic!("unexpected frame: {other:?}"),
+        }
+        // A close frame would have ended the session to be resumed.
+        assert!(!how_it_ended.await.expect("upstream"));
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_connection_that_is_not_packed_is_kept_when_a_plugin_is_switched_on() {
+    tokio::time::timeout(TEST_TIMEOUT, async {
+        let (addr, root) = spawn_gateway_upstream("gateway.discord.gg").await;
+        let reader = Arc::new(LateReader::default());
+        let (_proxy, mut ws) = open_gateway(reader.clone(), addr, root, "encoding=json&v=9").await;
+        let _ready = ws.next().await.expect("frame").expect("frame ok");
+
+        reader.switch_on();
+        // Longer than the proxy takes to notice.
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        ws.send(Message::Text("still here".to_string()))
+            .await
+            .expect("send");
+        let echo = ws.next().await.expect("frame").expect("frame ok");
+        assert_eq!(echo, Message::Text("echo:still here".to_string()));
     })
     .await
     .expect("test timed out");

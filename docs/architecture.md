@@ -46,7 +46,7 @@ Core infrastructure shared by all crates:
 ### dexproxy
 Local proxy server that intercepts Discord's network traffic:
 - **Gateway interception**: WebSocket proxy for real-time events; plugin results preserve the original frame kind (text stays text; ping/pong payloads are base64 in the plugin ABI and decoded back to the same frame kind; close/frame handled separately). Credentials are withheld from plugins; see [What Plugins Never See](plugin-api.md#what-plugins-never-see)
-- **The server's compressed stream** (`zstd-stream`, `zlib-stream`) is one stream per connection. While a `gateway` plugin runs, the proxy unpacks it and packs it again (`compressed.rs`), showing plugins the message events; otherwise it passes through as it is. If it cannot be unpacked the connection is closed, and the client connects anew
+- **The server's compressed stream** (`zstd-stream`, `zlib-stream`) is one stream per connection. While a `gateway` plugin runs, the proxy unpacks it and packs it again (`compressed.rs`), showing plugins the message events; otherwise it passes through as it is, and is closed for Discord to resume once such a plugin is switched on. If it cannot be unpacked the connection is closed, and the client connects anew
 - **REST interception**: HTTPS proxy for API requests
 - **TLS termination**: Generates certificates on-the-fly for MITM; the CLI keeps the CA in the data directory so it can be trusted once. A new CA carries name constraints for the intercepted domains and the server-authentication purpose, so it can vouch for nothing else
 - Runs as a separate process (safe, survives updates) and is started by `dexcli launch --no-native` when using safe mode
