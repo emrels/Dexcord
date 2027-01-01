@@ -3,7 +3,7 @@
 //! (`dev/build-js.ps1`): `DEXCORD_JS_ENGINE=<path> cargo test -- --ignored script_`
 
 use crate::dexproxy::{open_gateway, upstream_tls, Packer, Unpacker, TEST_TIMEOUT};
-use crate::directory::ready;
+use crate::directory::{initial_guild, ready};
 use dexproxy::{BoxFuture, FullState, ProxyInterceptor};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -192,6 +192,22 @@ const ASKS: &str = r#"export default (dx) => {
         if (right) event.keep();
     });
 };"#;
+
+#[tokio::test]
+async fn a_sign_in_of_the_client_drops_what_came_ahead_of_an_earlier_one() {
+    use dexproxy::{GatewayDirection, GatewayMessage, PluginProxyInterceptor};
+    let interceptor = PluginProxyInterceptor::new();
+    let directory = interceptor.directory();
+    directory.apply(&initial_guild().to_string());
+    let sign_in = GatewayMessage {
+        direction: GatewayDirection::ClientToServer,
+        frame: Message::Text(identify().to_string()),
+    };
+    interceptor.on_gateway_message(sign_in).await;
+    directory.apply(&ready().to_string());
+    // Only the one the sign-in itself lists.
+    assert_eq!(directory.counts().guilds, 1);
+}
 
 #[tokio::test]
 #[ignore = "needs the built engine, see dev/build-js.ps1"]

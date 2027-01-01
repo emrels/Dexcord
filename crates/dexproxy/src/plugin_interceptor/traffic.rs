@@ -70,7 +70,11 @@ impl ProxyInterceptor for PluginProxyInterceptor {
             };
             if msg.direction == GatewayDirection::ClientToServer {
                 match client_op(text) {
-                    Some(IDENTIFY) => self.forget_presence().await,
+                    Some(IDENTIFY) => {
+                        // Before the server can answer it.
+                        self.directory.signing_in();
+                        self.forget_presence().await;
+                    }
                     Some(RESUME) => self.presence_may_be_lost().await,
                     Some(PRESENCE) => {
                         current_frame = Message::Text(self.presence_out(text).await);
