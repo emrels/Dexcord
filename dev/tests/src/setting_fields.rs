@@ -11,7 +11,7 @@ const MANIFEST: &str = r#"
 name = "demo"
 version = "0.1.0"
 description = "Test"
-capabilities = ["gateway"]
+main = "main.js"
 
 [settings_schema]
 type = "object"
@@ -42,7 +42,7 @@ fn install(data: &Path) {
     let dir = data.join("plugins").join("demo");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("dexcord-plugin.toml"), MANIFEST).unwrap();
-    std::fs::write(dir.join("plugin.wasm"), b"").unwrap();
+    std::fs::write(dir.join("main.js"), b"").unwrap();
 }
 
 fn manifest(data: &Path) -> PluginManifest {

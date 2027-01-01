@@ -3,10 +3,8 @@
 //! `DEXCORD_JS_ENGINE=<path> cargo test -- --ignored script_`
 
 use crate::dexproxy::{discord_override, read_http_response, TestProxy, TEST_TIMEOUT};
-use crate::plugin_privacy::{component, interceptor, SEEN};
-use crate::script_plugins::start;
-use dexplugin::capability::Capability;
-use dexplugin::runtime::{Blockable, GATEWAY_MESSAGE_EXPORT};
+use crate::script_plugins::{start, PassesOn};
+use dexplugin::runtime::Blockable;
 use dexproxy::{PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -136,40 +134,6 @@ async fn script_that_goes_blocks_nothing_more() {
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
-async fn script_block_hides_the_request_from_plugins_before_it() {
-    // Changes the first request it is shown, and no later one.
-    let first = format!(
-        "(i32.store (i32.const 0) (i32.const 1024))
-         (i32.store (i32.const 4) (i32.mul (i32.eqz (i32.load (i32.const 8))) (i32.const {})))
-         (i32.store (i32.const 8) (i32.const 1))
-         (i32.const 0)",
-        SEEN.len()
-    );
-    let wat = component("on-rest-request", &["json"], SEEN, &first);
-    for (blocking, changed) in [(true, true), (false, false)] {
-        let mut probe = interceptor(Capability::Rest, &wat).await;
-        if blocking {
-            probe.add_plugin(start(r#""block""#, BOTH).await.unwrap());
-        }
-        let mut last = Vec::new();
-        for uri in [TYPING, "/api/v9/channels/7"] {
-            let request = RestRequest {
-                method: "POST".into(),
-                uri: uri.into(),
-                host: "discord.com".into(),
-                headers: http::HeaderMap::new(),
-                body: b"own".to_vec(),
-            };
-            if let RestRequestAction::Modify(out) = probe.on_rest_request(request).await {
-                last = out.body;
-            }
-        }
-        assert_eq!(last != b"own", changed, "blocking: {blocking}");
-    }
-}
-
-#[tokio::test]
-#[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_that_stays_stopped_blocks_nothing() {
     let failing = r#"export default (dx) => {
         dx.block("typing");
@@ -177,7 +141,7 @@ async fn script_that_stays_stopped_blocks_nothing() {
     };"#;
     let mut plugin = start(r#""block", "messages.read""#, failing).await.unwrap();
     let created = r#"{"op":0,"s":1,"t":"MESSAGE_CREATE","d":{"id":"1","channel_id":"2","content":"a","author":{"id":"3","username":"u"}}}"#;
-    while plugin.has_export(GATEWAY_MESSAGE_EXPORT) {
+    while plugin.hears_gateway() {
         // It starts over after a failure, and is still blocking by then.
         assert!(plugin.blocks(Blockable::Typing));
         assert!(plugin.on_gateway_message("s2c", created).await.is_err());

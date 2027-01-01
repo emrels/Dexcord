@@ -7,7 +7,6 @@ use crate::fields::{effective_values, runtime_values, setting_fields, SettingFie
 use crate::grant::Grants;
 use crate::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
 use crate::order::Order;
-use crate::runtime::WIT_VERSION;
 use crate::settings::{replace_file, validate_against_schema, PluginSettings};
 use dexcore::{DexError, DexResult};
 use parking_lot::RwLock;
@@ -108,12 +107,8 @@ impl PluginLoader {
                         tracing::warn!("Invalid plugin manifest in {}: {e}", path.display());
                         continue;
                     }
-                    if !manifest.is_compatible(WIT_VERSION) {
-                        tracing::warn!(
-                            "Plugin {} needs another API version than {}, or a newer Dexcord",
-                            manifest.name,
-                            WIT_VERSION
-                        );
+                    if !manifest.is_compatible() {
+                        tracing::warn!("Plugin {} needs a newer Dexcord", manifest.name);
                         continue;
                     }
                     let code_path = match resolve_code_path(&path, &manifest) {
@@ -166,7 +161,7 @@ impl PluginLoader {
             }
         }
 
-        // Second pass: load WASM and register
+        // Second pass: read the code and register
         for (manifest, path, code_path) in loaded_this_dir {
             let code = match std::fs::read(&code_path) {
                 Ok(bytes) => bytes,
@@ -269,7 +264,7 @@ impl PluginLoader {
         self.plugins.read().get(name).map(|p| p.manifest.clone())
     }
 
-    /// Get loaded plugin with WASM bytes.
+    /// Get a loaded plugin with its code.
     pub fn get_loaded(&self, name: &str) -> Option<LoadedPlugin> {
         self.plugins.read().get(name).cloned()
     }

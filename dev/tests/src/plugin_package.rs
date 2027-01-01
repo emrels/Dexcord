@@ -32,7 +32,7 @@ fn write(folder: &Path, name: &str, content: &str) {
 /// Start the plugin in `folder`, or say why it does not.
 async fn start(folder: &Path) -> Result<(), String> {
     let manifest = PluginManifest::load_from_dir(folder).unwrap();
-    let main = manifest.main.clone().unwrap();
+    let main = manifest.main.clone();
     let plugin = LoadedPlugin {
         code: std::fs::read(folder.join(main)).unwrap(),
         modules: modules(folder, &manifest).unwrap(),

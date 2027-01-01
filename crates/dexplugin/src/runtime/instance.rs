@@ -3,13 +3,10 @@
 
 use super::budget::Limits;
 use super::{save_storage, start, PluginState};
-use super::{GATEWAY_MESSAGE_EXPORT, UI_EVENT_EXPORT};
 use crate::capability::Capability;
 use crate::manifest::PluginManifest;
-use crate::script::Script;
 use dexcore::scene::Scene;
 use dexcore::{DexError, DexResult};
-use std::collections::HashMap;
 use std::time::Instant;
 use tracing::{error, warn};
 use wasmtime::component::{Component, Linker};
@@ -50,8 +47,8 @@ impl std::fmt::Debug for PluginInstance {
 }
 
 impl PluginInstance {
-    /// Get a typed function exported by the plugin.
-    pub fn get_func<Params, Results>(
+    /// A typed function of the engine.
+    fn get_func<Params, Results>(
         &mut self,
         func_name: &str,
     ) -> DexResult<wasmtime::component::TypedFunc<Params, Results>>
@@ -80,43 +77,25 @@ impl PluginInstance {
         state.budget.waits(&state.manifest.name)
     }
 
-    /// Whether the plugin takes calls to a function with the given name.
-    pub fn has_export(&mut self, func_name: &str) -> bool {
-        // A stopped plugin takes no more events, one that waits none for now.
-        if self.failures >= MAX_FAILURES || self.stopped || self.waits() {
-            return false;
-        }
-        if let Some(script) = &self.store.data().script {
-            return match func_name {
-                GATEWAY_MESSAGE_EXPORT => script.hears_gateway(),
-                UI_EVENT_EXPORT => script.has_interface(),
-                _ => false,
-            };
-        }
-        self.instance.get_func(&mut self.store, func_name).is_some()
+    /// Whether it takes events: a stopped plugin takes no more, one that waits
+    /// none for now.
+    fn takes_events(&self) -> bool {
+        self.failures < MAX_FAILURES && !self.stopped && !self.waits()
     }
 
-    /// Call an exported function and trap-isolate the result.
-    ///
-    /// The fuel budget is reset before every call so one slow event cannot
-    /// starve the next one.
-    pub async fn call<Params, Results>(
-        &mut self,
-        func_name: &str,
-        params: Params,
-    ) -> DexResult<Results>
-    where
-        Params: wasmtime::component::ComponentNamedList + wasmtime::component::Lower + Send + Sync,
-        Results: wasmtime::component::ComponentNamedList
-            + wasmtime::component::Lift
-            + Send
-            + Sync
-            + 'static,
-    {
-        self.call_sized(func_name, params, 0).await
+    /// Whether it is to be told what the server sends.
+    pub fn hears_gateway(&self) -> bool {
+        self.takes_events() && self.store.data().script.hears_gateway()
     }
 
-    /// [`Self::call`] for an event carrying `bytes` of data.
+    /// Whether it draws something that can be pressed.
+    pub fn has_interface(&self) -> bool {
+        self.takes_events() && self.store.data().script.has_interface()
+    }
+
+    /// Call a function of the engine for an event carrying `bytes` of data,
+    /// and trap-isolate the result. The fuel budget is reset before every call,
+    /// so one slow event cannot starve the next one.
     pub(super) async fn call_sized<Params, Results>(
         &mut self,
         func_name: &str,
@@ -190,11 +169,10 @@ impl PluginInstance {
     fn poison(&mut self) {
         self.failures += 1;
         self.poisoned = true;
-        if let Some(script) = self.store.data_mut().script.as_mut() {
-            script.timers.failed();
-            // It starts over, and may make something else of it.
-            script.refresh_presence = true;
-        }
+        let script = &mut self.store.data_mut().script;
+        script.timers.failed();
+        // It starts over, and may make something else of it.
+        script.refresh_presence = true;
     }
 
     /// Replace a poisoned instance, keeping its settings and storage.
@@ -204,15 +182,12 @@ impl PluginInstance {
             for_author: old.for_author,
             kept_log: old.kept_log.clone(),
             manifest: old.manifest.clone(),
-            capabilities: old.capabilities.clone(),
-            settings: old.settings.clone(),
-            storage: old.storage.clone(),
             scene: old.scene.clone(),
-            script: old.script.as_ref().map(Script::fresh),
+            script: old.script.fresh(),
             limits: Limits::new(old.budget.clone()),
             budget: old.budget.clone(),
         };
-        // `init` draws it again.
+        // The script draws it again.
         state.scene.set(Scene::default());
         let engine = self.store.engine().clone();
         let budget = state.budget.clone();
@@ -241,34 +216,10 @@ impl PluginInstance {
         }
     }
 
-    /// Read the plugin's current settings.
-    pub fn settings(&self) -> HashMap<String, String> {
-        self.store.data().settings_snapshot()
-    }
-
     /// What a script logged so far, in a runtime [for its
     /// author](super::RuntimeOptions::for_author); empty in any other.
     pub fn kept_log(&self) -> &[String] {
         &self.store.data().kept_log
-    }
-
-    /// Read the plugin's current storage.
-    pub fn storage(&self) -> HashMap<String, String> {
-        self.store.data().storage_snapshot()
-    }
-
-    /// Fuel remaining for the next call.
-    pub fn fuel_remaining(&mut self) -> DexResult<u64> {
-        self.store
-            .get_fuel()
-            .map_err(|e| DexError::plugin(format!("Failed to read fuel: {e}")))
-    }
-
-    /// Reset the fuel budget, e.g. between proxy events.
-    pub fn refuel(&mut self) -> DexResult<()> {
-        self.store
-            .set_fuel(self.fuel_limit)
-            .map_err(|e| DexError::plugin(format!("Failed to refuel plugin: {e}")))
     }
 
     /// The manifest it was started from.

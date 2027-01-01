@@ -72,12 +72,14 @@ impl PluginManifest {
             let name = self.name.escape_debug();
             Err(DexError::plugin(format!("Plugin '{name}': {why}")))
         };
-        let Some(main) = &self.main else {
-            if !self.held().is_empty() || !self.reasons.is_empty() {
-                return refuse("permissions are for a plugin with `main`".to_string());
-            }
-            return Ok(());
-        };
+        let main = &self.main;
+        if main.is_empty() {
+            return refuse(
+                "it has no `main`: a plugin is a JavaScript or TypeScript file, compiled \
+                 plugins are not supported"
+                    .to_string(),
+            );
+        }
         // It is copied and read by this name: nothing outside the folder.
         let script = crate::package::is_script(main);
         let named = crate::package::is_file_name(main);
@@ -146,15 +148,13 @@ impl PluginManifest {
                 .optional_permissions
                 .retain(|optional| *optional != Permission::MessagesKeep);
         }
-        if manifest.main.is_some() {
-            let held = manifest.held();
-            manifest
-                .reasons
-                .retain(|name, _| held.iter().any(|permission| permission.name() == name));
-            manifest.capabilities = (manifest.held().iter())
-                .filter_map(|permission| permission.capability())
-                .collect();
-        }
+        let held = manifest.held();
+        manifest
+            .reasons
+            .retain(|name, _| held.iter().any(|permission| permission.name() == name));
+        manifest.capabilities = (held.iter())
+            .filter_map(|permission| permission.capability())
+            .collect();
         manifest
     }
 
@@ -194,9 +194,6 @@ impl PluginManifest {
         };
         if settings.is_empty() {
             return Ok(());
-        }
-        if self.main.is_none() {
-            return refuse("[settings] tables are for a plugin with `main`".to_string());
         }
         if self.settings_schema.is_some() || self.default_settings.is_some() {
             return refuse("declare settings in [settings] tables only".to_string());

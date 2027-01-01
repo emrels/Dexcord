@@ -47,7 +47,10 @@ fn plugin(name: &str, version: &str, repository: Option<&str>) -> PluginManifest
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("dexcord-plugin.toml"),
-        format!("name = \"{name}\"\nversion = \"{version}\"\ndescription = \"Test\"\n{repository}"),
+        format!(
+            "name = \"{name}\"\nversion = \"{version}\"\ndescription = \"Test\"\n\
+             main = \"main.js\"\n{repository}"
+        ),
     )
     .unwrap();
     PluginManifest::load_from_dir(dir.path()).unwrap()

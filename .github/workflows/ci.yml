@@ -22,7 +22,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-          targets: x86_64-pc-windows-msvc, wasm32-unknown-unknown
+          targets: x86_64-pc-windows-msvc
 
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@v2
@@ -56,13 +56,6 @@ jobs:
           - Cargo.toml
           - dev/Cargo.toml
           - crates/dexjs/Cargo.toml
-          - plugins/dexcord-logger/Cargo.toml
-          - plugins/dexcord-message-editor/Cargo.toml
-          - plugins/dexcord-gateway-test/Cargo.toml
-          - plugins/dexcord-no-analytics/Cargo.toml
-          - plugins/dexcord-panel/Cargo.toml
-          - plugins/dexcord-theme/Cargo.toml
-          - plugins/dexcord-ui-hider/Cargo.toml
 
     steps:
       - name: Checkout repository
@@ -76,7 +69,7 @@ jobs:
           arguments: --all-features --config .github/deny.toml
 
   wasm:
-    name: Plugin Wasm checks (Windows)
+    name: Script engine (Windows)
     runs-on: windows-latest
 
     steps:
@@ -86,7 +79,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown, wasm32-wasip1
+          targets: wasm32-wasip1
           components: rustfmt, clippy
 
       - name: Cache Rust builds
@@ -109,118 +102,6 @@ jobs:
           $exe = Get-ChildItem -Recurse $dir -Filter "wasm-tools.exe" | Select-Object -First 1
           if (-not $exe) { throw "wasm-tools.exe not found after extraction" }
           $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-      - name: Build dexcord-gateway-test for wasm32-unknown-unknown
-        run: cargo build --manifest-path plugins/dexcord-gateway-test/Cargo.toml --target wasm32-unknown-unknown --release --locked
-
-      - name: Componentize dexcord-gateway-test
-        run: |
-          $core = "plugins/dexcord-gateway-test/target/wasm32-unknown-unknown/release/dexcord_gateway_test.wasm"
-          $outDir = "plugins/dexcord-gateway-test/target/wasm32-unknown-unknown/release"
-          $component = Join-Path $outDir "dexcord_gateway_test.component.wasm"
-          wasm-tools component new $core -o $component
-          wasm-tools validate $component
-
-      - name: Assert gateway-test output is a Component Model component
-        shell: pwsh
-        run: |
-          $path = "plugins/dexcord-gateway-test/target/wasm32-unknown-unknown/release/dexcord_gateway_test.component.wasm"
-          if (-not (Test-Path $path)) {
-            throw "Missing component artifact: $path"
-          }
-          $bytes = [IO.File]::ReadAllBytes($path)
-          if ($bytes.Length -lt 8) {
-            throw "Component artifact is too small: $($bytes.Length) bytes"
-          }
-          $header = ($bytes[0..7] | ForEach-Object { $_.ToString("x2") }) -join " "
-          $magic = ($bytes[0..3] | ForEach-Object { $_.ToString("x2") }) -join " "
-          $version = ($bytes[4..7] | ForEach-Object { $_.ToString("x2") }) -join " "
-          if ($magic -ne "00 61 73 6d") {
-            throw "Not a Wasm binary (magic=$magic, full header=$header)"
-          }
-          if ($version -ne "0d 00 01 00") {
-            throw "Output is not a Component Model component (header=$header)"
-          }
-          Write-Host "Component Model header verified: $header"
-
-      - name: Build dexcord-logger for wasm32-unknown-unknown
-        run: cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --release --locked
-
-      - name: Componentize dexcord-logger
-        run: |
-          $core = "plugins/dexcord-logger/target/wasm32-unknown-unknown/release/dexcord_logger.wasm"
-          $outDir = "plugins/dexcord-logger/target/wasm32-unknown-unknown/release"
-          $component = Join-Path $outDir "dexcord_logger.component.wasm"
-          wasm-tools component new $core -o $component
-          wasm-tools validate $component
-
-      - name: Assert logger output is a Component Model component
-        shell: pwsh
-        run: |
-          $path = "plugins/dexcord-logger/target/wasm32-unknown-unknown/release/dexcord_logger.component.wasm"
-          if (-not (Test-Path $path)) {
-            throw "Missing component artifact: $path"
-          }
-          $bytes = [IO.File]::ReadAllBytes($path)
-          if ($bytes.Length -lt 8) {
-            throw "Component artifact is too small: $($bytes.Length) bytes"
-          }
-          $header = ($bytes[0..7] | ForEach-Object { $_.ToString("x2") }) -join " "
-          $magic = ($bytes[0..3] | ForEach-Object { $_.ToString("x2") }) -join " "
-          $version = ($bytes[4..7] | ForEach-Object { $_.ToString("x2") }) -join " "
-          if ($magic -ne "00 61 73 6d") {
-            throw "Not a Wasm binary (magic=$magic, full header=$header)"
-          }
-          if ($version -ne "0d 00 01 00") {
-            throw "Output is not a Component Model component (header=$header)"
-          }
-          Write-Host "Component Model header verified: $header"
-
-      - name: Test gateway-test component through proxy interceptor
-        env:
-          DEXCORD_GATEWAY_TEST_WASM: ${{ github.workspace }}/plugins/dexcord-gateway-test/target/wasm32-unknown-unknown/release/dexcord_gateway_test.component.wasm
-        run: cargo test --manifest-path dev/Cargo.toml gateway_test_plugin_component
-
-      - name: Test logger component through proxy interceptor
-        env:
-          DEXCORD_LOGGER_WASM: ${{ github.workspace }}/plugins/dexcord-logger/target/wasm32-unknown-unknown/release/dexcord_logger.component.wasm
-        run: cargo test --manifest-path dev/Cargo.toml logger_plugin_component
-
-      - name: Build and componentize dexcord-no-analytics
-        run: |
-          cargo build --manifest-path plugins/dexcord-no-analytics/Cargo.toml --target wasm32-unknown-unknown --release --locked
-          $out = "plugins/dexcord-no-analytics/target/wasm32-unknown-unknown/release"
-          wasm-tools component new "$out/dexcord_no_analytics.wasm" -o "$out/dexcord_no_analytics.component.wasm"
-          wasm-tools validate "$out/dexcord_no_analytics.component.wasm"
-
-      - name: Test no-analytics component through proxy interceptor
-        env:
-          DEXCORD_NO_ANALYTICS: ${{ github.workspace }}/plugins/dexcord-no-analytics/target/wasm32-unknown-unknown/release/dexcord_no_analytics.component.wasm
-        run: cargo test --manifest-path dev/Cargo.toml no_analytics -- --ignored
-
-      - name: Build and componentize dexcord-panel
-        run: |
-          cargo build --manifest-path plugins/dexcord-panel/Cargo.toml --target wasm32-unknown-unknown --release --locked
-          $out = "plugins/dexcord-panel/target/wasm32-unknown-unknown/release"
-          wasm-tools component new "$out/dexcord_panel.wasm" -o "$out/dexcord_panel.component.wasm"
-          wasm-tools validate "$out/dexcord_panel.component.wasm"
-
-      - name: Test panel component through the UI pipe
-        env:
-          DEXCORD_PANEL_WASM: ${{ github.workspace }}/plugins/dexcord-panel/target/wasm32-unknown-unknown/release/dexcord_panel.component.wasm
-        run: cargo test --manifest-path dev/Cargo.toml panel_plugin -- --ignored
-
-      - name: Build and componentize dexcord-message-editor
-        run: |
-          cargo build --manifest-path plugins/dexcord-message-editor/Cargo.toml --target wasm32-unknown-unknown --release --locked
-          $out = "plugins/dexcord-message-editor/target/wasm32-unknown-unknown/release"
-          wasm-tools component new "$out/dexcord_message_editor.wasm" -o "$out/dexcord_message_editor.component.wasm"
-          wasm-tools validate "$out/dexcord_message_editor.component.wasm"
-
-      - name: Test message editor component through proxy interceptor
-        env:
-          DEXCORD_MESSAGE_EDITOR: ${{ github.workspace }}/plugins/dexcord-message-editor/target/wasm32-unknown-unknown/release/dexcord_message_editor.component.wasm
-        run: cargo test --manifest-path dev/Cargo.toml message_editor -- --ignored
 
       - name: Cache the WASI SDK
         uses: actions/cache@v4

@@ -8,7 +8,7 @@ The procedure verifies:
 2. The proxy CA can be trusted and TLS interception works for Discord hosts.
 3. Gateway and REST traffic is intercepted and frame/request metadata is observable.
 4. Whether certificate pinning or another client-side TLS check blocks interception.
-5. The gateway test fixture plugin can modify and suppress harmless Gateway frames.
+5. A test plugin can keep Discord from sending its usage statistics and typing notices, and the example plugin can keep a deleted message.
 6. Safe mode works: the proxy runs as a separate process, `dexcli launch --no-native` starts Phoenix with `--proxy-server`, and stopping the proxy and launching Phoenix normally restores the unmodified client.
 
 > **Warning:** Modding Discord violates Discord's Terms of Service. Use a secondary account. Never record tokens, passwords, cookies, message content, attachments, or raw request/response bodies in your evidence.
@@ -21,18 +21,18 @@ Check these before running the procedure so the result is recorded accurately:
 - `launch` starts Phoenix immediately after the proxy is ready, so trust the CA and run the preflight before using it (the persistent CA files in the validation directory are reused).
 - `proxy` uses its command-line `--bind` / `--port` values (default `127.0.0.1:8080`), which override `[proxy]` values in `config.toml`. Pass them explicitly in the proxy command.
 - With default configuration, `ca_cert_path` and `ca_key_path` are unset. The proxy then generates an in-memory CA per run, so the certificate cannot be trusted across runs. Configure persistent CA paths under a temporary validation directory as shown below.
-- Proxy startup, `Gateway connection`, and `Gateway WebSocket tunnel established` are logged at `info`. `HTTP CONNECT request`, `Gateway frame`, `REST connection`, and `REST request proxied` are logged at `debug`; set `RUST_LOG=debug` in the proxy terminal to capture them. Plugin `log` messages at level `2` (including the gateway test plugin's modification/suppression lines) are also logged at `info`.
+- Proxy startup, `Gateway connection`, and `Gateway WebSocket tunnel established` are logged at `info`. `HTTP CONNECT request`, `Gateway frame`, `REST connection`, and `REST request proxied` are logged at `debug`; set `RUST_LOG=debug` in the proxy terminal to capture them. `Plugin instantiated for proxy interception`, `Request blocked` and `Plugins kept what a frame deletes` are logged at `debug`.
 - `dexcore` logging initialization currently uses default logging settings, so the JSON file log is also written to the data directory's `logs\dexcord.log` with the same filter. At `debug` this file can contain request paths (including IDs or webhook tokens in path segments) and error URLs; do not copy or upload the raw log file.
 - The proxy only MITM-intercepts `discord.com`, `discord.gg`, `discordapp.com`, and `discord.media` host suffixes. Other HTTPS hosts are tunneled without decryption.
 - `dexcli` does not manage the CA, so it must be trusted and removed manually for this test. Only trust it in the current user's Root store for the duration of the test, never in the machine-wide store.
-- The gateway test fixture plugin must be built into a Component Model component before loading; the core Wasm module alone is not loadable. `wasm-tools` is required for this conversion (see Prerequisites).
+- Script plugins need the engine, `dexjs.wasm`, next to `dexcli.exe` (`dev/build-js.ps1` builds and puts it there).
 
 ## Prerequisites
 
 - Windows 10/11 (x64) with PowerShell 5.1 or newer.
 - A built workspace (`cargo build --workspace`) and a clean, known commit hash.
 - `dexcli.exe` available at `.\target\debug\dexcli.exe` (or use the release binary path consistently).
-- `wasm-tools` 1.264.0 (or compatible) on `PATH` to componentize `plugins/dexcord-gateway-test`.
+- The script engine built with `dev/build-js.ps1` (needs `wasm-tools`; see [contributing.md](contributing.md#getting-started)).
 - Discord Phoenix installed and its executable path known.
 - A secondary Discord account.
 - Port `8080` free on `127.0.0.1` (or choose another port and use it consistently below).
@@ -74,43 +74,42 @@ Get-Content $configPath
 
 Expected: `config.toml` contains `bind_addr`, `port`, and the two absolute paths with forward slashes. If you reuse an existing directory instead of starting fresh, remove all of `ca-cert.der`, `ca-cert.pem`, and `ca-key.der` before starting the proxy so the DER, PEM, and key cannot get out of sync.
 
-## Step 3: Build and install the gateway test fixture plugin
+## Step 3: Install the test plugins
 
-The `plugins/dexcord-gateway-test` fixture plugin proves harmless Gateway frame modification and suppression. Phoenix receives its server-to-client Gateway stream compressed; the proxy unpacks and repacks it while a `gateway` plugin runs, but the fixture operates on client-to-server text frames:
-
-- Client-to-server Heartbeat frames (`op: 1`, and Phoenix's `op: 40` QoS Heartbeat) get a `dexcord_test: true` marker field added. The connection remains valid; the modification is visible in the byte-length log line.
-- The client-to-server session time-spent update (`op: 41`, sent by Phoenix on connect) is suppressed, as are `TYPING_START` dispatch frames if a client sends them. The client still logs in normally; the suppression is visible in the plugin's metadata log line.
-
-From the repository root, build the plugin core module, componentize it, and validate the component:
+Plugins are installed in the Dexcord data directory, whatever `--config` says about the certificate. Note which plugins are installed already (`.\target\debug\dexcli.exe plugin list`), so that cleanup removes only what this run added.
 
 ```powershell
-cargo build --manifest-path plugins/dexcord-gateway-test/Cargo.toml --target wasm32-unknown-unknown --release --locked
-$outDir = 'plugins\dexcord-gateway-test\target\wasm32-unknown-unknown\release'
-wasm-tools component new "$outDir\dexcord_gateway_test.wasm" -o "$outDir\dexcord_gateway_test.component.wasm"
-wasm-tools validate "$outDir\dexcord_gateway_test.component.wasm"
+$pluginSource = Join-Path $env:TEMP 'dexcord-phoenix-validation\dexcord-validation'
+New-Item -ItemType Directory -Force $pluginSource | Out-Null
+$manifest = @"
+name = "dexcord-validation"
+version = "0.1.0"
+description = "Validation only: blocks usage statistics and typing notices"
+main = "main.js"
+permissions = ["block"]
+
+[reasons]
+block = "To see in the log that requests are answered by the proxy"
+"@
+$script = @"
+export default (dx) => {
+  dx.block("analytics");
+  dx.block("typing");
+};
+"@
+[System.IO.File]::WriteAllText((Join-Path $pluginSource 'dexcord-plugin.toml'), $manifest)
+[System.IO.File]::WriteAllText((Join-Path $pluginSource 'main.js'), $script)
+.\target\debug\dexcli.exe plugin install $pluginSource
+.\target\debug\dexcli.exe plugin install plugins\dexcord-keep-deleted
 ```
 
-Expected: the build succeeds and `wasm-tools validate` prints nothing with exit code `0`.
+`install` asks to accept what each plugin needs; answer `y`. `plugin info dexcord-validation` then shows it enabled.
 
-Find the `<Data>` path from `dexcli status` and install the plugin directory:
-
-```powershell
-$dataDir = '<Data path printed by dexcli status>'
-$pluginDir = Join-Path $dataDir 'plugins\dexcord-gateway-test'
-New-Item -ItemType Directory -Force $pluginDir | Out-Null
-Copy-Item 'plugins\dexcord-gateway-test\dexcord-plugin.toml' $pluginDir -Force
-Copy-Item "$outDir\dexcord_gateway_test.component.wasm" (Join-Path $pluginDir 'plugin.wasm') -Force
-.\target\debug\dexcli.exe plugin accept dexcord-gateway-test
-.\target\debug\dexcli.exe plugin info dexcord-gateway-test
-```
-
-`accept` asks twice; answer `y`. Expected from `info`: `Name: dexcord-gateway-test`, `Capabilities: [Gateway]`, `State: enabled`, and `Entry: dexcord_gateway_test::init`.
-
-For the minimal proxy-only check, skip this plugin installation (or remove the plugin directory and use `--no-plugins`). Never leave the fixture plugin installed outside a validation run.
+For the minimal proxy-only check, skip this step and use `--no-plugins`. Never leave the validation plugin installed outside a validation run.
 
 ## Step 4: Start the proxy in safe mode
 
-Open **PowerShell Terminal 1** and run the proxy with plugin loading enabled (omit `--no-plugins` so the gateway test fixture loads):
+Open **PowerShell Terminal 1** and run the proxy with plugin loading enabled (omit `--no-plugins` so the test plugins load):
 
 ```powershell
 $runDir = Join-Path $env:TEMP 'dexcord-phoenix-validation'
@@ -123,8 +122,7 @@ Expected output (timestamp/color formatting may differ):
 
 - `Starting proxy on 127.0.0.1:8080 (plugins: enabled)`
 - `Proxy server listening on 127.0.0.1:8080`
-- With `RUST_LOG=debug`: `Plugin instantiated for proxy interception` for `dexcord-gateway-test`
-- `dexcord-gateway-test: plugin initialized`
+- With `RUST_LOG=debug`: `Plugin instantiated for proxy interception` for `dexcord-validation` and `dexcord-keep-deleted`
 
 For the minimal proxy-only pass (no plugin), add `--no-plugins`; expected lines include `Running proxy without plugins (safe mode)` and no plugin messages.
 
@@ -206,8 +204,8 @@ Expected Gateway evidence:
 - `HTTP CONNECT request` for a Discord host (`discord.com` or related domain).
 - `Gateway connection` (peer and host) and `Gateway WebSocket tunnel established` (host and path; the query is omitted from the log line only).
 - `Gateway frame` debug lines with `direction` (`c2s`/`s2c`), `kind`, `op`, `event` (for JSON text frames), and `bytes`. These lines contain no payload content; never expand or supplement them with payload/header captures.
-- `dexcord-gateway-test: modified c2s op=40 bytes <before> -> <after>` (or `op=1` for a standard heartbeat client) within roughly one heartbeat interval after connecting (about 41 seconds; the added marker field makes the byte count larger). This proves Gateway frame modification.
-- `dexcord-gateway-test: suppressed c2s op=41 bytes <n>` shortly after connecting and signing in (Phoenix sends the session time-spent update on connect). This proves Gateway frame suppression. `suppressed c2s event=TYPING_START bytes <n>` may also appear if a client sends typing over the Gateway (Phoenix itself uses the REST typing endpoint).
+- `Request blocked` with `plugin=dexcord-validation` shortly after signing in (the usage statistics upload), and again after typing in a channel of your own.
+- `Plugins kept what a frame deletes` after a test message is deleted from another device; it stays on screen in this client.
 
 Expected REST evidence:
 
@@ -215,12 +213,12 @@ Expected REST evidence:
 - A normal status such as `200` for client requests.
 - Record only method, host, and status for REST evidence unless the path is redacted. Path segments can contain channel/guild/user IDs or webhook tokens; never record full webhook URLs.
 
-Pass criteria (the two plugin criteria need the built `dexcord-gateway-test` installed):
+Pass criteria (the two plugin criteria need the test plugins installed):
 
 - Proxy logs show Phoenix traffic for both Gateway and REST paths.
 - At least one Gateway frame metadata line is observed (normally both directions after login; at minimum record which directions were seen).
-- Gateway frame modification evidence is observed (`modified c2s op=40 ...` or `op=1`).
-- Gateway frame suppression evidence is observed (`suppressed c2s op=41 ...` or `suppressed c2s event=TYPING_START ...`), or the run is recorded as partially blocked if the event cannot be triggered.
+- A blocked request is observed (`Request blocked`).
+- A kept deletion is observed (`Plugins kept what a frame deletes`, and the message stays), or the run is recorded as partially blocked if no second device is at hand.
 - Phoenix remains logged in and functional while traffic passes through the proxy.
 - Preflight succeeded without disabling TLS verification anywhere.
 - No token, password, message content, attachment, or raw header/body data was saved.
@@ -257,7 +255,7 @@ Expected output:
 - Closing Phoenix causes `Stopped proxy and Discord.` and the proxy process exits.
 - `Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue` prints nothing after the command returns.
 
-Repeat once with `--no-plugins` to confirm minimal safe mode starts the proxy without loading the fixture plugin.
+Repeat once with `--no-plugins` to confirm minimal safe mode starts the proxy without loading the test plugins.
 
 ## Failure triage
 
@@ -270,12 +268,11 @@ Repeat once with `--no-plugins` to confirm minimal safe mode starts the proxy wi
 | Preflight certificate error | CA trust failed. Verify the thumbprint in `Cert:\CurrentUser\Root` matches the current `ca-cert.der`; restart from a fresh validation directory if the CA was regenerated. |
 | Preflight succeeds, but Phoenix fails TLS right after CONNECT | Phoenix-specific trust or certificate pinning. Record the exact error type/code from Phoenix and the matching proxy connection error (redacted), and mark pinning as blocking/inconclusive. Do not disable verification or patch Phoenix. |
 | `Gateway connection` appears but no `Gateway frame` lines | Confirm `RUST_LOG=debug` was set in Terminal 1 before starting the proxy; wait for login to complete; check for read errors or disconnects in the proxy log. |
-| Plugin load error mentioning component/instantiation | The plugin needs a Component Model component. Re-run the `wasm-tools component new` and `wasm-tools validate` steps, confirm the installed `plugin.wasm` is the component (header starts `00 61 73 6d 0d 00 01 00`), and confirm the manifest is in `<Data>\plugins\dexcord-gateway-test\`. |
-| No plugin modification/suppression lines | Confirm the proxy was started without `--no-plugins`, `dexcli plugin info dexcord-gateway-test` reports the plugin, and `RUST_LOG` is at least `info`. `c2s op=41` suppression appears on connect/login; wait for a heartbeat (about 41 seconds) for `c2s op=40` (or `op=1`) modification. Of server-to-client messages only message events are shown to plugins, and the fixture leaves them alone. |
+| A plugin does not start | Check that `dexjs.wasm` is next to `dexcli.exe` and was built from the same commit, and run `dexcli plugin check` on the plugin's folder. |
+| No `Request blocked` or kept deletion | Confirm the proxy was started without `--no-plugins`, `dexcli plugin list` shows both plugins accepted and enabled, and `RUST_LOG=debug` was set before the proxy started. |
 | Gateway tunnel fails upstream | Check network/VPN/proxy environment, system time (certificate validity is 2025–2035 for the CA and 2025–2028 for leaves), and the exact upstream error line. |
 | REST requests fail or hang | Record method, host, status/error type, and only a redacted path if needed; check whether the client still works without the proxy. |
 | Phoenix does not accept `--proxy-server` | Use the temporary Windows system proxy option (or record that proxy routing could not be established). |
-| Logger plugin load error mentioning component/instantiation | The installed file is the core module. Convert it with `wasm-tools component new` and install the resulting `.component.wasm` as `plugin.wasm` (see [Building](plugin-api.md#building)). |
 
 ## Cleanup
 
@@ -298,11 +295,11 @@ The last command should print nothing. Also remove the validation directory, whi
 Remove-Item -Recurse -Force (Join-Path $env:TEMP 'dexcord-phoenix-validation')
 ```
 
-5. Remove the test fixture plugin from the Dexcord data directory so it cannot be loaded outside a validation run:
+5. Remove the plugins this run installed, so the validation plugin cannot be loaded outside a validation run (keep `dexcord-keep-deleted` if it was installed before):
 
 ```powershell
-$dataDir = '<Data path printed by dexcli status>'
-Remove-Item -Recurse -Force (Join-Path $dataDir 'plugins\dexcord-gateway-test') -ErrorAction SilentlyContinue
+.\target\debug\dexcli.exe plugin uninstall dexcord-validation
+.\target\debug\dexcli.exe plugin uninstall dexcord-keep-deleted
 ```
 
 6. Delete the JSON log lines created by this run in the data directory's `logs\dexcord.log` (the `Data:` path is shown by `dexcli status`). Because `RUST_LOG=debug` also applies to this file, do not leave it behind. If the file existed before the test, delete only this run's lines or move the file aside before testing and restore it afterward:
@@ -334,15 +331,15 @@ Save notes in the temporary validation directory before deleting it, or in anoth
 - Gateway CONNECT observed: yes/no
 - Gateway connection / tunnel established observed: yes/no
 - Gateway frame metadata observed (directions, op/event names, counts only): ...
-- Gateway test fixture plugin loaded: yes/no
-- Gateway frame modification observed (`c2s op=40`/`op=1` byte counts before -> after): yes/no
-- Gateway frame suppression observed (`c2s op=41` byte count, and/or `TYPING_START`): yes/no
+- Test plugins loaded: yes/no
+- Blocked request observed (`Request blocked`): yes/no
+- Deletion kept (`Plugins kept what a frame deletes`, message stays): yes/no
 - REST connection / request proxied observed (methods, hosts, status codes only; any path redacted): ...
 - Phoenix stayed functional and logged in: yes/no
 - Certificate pinning check: preflight pass/fail; Phoenix connects/TLS failure; conclusion
 - Automated `dexcli launch --no-native` check (proxy child start, `--proxy-server`, clean stop): yes/no
 - Minimal `--no-plugins` safe mode check: yes/no
-- Privacy check: no tokens, webhook URLs, message content, raw paths with IDs, headers, or bodies recorded; debug log deleted and fixture plugin removed: yes/no
+- Privacy check: no tokens, webhook URLs, message content, raw paths with IDs, headers, or bodies recorded; debug log deleted and validation plugin removed: yes/no
 - Safe mode after cleanup (normal Phoenix launch works): yes/no
 - Result: PASS / PASS WITH GAPS / FAIL
 - Proxy validation: complete / blocked (reason) / fail

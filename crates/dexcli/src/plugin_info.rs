@@ -33,19 +33,7 @@ pub fn info_lines(
     if let Some(loaded) = loader.get_loaded(name) {
         lines.extend(install_lines(data_dir, &loaded)?);
     }
-    match &plugin.main {
-        Some(main) => lines.push(field("Runs:", &format!("the script {main}"))),
-        None => {
-            let may: Vec<_> = (plugin.capabilities.iter())
-                .map(|capability| format!("{capability:?}"))
-                .collect();
-            let may = match may.is_empty() {
-                true => "no capabilities".to_string(),
-                false => may.join(", "),
-            };
-            lines.push(field("Runs:", &format!("compiled code with {may}")));
-        }
-    }
+    lines.push(field("Runs:", &format!("the script {}", plugin.main)));
     lines.extend(permission_lines(&plugin));
     if let Some(running) = loader.accepted(name) {
         for refused in (plugin.optional_permissions.iter())

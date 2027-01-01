@@ -1,7 +1,7 @@
 //! Running a script plugin: the engine component, its two imports and loading
 //! the plugin's file.
 
-use super::host::{log_line, now_millis, truncate_message};
+use super::log::{log_line, now_millis, truncate_message};
 use super::{PluginState, SCRIPT_ENGINE_FILE, SCRIPT_ENGINE_VARIABLE};
 use crate::script::Effect;
 use dexcore::{DexError, DexResult};
@@ -150,10 +150,7 @@ pub(super) async fn load_script(
 
 /// Carry out what a script asks for and give it the answer.
 fn answer_script(state: &mut PluginState, request: &str) -> String {
-    let Some(script) = state.script.as_mut() else {
-        return String::new();
-    };
-    let (answer, effect) = script.ask(request);
+    let (answer, effect) = state.script.ask(request);
     match effect {
         Effect::None | Effect::Answer(_) => {}
         Effect::Show(scene) => state.scene.set(scene),

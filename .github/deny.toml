@@ -1,7 +1,6 @@
 # cargo-deny policy for Dexcord.
 # Used by CI via `--config .github/deny.toml` for the root workspace,
-# the dev/ test workspace, and each audited plugin workspace
-# (dexcord-logger and dexcord-gateway-test).
+# the dev/ test workspace, and the engine script plugins run in.
 
 [graph]
 all-features = true

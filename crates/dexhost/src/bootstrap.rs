@@ -123,8 +123,8 @@ fn install(
     }
     dexnative::overlay::install(layer.build, menu, text, move |action| match action {
         MenuAction::Allow { plugin, granted } => answer(&current, plugin, |loader| {
-            let manifest = loader.get(plugin).ok_or("no such plugin")?;
-            Ok(loader.allow(plugin, consent::grant(&manifest, granted))?)
+            loader.get(plugin).ok_or("no such plugin")?;
+            Ok(loader.allow(plugin, consent::grant(granted))?)
         }),
         MenuAction::Refuse { plugin } | MenuAction::Revoke { plugin } => {
             answer(&current, plugin, |loader| {

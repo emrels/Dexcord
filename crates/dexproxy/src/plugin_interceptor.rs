@@ -1,4 +1,4 @@
-//! Plugin proxy interceptor that bridges proxy hooks to WASM plugin exports.
+//! Plugin proxy interceptor that bridges proxy hooks to script plugins.
 
 mod directory;
 mod presence;
@@ -11,9 +11,7 @@ use dexplugin::capability::{Capability, CapabilitySet, Permission};
 use dexplugin::directory::SharedDirectory;
 use dexplugin::manifest::{LoadedPlugin, PluginManifest};
 use dexplugin::permission;
-use dexplugin::runtime::{
-    Budget, PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
-};
+use dexplugin::runtime::{Budget, PluginInstance, PluginRuntime, RuntimeOptions, SharedScene};
 use dexplugin::storage::PluginStorages;
 use directory::asks_directory;
 use presence::LastPresence;
@@ -25,8 +23,8 @@ use tracing::{debug, error, warn};
 
 /// Bridge between the proxy layer and the plugin runtime.
 ///
-/// Holds instantiated plugins and forwards interception events to their
-/// exported functions (`on-gateway-message`, `on-rest-request`, `on-rest-response`).
+/// Holds the started plugins and tells them of the events and drafts that the
+/// traffic is made of.
 pub struct PluginProxyInterceptor {
     /// The running plugin instances.
     plugins: RwLock<Vec<Slot>>,
@@ -66,15 +64,14 @@ struct Slot {
 
 #[derive(PartialEq)]
 struct Origin {
-    wasm: Vec<u8>,
+    code: Vec<u8>,
     /// What a script can import.
     modules: BTreeMap<String, Vec<u8>>,
     settings: HashMap<String, String>,
     capabilities: Vec<Capability>,
     permissions: Vec<Permission>,
-    /// What a script is told of itself.
-    told: Option<serde_json::Value>,
-    entry: String,
+    /// What a script is told of itself: a change starts it again.
+    told: serde_json::Value,
 }
 
 impl Origin {
@@ -144,9 +141,8 @@ impl PluginProxyInterceptor {
             .unwrap_or_default()
     }
 
-    /// Instantiate the `plugins` there is something to run for in the proxy,
-    /// without native access, and return an interceptor holding them: every
-    /// script, and components with the `gateway`, `rest` or `ui` capability.
+    /// Start `plugins`, without native access, and return an interceptor
+    /// holding them.
     pub async fn from_plugins(
         plugins: Vec<(LoadedPlugin, HashMap<String, String>)>,
     ) -> DexResult<Self> {
@@ -156,7 +152,7 @@ impl PluginProxyInterceptor {
     }
 
     /// Make the running plugins match `wanted`, while traffic flows. A plugin
-    /// whose component and settings are unchanged keeps running.
+    /// whose code and settings are unchanged keeps running.
     pub async fn sync(
         &self,
         wanted: Vec<(LoadedPlugin, HashMap<String, String>)>,
@@ -187,15 +183,6 @@ impl PluginProxyInterceptor {
         for (plugin, settings) in wanted {
             let name = plugin.manifest.name.clone();
             let capabilities = plugin.manifest.capabilities.to_vec();
-            // A script needs none of them to run a timer.
-            if plugin.manifest.main.is_none()
-                && !capabilities.contains(&Capability::Gateway)
-                && !capabilities.contains(&Capability::Rest)
-                && !capabilities.contains(&Capability::Ui)
-            {
-                debug!(plugin = %name, "Skipping plugin without gateway/rest/ui capability");
-                continue;
-            }
             // Proxy mode has no native capabilities.
             let set: CapabilitySet = capabilities.iter().copied().collect();
             if let Err(e) = set.check_availability(false) {
@@ -208,14 +195,12 @@ impl PluginProxyInterceptor {
             let asks_directory = asks_directory(&plugin.manifest);
             let reads_rest = capabilities.contains(&Capability::Rest);
             let origin = Origin {
-                wasm: plugin.code.clone(),
+                code: plugin.code.clone(),
                 modules: plugin.modules.clone(),
                 settings: settings.clone(),
                 capabilities,
                 permissions: plugin.manifest.held(),
-                // A script reads it, so a changed one starts the script again.
-                told: (plugin.manifest.main.is_some()).then(|| plugin.manifest.told()),
-                entry: plugin.manifest.entry.clone(),
+                told: plugin.manifest.told(),
             };
             let unchanged = running.iter().find(|slot| {
                 slot.name == name
@@ -331,7 +316,7 @@ impl PluginProxyInterceptor {
         };
         let json = serde_json::json!({ "panel": event.panel, "button": event.button });
         let mut plugin = instance.lock().await;
-        if plugin.has_export(UI_EVENT_EXPORT) {
+        if plugin.has_interface() {
             if let Err(e) = plugin.on_ui_event(&json.to_string()).await {
                 warn!(plugin = %event.plugin, "UI event failed: {}", e);
             }
@@ -350,16 +335,15 @@ impl PluginProxyInterceptor {
 /// events only, so one that may hear none of the server's needs nothing
 /// unpacked for it.
 fn reads_gateway(manifest: &PluginManifest) -> bool {
-    manifest.capabilities.contains(&Capability::Gateway)
-        && (manifest.main.is_none() || {
-            let held = manifest.held();
-            permission::allows(&held, Permission::MessagesRead)
-                || permission::allows(&held, Permission::ActivityRead)
-        })
+    manifest.capabilities.contains(&Capability::Gateway) && {
+        let held = manifest.held();
+        permission::allows(&held, Permission::MessagesRead)
+            || permission::allows(&held, Permission::ActivityRead)
+    }
 }
 
 fn changes_presence(manifest: &PluginManifest) -> bool {
-    manifest.main.is_some() && permission::allows(&manifest.held(), Permission::Presence)
+    permission::allows(&manifest.held(), Permission::Presence)
 }
 
 /// What the user grants each installed plugin, by its name.

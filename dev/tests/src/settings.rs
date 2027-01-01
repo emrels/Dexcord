@@ -64,9 +64,7 @@ fn plugin_settings_load_roundtrip() {
 name = "roundtrip-plugin"
 version = "0.1.0"
 description = "Roundtrip test"
-capabilities = ["gateway"]
-entry = "roundtrip::init"
-min_api_version = "0.1.0"
+main = "main.js"
 
 [default_settings]
 enabled = true
@@ -104,6 +102,7 @@ name = "versioned"
 version = "0.2.0"
 description = "Migration test"
 settings_version = 2
+main = "main.js"
 
 [default_settings]
 color = "blue"
@@ -153,14 +152,17 @@ fn outdated_settings_are_upgraded_and_backed_up() {
 }
 
 #[test]
-fn failed_upgrade_leaves_the_stored_file_alone() {
+fn an_upgrade_keeps_a_value_of_another_type_and_the_file_it_came_from() {
     let dir = tempdir().unwrap();
     let manifest = versioned_manifest(dir.path());
     let path = store(dir.path(), r#"{"color":5}"#);
     let before = std::fs::read_to_string(&path).unwrap();
 
     let mut settings = PluginSettings::with_dir(dir.path());
+    settings.load(&manifest).unwrap();
 
-    assert!(settings.load(&manifest).is_err());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    // What does not fit the schema is passed over where it is used, not here.
+    assert_eq!(settings.get("versioned").unwrap()["color"], 5);
+    let backup = std::fs::read_to_string(path.with_extension("json.bak")).unwrap();
+    assert_eq!(backup, before);
 }

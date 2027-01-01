@@ -2,7 +2,7 @@
 //! Dexcord keeps it beside the plugins' folders, where neither a plugin's files
 //! nor what it stores reach.
 
-use crate::capability::{Capability, Permission};
+use crate::capability::Permission;
 use crate::manifest::PluginManifest;
 use crate::permission;
 use crate::settings::replace_file;
@@ -19,9 +19,6 @@ pub struct Grant {
     /// Of a script plugin.
     #[serde(default)]
     pub permissions: Vec<Permission>,
-    /// Of a compiled one.
-    #[serde(default)]
-    pub capabilities: Vec<Capability>,
     /// The user said no: nothing runs, and Discord does not ask again.
     #[serde(default)]
     pub refused: bool,
@@ -30,16 +27,9 @@ pub struct Grant {
 impl Grant {
     /// Everything `manifest` asks for but the optional permissions `refused`.
     pub fn of(manifest: &PluginManifest, refused: &[Permission]) -> Self {
-        if manifest.main.is_some() {
-            Self {
-                permissions: manifest.without(refused).held(),
-                ..Self::default()
-            }
-        } else {
-            Self {
-                capabilities: manifest.capabilities.clone(),
-                ..Self::default()
-            }
+        Self {
+            permissions: manifest.without(refused).held(),
+            ..Self::default()
         }
     }
 
@@ -64,10 +54,6 @@ impl Grant {
     pub fn narrow(&self, manifest: &PluginManifest) -> Option<PluginManifest> {
         if self.refused {
             return None;
-        }
-        if manifest.main.is_none() {
-            let covered = (manifest.capabilities.iter()).all(|c| self.capabilities.contains(c));
-            return covered.then(|| manifest.clone());
         }
         let accepted = |wanted: &Permission| permission::allows(&self.permissions, *wanted);
         if !manifest.permissions.iter().all(accepted) {

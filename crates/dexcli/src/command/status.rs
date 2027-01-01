@@ -10,7 +10,7 @@ pub(crate) async fn check(_discord_path: Option<PathBuf>, _config: &DexConfig) -
     println!("Dexcord Compatibility Check");
     println!("===========================");
     println!("Proxy core:       OK (MITM TLS, Gateway/REST interception)");
-    println!("Plugin runtime:   OK (WASM Component Model, fuel limits, capabilities)");
+    println!("Plugin runtime:   OK (JavaScript in a Wasm sandbox, fuel limits, permissions)");
     println!("Native layer:     Not checked (requires Phoenix binary)");
     println!();
     println!("To test with real Discord Phoenix:");

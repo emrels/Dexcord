@@ -2,7 +2,7 @@
 
 use dexcore::{DexError, DexResult};
 use dexnative::ui::consent::{Asked, ConsentRequest};
-use dexplugin::capability::{Capability, Permission, RiskLevel};
+use dexplugin::capability::{Permission, RiskLevel};
 use dexplugin::grant::Grant;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::PluginManifest;
@@ -16,8 +16,7 @@ const LOOK: Duration = Duration::from_secs(2);
 /// The question about everything `manifest` asks for. Optional permissions
 /// start as they are in `held`, off for a plugin never answered about.
 pub fn request(manifest: &PluginManifest, held: Option<&Grant>) -> ConsentRequest {
-    let script = manifest.main.is_some();
-    let mut asked: Vec<Asked> = (PERMISSIONS.iter())
+    let asked: Vec<Asked> = (PERMISSIONS.iter())
         .filter(|entry| manifest.held().contains(&entry.permission))
         .map(|entry| Asked {
             name: entry.name.to_string(),
@@ -31,9 +30,6 @@ pub fn request(manifest: &PluginManifest, held: Option<&Grant>) -> ConsentReques
             added: held.is_some_and(|grant| grant.exceeded_by(manifest, entry.permission)),
         })
         .collect();
-    if !script {
-        asked = (manifest.capabilities.iter()).map(compiled).collect();
-    }
     let warnings = permission::warnings(&manifest.held());
     ConsentRequest {
         plugin: manifest.name.clone(),
@@ -42,44 +38,16 @@ pub fn request(manifest: &PluginManifest, held: Option<&Grant>) -> ConsentReques
     }
 }
 
-/// What a compiled plugin's capability is asked as.
-fn compiled(capability: &Capability) -> Asked {
-    let name = serde_json::to_value(capability).unwrap_or_default();
-    Asked {
-        name: name.as_str().unwrap_or_default().to_string(),
-        tells: format!("Compiled code: {}.", capability.description()),
-        reason: String::new(),
-        optional: false,
-        on: false,
-        needs: None,
-        added: false,
-        sensitive: matches!(
-            capability,
-            Capability::Gateway | Capability::Rest | Capability::Native
-        ),
-    }
-}
-
 /// Exactly what a question showed and the user allowed.
-pub fn grant(manifest: &PluginManifest, granted: &[String]) -> Grant {
+pub fn grant(granted: &[String]) -> Grant {
     let mut permissions: Vec<Permission> = (PERMISSIONS.iter())
         .filter(|entry| granted.iter().any(|name| name == entry.name))
         .map(|entry| entry.permission)
         .collect();
     permission::prune(&mut permissions);
-    let capabilities = (manifest.capabilities.iter())
-        .filter(|capability| granted.contains(&compiled(capability).name))
-        .copied()
-        .collect();
-    match manifest.main {
-        Some(_) => Grant {
-            permissions,
-            ..Grant::default()
-        },
-        None => Grant {
-            capabilities,
-            ..Grant::default()
-        },
+    Grant {
+        permissions,
+        ..Grant::default()
     }
 }
 

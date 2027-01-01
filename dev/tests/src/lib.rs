@@ -63,15 +63,11 @@ mod dexnative_theme;
 #[cfg(test)]
 mod dexnative_titlebar;
 #[cfg(test)]
-mod dexplugin_runtime;
-#[cfg(test)]
 mod dexproxy;
 #[cfg(test)]
 mod dexproxy_ca;
 #[cfg(test)]
 mod error;
-#[cfg(test)]
-mod gateway_test_plugin;
 #[cfg(test)]
 mod install_record;
 #[cfg(test)]
@@ -80,10 +76,6 @@ mod live_reload;
 mod loader;
 #[cfg(test)]
 mod manifest;
-#[cfg(test)]
-mod message_editor_plugin;
-#[cfg(test)]
-mod no_analytics_plugin;
 #[cfg(test)]
 mod permission;
 #[cfg(test)]
@@ -100,8 +92,6 @@ mod plugin_order;
 mod plugin_package;
 #[cfg(test)]
 mod plugin_panels;
-#[cfg(test)]
-mod plugin_privacy;
 #[cfg(test)]
 mod plugin_signature;
 #[cfg(test)]

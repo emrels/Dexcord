@@ -2,7 +2,7 @@
 
 use crate::plugins::permission_lines;
 use dexcore::DexResult;
-use dexplugin::capability::{Capability, Permission, RiskLevel};
+use dexplugin::capability::{Permission, RiskLevel};
 use dexplugin::grant::Grant;
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::PluginManifest;
@@ -42,26 +42,18 @@ pub fn ask_consent(
     answers: &mut impl BufRead,
     out: &mut impl Write,
 ) -> io::Result<Option<Vec<Permission>>> {
-    let script = manifest.main.is_some();
-    if script {
-        for line in permission_lines(manifest) {
-            writeln!(out, "{line}")?;
-        }
-        for entry in PERMISSIONS.iter().filter(|entry| {
-            manifest.held().contains(&entry.permission)
-                && held.is_some_and(|g| g.exceeded_by(manifest, entry.permission))
-        }) {
-            let name = entry.name;
-            writeln!(
-                out,
-                "Needs more:  {name}, which you have not allowed before"
-            )?;
-        }
-    } else {
-        writeln!(out, "Compiled code: what it does cannot be read.")?;
-        for capability in &manifest.capabilities {
-            writeln!(out, "Capability:  {}", capability.description())?;
-        }
+    for line in permission_lines(manifest) {
+        writeln!(out, "{line}")?;
+    }
+    for entry in PERMISSIONS.iter().filter(|entry| {
+        manifest.held().contains(&entry.permission)
+            && held.is_some_and(|g| g.exceeded_by(manifest, entry.permission))
+    }) {
+        let name = entry.name;
+        writeln!(
+            out,
+            "Needs more:  {name}, which you have not allowed before"
+        )?;
     }
 
     let mut yes = |question: String| -> io::Result<bool> {
@@ -81,13 +73,6 @@ pub fn ask_consent(
             entry.name, entry.tells
         );
         if !yes(question)? {
-            return Ok(None);
-        }
-    }
-    let traffic = [Capability::Gateway, Capability::Rest, Capability::Native];
-    for capability in (manifest.capabilities.iter()).filter(|c| !script && traffic.contains(c)) {
-        let what = capability.description();
-        if !yes(format!("Critical: \"{what}\". Allow that?"))? {
             return Ok(None);
         }
     }

@@ -7,12 +7,30 @@ use dexcore::scene::{Popup, PopupNode, SlotItem, SlotPlace};
 use dexplugin::capability::{Capability, Permission};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
-use dexplugin::runtime::{
-    Blockable, PluginInstance, PluginRuntime, RuntimeOptions, GATEWAY_MESSAGE_EXPORT,
-};
+use dexplugin::runtime::{without_kept, Blockable, PluginInstance, PluginRuntime, RuntimeOptions};
 use dexplugin::storage::PluginStorages;
 use dexplugin::storage::{change_holder, restore_holder};
 use dexproxy::{PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction};
+
+/// What goes on to the client of a frame once a plugin has kept what it keeps.
+pub(crate) trait PassesOn {
+    async fn on_gateway_message(
+        &mut self,
+        direction: &str,
+        payload: &str,
+    ) -> dexcore::DexResult<String>;
+}
+
+impl PassesOn for PluginInstance {
+    async fn on_gateway_message(
+        &mut self,
+        direction: &str,
+        payload: &str,
+    ) -> dexcore::DexResult<String> {
+        let kept = self.kept_of(direction, payload).await?;
+        Ok(without_kept(payload, &kept))
+    }
+}
 
 pub(crate) fn manifest(permissions: &str, rest: &str) -> dexcore::DexResult<PluginManifest> {
     let dir = tempfile::tempdir().unwrap();
@@ -55,7 +73,7 @@ pub(crate) async fn start(permissions: &str, source: &str) -> dexcore::DexResult
 /// The same for a plugin whose file is TypeScript.
 async fn start_typed(permissions: &str, source: &str) -> dexcore::DexResult<PluginInstance> {
     let mut manifest = manifest(permissions, "").unwrap();
-    manifest.main = Some("main.ts".to_string());
+    manifest.main = "main.ts".to_string();
     run(manifest, source).await
 }
 
@@ -91,7 +109,7 @@ pub(crate) fn marked(instance: &PluginInstance) -> Vec<Target> {
 #[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_keeps_a_deleted_message_and_marks_it() {
     let mut plugin = start(r#""messages", "appearance""#, KEEP).await.unwrap();
-    assert!(plugin.has_export(GATEWAY_MESSAGE_EXPORT));
+    assert!(plugin.hears_gateway());
 
     assert_eq!(
         plugin
@@ -366,14 +384,16 @@ async fn script_that_throws_keeps_nothing_and_one_that_loops_is_cut_off() {
             .is_err());
     }
     // Stopped after three failures in a row.
-    assert!(!plugin.has_export(GATEWAY_MESSAGE_EXPORT));
+    assert!(!plugin.hears_gateway());
 }
 
 #[test]
 fn a_plugin_name_cannot_lead_out_of_the_plugins_folder() {
     for name in ["../x", r"..\x", "a/b", "a.b", ""] {
         let dir = tempfile::tempdir().unwrap();
-        let toml = format!("name = '{name}'\nversion = \"1.0.0\"\ndescription = \"d\"\n");
+        let toml = format!(
+            "name = '{name}'\nversion = \"1.0.0\"\ndescription = \"d\"\nmain = \"main.js\"\n"
+        );
         std::fs::write(dir.path().join("dexcord-plugin.toml"), toml).unwrap();
         let manifest = PluginManifest::load_from_dir(dir.path()).unwrap();
         assert!(manifest.validate().is_err(), "{name}");
@@ -491,7 +511,7 @@ async fn script_has_a_button_in_the_title_bar_and_hears_it_pressed() {
         panic!("a button");
     };
     assert_eq!(label, "Add");
-    assert!(plugin.has_export("on-ui-event"));
+    assert!(plugin.has_interface());
 
     press(&mut plugin, id).await;
     let [shown] = &slots(&plugin)[..] else {
@@ -591,7 +611,7 @@ async fn script_opens_a_menu_from_its_button_and_hears_it_used_and_closed() {
 
     menu_event(&mut plugin, "menu", close).await;
     assert!(menu(&plugin).is_none());
-    assert!(plugin.has_export("on-ui-event"));
+    assert!(plugin.has_interface());
 
     // Opened anew, then closed by the user; an older closing changes nothing.
     press(&mut plugin, opener).await;
@@ -805,6 +825,25 @@ async fn script_changes_and_stops_what_the_user_sends() {
 
     let secret = send("POST", CHANNEL, r#"{"content":"a secret"}"#);
     assert_eq!(sent(SHOUT, secret).await, None);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_is_not_shown_a_draft_of_a_private_request() {
+    let shown = sent(SHOUT, send("POST", CHANNEL, r#"{"content":"hi"}"#)).await;
+    assert_eq!(shown.unwrap()["content"], "new 7 hi");
+
+    // To a host that is not the API, or with a field that carries a secret:
+    // the message goes out as it was and the script cannot stop it.
+    let mut elsewhere = send("POST", CHANNEL, r#"{"content":"a secret"}"#);
+    elsewhere.host = "example.com".into();
+    let went = sent(SHOUT, elsewhere).await.unwrap();
+    assert_eq!(went["content"], "a secret");
+    for field in ["password", "new_password", "code"] {
+        let body = format!(r#"{{"content":"a secret","{field}":"x"}}"#);
+        let went = sent(SHOUT, send("POST", CHANNEL, &body)).await.unwrap();
+        assert_eq!(went["content"], "a secret", "{field}");
+    }
 }
 
 #[tokio::test]
@@ -1396,7 +1435,7 @@ async fn script_examples_of_the_api_definition_run() {
     let settings = "[settings.from]\ntype = \"string\"\ndefault = \"cat\"\n\
                     [settings.to]\ntype = \"string\"\ndefault = \"dog\"\n";
     let mut rewriting = manifest(r#""outgoing""#, settings).unwrap();
-    rewriting.main = Some("main.ts".to_string());
+    rewriting.main = "main.ts".to_string();
     let mut interceptor = PluginProxyInterceptor::new();
     interceptor.add_plugin(run(rewriting, rewrite).await.unwrap());
     let request = send("POST", CHANNEL, r#"{"content":"a cat"}"#);
@@ -1409,7 +1448,7 @@ async fn script_examples_of_the_api_definition_run() {
     let quiet = include_str!("../../../crates/dexplugin/api/examples/quiet.ts");
     let setting = "[settings.typing]\ntype = \"boolean\"\ndefault = true\n";
     let mut quiet_manifest = manifest(r#""block""#, setting).unwrap();
-    quiet_manifest.main = Some("main.ts".to_string());
+    quiet_manifest.main = "main.ts".to_string();
     let plugin = run(quiet_manifest, quiet).await.unwrap();
     assert!(plugin.blocks(Blockable::Typing) && plugin.blocks(Blockable::Analytics));
 

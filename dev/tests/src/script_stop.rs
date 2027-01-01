@@ -6,7 +6,6 @@ use crate::script_plugins::{manifest, start};
 use dexcli::{granted_permissions, open_plugin_loader};
 use dexplugin::capability::Permission;
 use dexplugin::manifest::LoadedPlugin;
-use dexplugin::runtime::GATEWAY_MESSAGE_EXPORT;
 use dexproxy::intercept::{ProxyInterceptor, RestRequest, RestRequestAction};
 use dexproxy::PluginProxyInterceptor;
 use std::collections::HashMap;
@@ -221,7 +220,7 @@ async fn script_takes_nothing_after_its_stop_whatever_the_handler_does() {
         );
         assert!(!plugin.wants_stop());
         assert!(!plugin.takes_message_send());
-        assert!(!plugin.has_export(GATEWAY_MESSAGE_EXPORT));
+        assert!(!plugin.hears_gateway());
         assert_eq!(plugin.next_timer(), None);
     }
 }

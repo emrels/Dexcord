@@ -24,13 +24,8 @@ The diagram shows the target design. Some paths are not functional yet; see [REA
     └─────┬─────┘     └─────┬─────┘          └─────┬─────┘
           │                 │                      │
     ┌─────▼─────────────────▼──────────────────────▼─────┐
-    │              Plugin Runtime (WASM)                 │
-    │  ┌────────┐ ┌──────┐ ┌───────┐ ┌──────────┐        │
-    │  │gateway │ │ rest │ │ http  │ │ storage  │        │
-    │  └────────┘ └──────┘ └───────┘ └──────────┘        │
-    │  ┌────────┐ ┌──────────┐ ┌────┐ ┌────────┐         │
-    │  │timers  │ │web-socket│ │ ui │ │ native │         │
-    │  └────────┘ └──────────┘ └────┘ └────────┘         │
+    │        Plugin Runtime (Wasm sandbox, JavaScript)   │
+    │  events · requests · drafts · directory · scenes   │
     └────────────────────────────────────────────────────┘
 ```
 
@@ -45,8 +40,8 @@ Core infrastructure shared by all crates:
 
 ### dexproxy
 Local proxy server that intercepts Discord's network traffic:
-- **Gateway interception**: WebSocket proxy for real-time events; plugin results preserve the original frame kind (text stays text; ping/pong payloads are base64 in the plugin ABI and decoded back to the same frame kind; close/frame handled separately). Credentials are withheld from plugins; see [What Plugins Never See](plugin-api.md#what-plugins-never-see)
-- **The server's compressed stream** (`zstd-stream`, `zlib-stream`) is one stream per connection. While a `gateway` plugin or one that hears of the server runs, the proxy unpacks it and packs it again (`compressed.rs`), showing plugins the message events; otherwise it passes through as it is, and is closed for Discord to resume once such a plugin is switched on. If it cannot be unpacked the connection is closed, and the client connects anew
+- **Gateway interception**: WebSocket proxy for real-time events. No plugin is given a frame, and credentials are withheld from plugins; see [What Plugins Never See](plugin-api.md#what-plugins-never-see)
+- **The server's compressed stream** (`zstd-stream`, `zlib-stream`) is one stream per connection. While a plugin that hears of the server runs, the proxy unpacks it and packs it again (`compressed.rs`), and tells the plugin the events it asked for; otherwise it passes through as it is, and is closed for Discord to resume once such a plugin is switched on. If it cannot be unpacked the connection is closed, and the client connects anew
 - **The directory** (`dexplugin::directory`): what the Gateway has told of servers, channels, roles, members, friends and voice, held by the host while a plugin with `directory` runs and answered from to scripts' lookups. Each message is read through types naming the fields taken. The client names the versions of the servers it has cached and is then told little of them, so such a sign-in is sent naming none (`full_state.rs`); a session that signed in before the plugin was on is closed, and the resume that follows is answered with "invalid session", after which the client signs in anew
 - **REST interception**: HTTPS proxy for API requests
 - **TLS termination**: Generates certificates on-the-fly for MITM; the CLI keeps the CA in the data directory so it can be trusted once. A new CA carries name constraints for the intercepted domains and the server-authentication purpose, so it can vouch for nothing else
@@ -55,22 +50,21 @@ Local proxy server that intercepts Discord's network traffic:
 
 ### dexplugin
 Plugin system infrastructure:
-- **Capability system**: Gates host imports and native capabilities; see [Capabilities](plugin-api.md#capabilities) for the table, runtime status and export-gating limitation
-- **Plugin loader**: Discovers, validates and loads WASM plugins
-- **Manifest**: `dexcord-plugin.toml` with metadata, capabilities and entry point; schema in [docs/plugin-api.md](plugin-api.md#manifest)
-- **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk. The proxy copies the stored values into each instance when it starts it, and restarts the plugins whose files changed; what a plugin writes through `settings`, and a component plugin's `storage`, stays in memory. A script plugin's storage (`dexplugin::storage`) is `storage.json` in each plugin's folder, written after a call that changed it (the watcher that reloads plugins ignores it); the interceptor holds it, so a restarted or replaced instance sees the same values
+- **Capabilities**: which parts of the host a plugin's permissions need (`dexplugin::capability`); a manifest cannot name them
+- **Plugin loader**: Discovers, validates and loads plugins; their code is `.js` and `.ts` files
+- **Manifest**: `dexcord-plugin.toml` with metadata, the script to run and its permissions; schema in [docs/plugin-api.md](plugin-api.md#manifest)
+- **Settings**: `dexplugin::settings::PluginSettings` and the loader provide per-plugin JSON persistence, schema validation and migration on disk. The proxy copies the stored values into each instance when it starts it, and restarts the plugins whose files changed. A plugin's storage (`dexplugin::storage`) is `storage.json` in each plugin's folder, written after a call that changed it (the watcher that reloads plugins ignores it); the interceptor holds it, so a restarted or replaced instance sees the same values
 - **Budget**: `dexplugin::runtime::Budget` is what the plugins of one runtime may use together (memory through each store's limiter, time through a sum for each minute); the proxy keeps one across restarts of its plugins
 - **Install records**: `dexplugin::record` keeps what was installed, outside the plugin's folder, and tells the menu, the CLI and the proxy when a plugin has changed since
-- **Permission table**: `dexplugin::permission` holds each permission a script plugin can ask for, with its risk, what the user is told and the part of the host it needs, and the combinations warned of
+- **Permission table**: `dexplugin::permission` holds each permission a plugin can ask for, with its risk, what the user is told and the part of the host it needs, and the combinations warned of
 - **API table**: `dexplugin::api` lists every event and request of the script API with the permission it needs; an event also says where it comes from (Gateway frame types with the function that reads their fields and whether it can be kept, a message being sent, or Dexcord itself). The host refuses what is not listed, and tests keep `dexcord.d.ts`, the engine's prelude and the guide in step with it
 - **Packages**: `dexplugin::package` says which files a plugin is made of, and writes and reads the `.zip` it is shared as; only those files are loaded, hashed, installed or packed (see [Files of a plugin](plugin-api.md#files-of-a-plugin)). It also makes signing keys, and signs and verifies a package (see [Signing](plugin-api.md#signing))
 - **Update and rollback**: `dexcli` replaces an installed plugin's files in place, so that `storage.json` moves only when the new version may be another plugin (`dexcli/src/plugin_identity.rs`, see [What counts as the same plugin](plugin-api.md#what-counts-as-the-same-plugin); `storage.holder` is then changed first, which cuts a running instance off from the file), after checking a copy of the new version under `plugin-staging/`; the replaced version goes to `plugin-previous/<name>/` with its record, and comes back if the replacing fails (see [Updating](plugin-api.md#updating))
 - **Install record**: `dexplugin::record` keeps, outside the plugin's folder, what `plugin install` installed: the folder, file or address it came from, the version, a SHA-256 of the manifest and code (every script file), the date, what it asked for and the key it is signed with. `plugin info` says whether the files still match; nothing refuses a plugin over it yet. Uninstalling keeps the record in `plugin-removed-records/`, to tell whose the settings left behind are
 - **Grants**: `dexplugin::grant` keeps in `plugin-grants.json`, beside the plugins' folders, what the user accepted or refused of each plugin, written by `dexcli` and by the menu. The loader hands out a plugin to run only if that covers what its manifest requires, and without the optional permissions it does not cover; a file it cannot read accepts nothing
 - **Order**: `dexplugin::order` keeps the user's order of plugins in `plugin-order.json` beside them; a plugin joins at the end when first accepted. The proxy asks plugins in it and hands their scenes on in it, which is how the native layer decides between them
-- **Runtime**: Wasmtime Component Model for sandboxed execution
-- **Script plugins**: `crates/dexjs` is QuickJS built for `wasm32-wasip1` and made a component, `dexjs.wasm`, that every script plugin is an instance of. It imports only `host` (one JSON request, checked against the plugin's permissions) and `now-millis`; what the C library would ask of WASI is answered inside it, `random_get` by a two-line adapter. A `.ts` file has its types blanked out by `swc_ts_fast_strip` inside the engine, so the untrusted source is parsed only in the sandbox and keeps its lines and columns. Dexcord turns Gateway frames into events (`dexplugin::script`), calls the engine with their fields, and applies `keep()` itself. For `messageSend` the proxy reads the channel, text, silent flag, reply mention and file names out of a REST request that sends or edits a message (`dexproxy::outgoing`), writes back what was set otherwise, and answers a cancelled one itself with an error. There it also recognises the requests `dx.block` names, which the proxy answers without sending them. The client's presence (Gateway `op` 3) is read and rewritten by `dexproxy::presence`; the proxy remembers the last one as Discord sent it, so that it can ask the plugins again and send the result itself when a plugin asks for it, comes, goes or fails. `dev/build-js.ps1` builds it with the WASI SDK, pinned by digest. A script's timers are kept by the host (`dexplugin::script`), and the proxy calls the plugins whose timers are due (`dexproxy::plugin_interceptor`); before it switches off or replaces one that subscribed `stop`, it tells it so, unless something the plugin runs with has been taken from it
-- **WIT contract**: `dexcord:plugin@0.1.0` in `crates/dexplugin/wit/dexcord-plugin.wit`; see [WIT Contract](plugin-api.md#wit-contract)
+- **Runtime**: Wasmtime runs each plugin as an instance of one component, the engine, for sandboxed execution
+- **Engine**: `crates/dexjs` is QuickJS built for `wasm32-wasip1` and made a component, `dexjs.wasm`, that every script plugin is an instance of. It imports only `host` (one JSON request, checked against the plugin's permissions) and `now-millis`; what the C library would ask of WASI is answered inside it, `random_get` by a two-line adapter. A `.ts` file has its types blanked out by `swc_ts_fast_strip` inside the engine, so the untrusted source is parsed only in the sandbox and keeps its lines and columns. Dexcord turns Gateway frames into events (`dexplugin::script`), calls the engine with their fields, and applies `keep()` itself. For `messageSend` the proxy reads the channel, text, silent flag, reply mention and file names out of a REST request that sends or edits a message (`dexproxy::outgoing`), writes back what was set otherwise, and answers a cancelled one itself with an error. There it also recognises the requests `dx.block` names, which the proxy answers without sending them. The client's presence (Gateway `op` 3) is read and rewritten by `dexproxy::presence`; the proxy remembers the last one as Discord sent it, so that it can ask the plugins again and send the result itself when a plugin asks for it, comes, goes or fails. `dev/build-js.ps1` builds it with the WASI SDK, pinned by digest. A script's timers are kept by the host (`dexplugin::script`), and the proxy calls the plugins whose timers are due (`dexproxy::plugin_interceptor`); before it switches off or replaces one that subscribed `stop`, it tells it so, unless something the plugin runs with has been taken from it
 
 ### dexnative
 Draws Dexcord's own interface inside Discord:
@@ -98,9 +92,9 @@ Injected DLL (`dexhost.dll`) loaded into Discord process:
 Side-load proxy DLL, built as `dwmapi.dll`, meant to forward DWM exports and load `dexhost.dll` from the same directory. No CLI command deploys it. `dwmapi.def` forwards each export to `dwmapi.<name>`, which is the DLL's own name, so forwarding is not expected to work as written (not tested).
 
 ### dexcli
-Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management (see [Current Status](plugin-api.md#current-status); `plugin new` writes a [script plugin](plugin-api.md#script-plugins) to start from, `plugin check` reports on an author's folder (`plugin_check.rs`: the files a package takes, a start in the sandbox, and permissions compared with what `dexplugin::usage` reads in the code)), a [plugin update check](plugin-api.md#update-check), a placeholder `check` command, status reporting, and native layer deployment.
+Command-line interface (binary: `dexcli.exe`; clap display name `dexcord`) for running the proxy, proxy-only launch flow, plugin management (see [How Plugins Run](plugin-api.md#how-plugins-run); `plugin new` writes a [script plugin](plugin-api.md#script-plugins) to start from, `plugin check` reports on an author's folder (`plugin_check.rs`: the files a package takes, a start in the sandbox, and permissions compared with what `dexplugin::usage` reads in the code)), a [plugin update check](plugin-api.md#update-check), a placeholder `check` command, status reporting, and native layer deployment.
 
-`dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. Plugins' panels travel from the proxy to `dexhost` over a local named pipe, polled ten times a second (see [Plugin UI](plugin-api.md#plugin-ui)). Enabled plugins are loaded with their settings and follow later changes; the proxy child ends with the launcher (a Windows job object) (see [Current Status](plugin-api.md#current-status)); `--no-plugins` turns that off.
+`dexcli launch --no-native` resolves the Phoenix executable (`--discord-path`, `proxy.discord_path` in config, or the newest `%LOCALAPPDATA%\Discord\phoenix-*\Discord.exe`), spawns `dexcli proxy` as a separate child process, waits for the proxy listener, launches Phoenix with `--proxy-server=http://<bind>:<port>`, and terminates the proxy child on Discord exit or Ctrl+C. What plugins draw (slot items, menus and style rules) travels from the proxy to `dexhost` over a local named pipe, polled ten times a second. Enabled plugins are loaded with their settings and follow later changes; the proxy child ends with the launcher (a Windows job object) (see [How Plugins Run](plugin-api.md#how-plugins-run)); `--no-plugins` turns that off.
 
 `dexcli launch` (without `--no-native`) does the same proxy launch and then injects `dexhost.dll` into Discord with `CreateRemoteThread` + `LoadLibraryW`. On a verified build the injected layer shows the management menu. Every launch also turns off Discord's own crash reports (see the [threat model](threat-model.md)).
 
@@ -118,8 +112,8 @@ See [Manual Testing](contributing.md#manual-testing) for commands and [README St
 ```
 Discord → [TLS] → Dexcord Proxy → [TLS] → Discord Servers
                 │
-                ├── Gateway frames: inspect/modify/suppress (server stream unpacked for message events)
-                └── REST requests: inspect/modify/suppress
+                ├── Gateway: events for plugins, kept deletions, presence (server stream unpacked)
+                └── REST requests: messages on their way out, blocked requests
 ```
 
 ### Native Mode (Target Design)
@@ -169,9 +163,9 @@ Moving and resizing Discord's elements have not been tried.
 
 Discord's own crash reports record that the client was modified, and by what.
 
-## Plugin Capability Model
+## Plugin Permissions
 
-Capability definitions, manifest names, layer/risk mapping, runtime status and load-time gating rules are documented in [docs/plugin-api.md](plugin-api.md#capabilities). Security boundaries and gaps are covered in [docs/threat-model.md](threat-model.md).
+What a plugin can do, how it is accepted and what it is never given are documented in [docs/plugin-api.md](plugin-api.md#script-plugins). Security boundaries and gaps are covered in [docs/threat-model.md](threat-model.md).
 
 ## Security Model
 
@@ -183,7 +177,7 @@ Trust boundaries, implemented mitigations, residual risks and safe-mode guarante
 |-------|---------------|------------|
 | Proxy | None (network protocol stable) | Always works |
 | Native | Signatures break | The layer stays off for any unverified build |
-| Plugins | API stable (scripts name an API version, components a WIT range) | A plugin for another version is not loaded; see [API Versioning](plugin-api.md#api-versioning) |
+| Plugins | API stable (a plugin names the API version it is written for) | A plugin for another version is not loaded; see [API Versioning](plugin-api.md#api-versioning) |
 
 ## Installation (Planned)
 
@@ -196,7 +190,8 @@ Trust boundaries, implemented mitigations, residual risks and safe-mode guarante
 Dexcord will install:
 - `dexcli.exe` - CLI and proxy server (`dexcli proxy`)
 - `dexhost.dll` - Native injection DLL
-- Plugin WASM files in `%APPDATA%\dexcord\Dexcord\data\plugins\`
+- `dexjs.wasm`, the engine plugins run in
+- Plugins in `%APPDATA%\dexcord\Dexcord\data\plugins\`
 
 `dexcli setup` prepares a computer in one step and `dexcli uninstall --all` removes what it and later use put there, all but the program itself (see [dexcli](#dexcli)).
 

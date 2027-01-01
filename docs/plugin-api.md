@@ -1,20 +1,10 @@
 # Dexcord Plugin API
 
-> **Two kinds of plugin run today.** New plugins should be [script plugins](#script-plugins) in TypeScript or JavaScript; their API is still small ([not there yet](#not-there-yet)). The WebAssembly components the rest of this document describes are what the API started with and will be replaced.
-
-## Overview
-
-Plugins are WebAssembly **Component Model** components (`.wasm`) using the **WASM Component Model** with WIT interfaces. They run in a sandboxed Wasmtime runtime with capability-based security, per-plugin fuel limits, and trap isolation.
-
-The contract is defined in `crates/dexplugin/wit/dexcord-plugin.wit`:
-
-- Package: `dexcord:plugin@0.1.0`
-- Host imports: `log`, `settings` (always available), plus `storage`, `timers`, `http`, `websocket` (manifest capability `web-socket`), and `ui` when the matching capability is declared
-- Host-called exports: `init`, `on-gateway-message`, `on-rest-request`, `on-rest-response`
+A Dexcord plugin is a folder with a manifest and readable TypeScript or JavaScript files. It runs in QuickJS inside a Wasmtime sandbox, with only the permissions the user accepted, a budget of instructions, memory and time, and no way for its failure to take anything else down. A plugin cannot be shipped as compiled code: Wasm built from Rust or any other language is not loaded.
 
 ## Script Plugins
 
-A script plugin is a folder with a manifest and readable `.ts` or `.js` files. It runs in QuickJS inside the Wasm sandbox. The whole API is described, type by type, in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts); this is all of `plugins/dexcord-keep-deleted/`:
+The whole API is described, type by type, in [`crates/dexplugin/api/dexcord.d.ts`](../crates/dexplugin/api/dexcord.d.ts); this is all of `plugins/dexcord-keep-deleted/`:
 
 ```toml
 name = "dexcord-keep-deleted"
@@ -109,12 +99,12 @@ Three combinations are warned of: with `messages.read` or `outgoing`, `storage` 
 
 A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions` (which may overlap neither with them nor with each other, as `messages` does with `messages.read`), and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. The user may refuse an optional one, and `dx.permissions.has` tells what the plugin holds.
 
-**Accepting.** No plugin runs, whatever `enabled_by_default` says, until the user accepts what it asks for: `install` asks at once, `dexcli plugin accept <name>` asks again, and with `dexcli launch` Dexcord asks inside Discord about every plugin that has had no answer, one installed while Discord runs included. A compiled component is accepted by its `capabilities` the same way. `dexcli plugin revoke <name>` takes it back. A manifest changed to require more than was accepted stops the plugin until it is accepted again, and the question then says which of its permissions were not allowed before; a new optional permission is left out until then. What was accepted, or refused, is kept in `plugin-grants.json` beside the plugins' folders, which no plugin can write.
+**Accepting.** No plugin runs, whatever `enabled_by_default` says, until the user accepts what it asks for: `install` asks at once, `dexcli plugin accept <name>` asks again, and with `dexcli launch` Dexcord asks inside Discord about every plugin that has had no answer, one installed while Discord runs included. `dexcli plugin revoke <name>` takes it back. A manifest changed to require more than was accepted stops the plugin until it is accepted again, and the question then says which of its permissions were not allowed before; a new optional permission is left out until then. What was accepted, or refused, is kept in `plugin-grants.json` beside the plugins' folders, which no plugin can write.
 
 **Changed files.** Where an installed plugin's manifest, code or imported files are no longer what was installed, as after editing the installed copy, the plugin's line in Dexcord's menu says `Changed since it was installed`, `dexcli plugin list` and `info` say so, and the proxy logs it. The plugin runs as before; asking for more still needs a new yes.
 
 - **On the command line** a critical permission and each optional one are asked on their own, and anything but `y` is a no.
-- **In Discord** the question is drawn over everything, plugins' own panels and menus included, and takes all input below the title bar while it shows; no plugin can draw over it or press it. Optional permissions are switches that start off; `messages.keep` switches `messages.read` on with it, being of no use without. Allowing a high or critical permission (and, for a compiled component, `gateway`, `rest` or `native`) takes a ticked box and a five-second wait; a no takes neither, but no press counts in the first moment after the question appears. `Esc` puts the question off until Discord starts again, and a no is not asked again.
+- **In Discord** the question is drawn over everything, plugins' own items and menus included, and takes all input below the title bar while it shows; no plugin can draw over it or press it. Optional permissions are switches that start off; `messages.keep` switches `messages.read` on with it, being of no use without. Allowing a high or critical permission takes a ticked box and a five-second wait; a no takes neither, but no press counts in the first moment after the question appears. `Esc` puts the question off until Discord starts again, and a no is not asked again.
 - **Afterwards** the `⋯` page of a plugin in the menu switches its optional permissions (a high or critical one is asked about again), takes everything back, or asks about one that is not allowed; **Permissions** on the menu's first page lists each permission and the plugins that hold it.
 
 ```toml
@@ -246,7 +236,6 @@ The handler is called each time Discord tells others what the user is doing: aft
 - Everyone who can see the user's activities sees what a plugin adds.
 - A plugin can change the presence on a timer. Discord may see that differently: its terms can count it as automation.
 - **Do not rely on a plugin to keep an activity secret**: when the handler throws, runs out of its budget, or the plugin is over its share of time, others see the presence without its changes. Dexcord asks a handler that ran out of its budget again after 5 seconds.
-- A compiled `gateway` plugin sees and may change what Discord sends after the scripts have, but not what Dexcord sends again itself.
 - Until the first presence after signing in, others see what Discord sent as it signed in, without activities.
 
 #### Timers
@@ -357,7 +346,7 @@ Packing and installing take only these:
 | File | Limit |
 |------|-------|
 | `dexcord-plugin.toml`, at the top | 64 KiB |
-| The script files above, or the component as `plugin.wasm` | 2 MiB of scripts |
+| The script files above | 2 MiB together |
 | `README.md`, `LICENSE`, `LICENSE.md`, `LICENSE.txt`, at the top | 256 KiB each |
 | The PNG file the manifest names as `icon`, at the top | 256 KiB |
 | `dexcord-plugin.sig`, at the top (see [Signing](#signing)) | 4 KiB |
@@ -418,7 +407,7 @@ The user has one order of plugins. A plugin takes the last place when it is firs
 | Two plugins | What happens |
 |-------------|--------------|
 | hear the same event | Both are called, the first first |
-| hear of a deletion, one or both calling `keep()` | Every script plugin is told of it (unless a compiled plugin before it drops the frame); the message stays if any of them keeps it |
+| hear of a deletion, one or both calling `keep()` | Every script plugin is told of it; the message stays if any of them keeps it |
 | handle the same message being sent | The first is asked first and the next sees what it made of it; once one cancels, no other is asked |
 | colour the same element or message | The first wins; a rule for one message goes over a rule for every element of a name |
 | hide the same thing | It is hidden: no plugin shows what another hides |
@@ -428,53 +417,24 @@ The user has one order of plugins. A plugin takes the last place when it is firs
 
 **Running one**: build the engine with `powershell -ExecutionPolicy Bypass -File dev/build-js.ps1` (it puts `dexjs.wasm` next to the built programs; build it again after updating Dexcord, as the two change together), then `dexcli plugin install plugins/dexcord-keep-deleted` and accept what it asks for.
 
-## Current Status
+## How Plugins Run
 
-- The runtime (`dexplugin::runtime`) uses Wasmtime's Component Model API with async support and fuel metering.
-- The bundled `dexcord-logger` plugin implements the WIT `Guest` trait with `wit-bindgen`. Building it with `cargo build --target wasm32-unknown-unknown --release` produces a core WebAssembly module, which is then converted to a **validated Component Model component** using `wasm-tools component new` and `wasm-tools validate`. CI builds and validates both `dexcord-logger` and `dexcord-gateway-test` component artifacts.
-- `plugins/dexcord-gateway-test/` is the loadable Component Model fixture plugin used for real Phoenix validation. It builds as a core module, is converted with `wasm-tools component new`, validated with `wasm-tools validate`, and can be loaded by `dexplugin`/`dexproxy` (see [Building](#building)). CI builds and validates its component artifact and runs `cargo-deny` on its workspace.
-- `plugins/dexcord-no-analytics/` is a `rest` plugin that replaces the bodies of Discord's `/science` and `/metrics` uploads with empty lists, keeping only the upload's own `token` (without it Discord answers `401`); each of the two is a setting. `/science` is verified on real Discord (2026-12-26, answered `204`); no `/metrics` upload was seen.
-- `plugins/dexcord-panel/` draws its own window: a corner button opens a panel counting Gateway frames (see [Plugin UI](#plugin-ui)). It is off until enabled.
-- `plugins/dexcord-message-editor/` rewrites a message you send or edit by your own `from => to` lines (setting `rules`, edited in the settings file). It never logs content or sends anything itself, and is off until enabled. Verified on real Discord (2026-12-26); Discord's own emoji autocomplete can take over a `:name:` rule such as `:shrug:` before it is sent.
-- `plugins/dexcord-keep-deleted/` is a [script plugin](#script-plugins) that keeps a deleted message on screen on a red background. It uses ids only, marks the newest 256, and also keeps messages you delete yourself. Without the native layer (`--no-native`, or a Discord version that is not verified) the messages still stay but **look like any other**. It is off until enabled.
-- `plugins/dexcord-theme/` and `plugins/dexcord-ui-hider/` are early `extern "C" fn init` stubs without WIT bindings; they are not loadable Component Model plugins yet.
-- `ui` plugins draw through `set-scene` (see [Plugin UI](#plugin-ui)). The `native` capability has no host interface; plugins that declare it are rejected. Plugin drawing is verified on the real client (2026-12-26, `dexcord-panel`).
-- `dexcli proxy` and `launch` load every enabled script plugin, and every enabled component that has the `gateway`, `rest` or `ui` capability; a plugin that fails to instantiate is logged and skipped.
+- `dexcli proxy` and `launch` load every enabled plugin the user has accepted; one that fails to start is logged and skipped.
 - A running proxy looks at the plugin and settings directories every two seconds and, once they have stayed the same that long, applies what changed: enabled or disabled, installed, removed or reconfigured. Only changed plugins restart; what such a plugin held in memory is gone. If the new version cannot start, the running one stays.
-- A plugin that traps is restarted on its next event (a script that has set timers, within a second), keeping its settings and storage, and is left stopped after three failures in a row. The event that trapped it passes through unchanged. Each event gets 500 units of fuel per byte (at most 2,000,000,000) on top of the fixed budget.
+- A plugin that fails is started over on its next event (one that has set timers, within a second), keeping its settings and storage, and is left stopped after three failures in a row. What was being done goes on unchanged. Each event gets 500 units of fuel per byte (at most 2,000,000,000) on top of the fixed budget.
 - A plugin may hold 128 MiB of memory, of which it always gets 48 MiB; past that it grows only while all plugins together hold less than 512 MiB, and otherwise fails as when out of memory. Their calls share 15 seconds of each minute: once it is used up, the plugin that took the most, and any that took at least half as much, are told nothing until the minute ends, so a message being sent or a presence goes out without asking them, and their timers run afterwards.
+- `plugins/dexcord-keep-deleted/` keeps a deleted message on screen on a red background. It uses ids only, marks the newest 256, and also keeps messages you delete yourself. Without the native layer (`--no-native`, or a Discord version that is not verified) the messages still stay but **look like any other**. It is off until enabled.
 
 ## What Plugins Never See
 
-Credentials stay in the proxy. This holds for every plugin, whatever its capabilities:
+Credentials stay in the proxy. This holds for every plugin, whatever its permissions:
 
-- **Headers**: `authorization`, `cookie`, `set-cookie`, `proxy-authorization`, `x-fingerprint`, `x-discord-mfa-authorization`, `x-captcha-key`, `location` and `refresh` are not in the envelopes. They travel on unchanged, and a plugin cannot set them.
-- **Destination**: `method`, `uri` and `host` are read-only. What a plugin returns for them is ignored. A response's status may be changed to a `2xx`, `4xx` or `5xx` one only (anything else refuses the whole answer), and its reason phrase is never the plugin's.
-- **Other hosts**: REST exports see only `/api/` on `discord.com`, `ptb.discord.com` and `canary.discord.com`, not the updater, the file CDN or the status page.
-- **Private requests**: no export is called for a request, or its answer, whose path has an `auth`, `mfa`, `oauth2`, `connections`, `webhooks`, `phone-verifications`, `distributions`, `modules`, `module-assets` or `updates` segment, which changes your own account (anything but `GET` under `users/@me`), or whose JSON body has a `password`, `new_password` or `code` field. An answer whose JSON body has a `token` field is not shown either.
-- **Gateway tokens**: the client's Identify (`op` 2) and Resume (`op` 6) frames, and `READY`, `VOICE_SERVER_UPDATE` and `STREAM_SERVER_UPDATE` from the server, pass without being shown.
-- **The server's messages**: Dexcord reads them for the [directory](#directory) and for script [notices](#notices), which carry only the fields `dexcord.d.ts` names; no plugin is given one of those. Of the compressed stream, only message events (`MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`) are shown, unpacked, to plugins with `gateway`. Every other message arrives as an empty payload, like any binary frame.
-- **Other sockets**: only the main Gateway (`gateway*.discord.gg`) reaches plugins, not voice or QR sign-in sockets.
+- **Nothing raw**: a plugin is never given a Gateway frame, a request, a response, a header or an address. It is given the events, the message being sent, the presence and the directory entries that `dexcord.d.ts` names, with those fields and no others.
+- **Sign-in**: the client's Identify and Resume frames and the server's session and voice server data are not passed to any plugin.
+- **Changing what is sent**: of a message, a plugin with `outgoing` changes only the fields of [a message on its way out](#script-plugins), never where it goes; `block` can only stop the [named requests](#blocking).
+- **Other sockets**: only the main Gateway (`gateway*.discord.gg`) is read, not voice or QR sign-in sockets.
 
-Request and response bodies of everything else are shown as they are, including message content. The `/science` upload carries an analytics `token` in its body, which `dexcord-no-analytics` has to keep.
-
-## Plugin Structure
-
-```
-plugins/dexcord-logger/
-├── Cargo.toml                  # Standalone workspace, cdylib, wit-bindgen dependencies
-├── build.rs                    # Generates Rust bindings from the plugin's WIT world
-├── src/lib.rs                  # Plugin entry point and WIT Guest implementation
-├── dexcord-plugin.toml         # Manifest
-└── wit/
-    ├── dexcord-logger.wit      # Plugin world
-    └── dexcord-plugin/         # Copy of the host contract used during build
-        └── dexcord-plugin.wit
-```
-
-The Component Model fixture `plugins/dexcord-gateway-test/` follows the same layout with a `gateway-test` world (`wit/dexcord-gateway-test.wit` and the copied `dexcord-plugin.wit` contract). It imports `log` only.
-
-There is no separate `settings.schema.json`; the settings schema lives in the manifest as a JSON Schema subset expressed in TOML.
+Message content is personal: a plugin with `messages.read` or `outgoing` sees it, and what such a plugin logs is thrown away.
 
 ## Manifest
 
@@ -482,23 +442,18 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 
 | Field | Required | Default | Notes |
 |-------|----------|---------|-------|
-| `api` | No | `2` | Script plugins only: the [script API version](#api-versioning) the plugin is written for |
-| `permissions`, `optional_permissions`, `reasons` | No | — | Script plugins only: what they ask for and why; see [Script Plugins](#script-plugins) |
 | `name` | Yes | — | Unique identifier of letters, digits, `-` and `_`, at most 64; kebab-case recommended |
 | `version` | Yes | — | Semantic version, validated |
 | `description` | Yes | — | One line, at most 300 characters |
+| `main` | Yes | — | The `.js` or `.ts` file that runs, at the top of the plugin's folder; see [Files of a plugin](#files-of-a-plugin) |
+| `api` | No | `2` | The [script API version](#api-versioning) the plugin is written for |
+| `permissions`, `optional_permissions`, `reasons` | No | — | What it asks for and why; see [Script Plugins](#script-plugins) |
 | `author` | No | — | At most 100 characters |
 | `repository` | No | — | Web address; a GitHub one enables the [update check](#update-check) |
-| `capabilities` | No | `[]` | Serde kebab-case capability names: `gateway`, `rest`, `ui`, `native`, `http`, `storage`, `timers`, `web-socket` (the WIT interface name remains `websocket`) |
-| `entry` | No | `"init"` | Runtime uses the final `::` segment as the WIT export name (`"my_plugin::init"` → `"init"`) |
 | `icon` | No | — | A PNG file at the top of the plugin's folder, at most 256 KiB; shipped with it, not shown anywhere yet |
-| `wasm_file` | No | — | Optional explicit component file name, in the plugin's folder; otherwise the loader tries `plugin.wasm`, `<name>.wasm`, and `<name_with_underscores>.wasm` |
-| `min_api_version` | No | `"0.1.0"` | Inclusive lower bound (`api >= min`) |
-| `max_api_version` | No | — | Optional exclusive upper bound (`api < max`) |
 | `enabled_by_default` | No | `true` | Whether it is switched on; no plugin runs before the user accepts it |
-| `settings_schema` | No | — | JSON Schema subset as a TOML table/inline table |
-| `settings_version` | No | `1` | Raise when stored settings must be migrated; see below |
-| `default_settings` | No | — | Optional defaults table |
+| `[settings.<key>]` | No | — | See [Settings](#settings) |
+| `settings_schema`, `default_settings`, `settings_version` | No | —, —, `1` | Another way to declare settings; see [Settings](#settings) |
 | `title`, `long_description`, `authors`, `license`, `homepage`, `tags`, `changelog`, `min_dexcord_version`, `[metadata]` | No | — | See [About a plugin](#about-a-plugin) |
 
 Example:
@@ -509,21 +464,15 @@ version = "0.1.0"
 description = "Does something useful"
 author = "Your Name"
 repository = "https://github.com/example/my-plugin"
-capabilities = ["gateway", "rest"]
-entry = "my_plugin::init"
-min_api_version = "0.1.0"
-# max_api_version = "0.2.0"
-enabled_by_default = true
-# wasm_file = "my_plugin.wasm"
-# default_settings = {}
+main = "main.js"
+permissions = ["appearance"]
 
-[settings_schema]
-type = "object"
-additionalProperties = false
+[reasons]
+appearance = "To colour what you chose"
 
-[settings_schema.properties.some_setting]
+[settings.colour]
 type = "string"
-default = "value"
+default = "#da373c4d"
 ```
 
 ### About a plugin
@@ -559,9 +508,7 @@ Keys come before the first `[table]` of a TOML file, or they belong to that tabl
 
 ### Settings
 
-A script plugin declares its settings in `[settings]` tables (above); what follows about `settings_schema` is for component plugins, though storage and the menu work the same for both.
-
-Every property of `settings_schema` is one setting. Its value is the stored one, else the one in `default_settings`, else the property's own `default`. A plugin reads it with `settings.get`: strings as they are, everything else as JSON (`"true"`, `"3"`). Values are stored in `plugin-settings/<name>.json` in the data directory and read by the proxy when it starts and whenever they change.
+A plugin declares its settings in `[settings.<key>]` tables and reads them with `dx.settings.get` (see [Script Plugins](#script-plugins)). Where a setting needs more than a type, such as a list of choices or bounds, the manifest can instead give a `settings_schema` (a JSON Schema subset, as TOML) with defaults in `default_settings` or in each property's `default`; a manifest uses one way or the other. A value is the stored one, else the one in `default_settings`, else the property's own `default`; one that is not of the declared type is passed over for the default. Values are stored in `plugin-settings/<name>.json` in the data directory.
 
 The in-client menu offers a settings page for a plugin with at least one property, labelled with the property's `title` (or its name):
 
@@ -572,9 +519,9 @@ The in-client menu offers a settings page for a plugin with at least one propert
 | `type = "integer"` with `minimum` and `maximum` | `-` / `+` |
 | anything else | shown, changed with `dexcli plugin set` or in the settings file |
 
-When the stored settings are older than `settings_version`, loading keeps the stored values, adds new defaults, drops keys a schema with `additionalProperties = false` no longer declares, and keeps the previous file as `<name>.json.bak`. If the result does not satisfy the schema, the file is left unchanged and an error is logged.
+When the stored settings are older than `settings_version`, loading keeps the stored values, adds new defaults, drops keys a schema with `additionalProperties = false` no longer declares, and keeps the previous file as `<name>.json.bak`.
 
-The manifest is parsed as TOML. YAML syntax inside a TOML value is invalid. Supported settings-schema keywords are `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, and `maxLength`.
+The manifest is parsed as TOML. Supported settings-schema keywords are `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, and `maxLength`.
 
 ### Update Check
 
@@ -591,307 +538,36 @@ A repository that holds several plugins has one latest release, so their version
 
 Script plugins declare `api` (today `2`, also what a manifest without it means). A plugin written for another version is not loaded or installed, and the reason says which side needs the update. Within a version things are only added; removing a member, or changing what it does, makes a new version. Once Dexcord has releases, the version before keeps working for at least one of them.
 
-Component plugins declare a range of WIT versions instead:
-
-- The runtime ships WIT version `0.1.0` (`dexplugin::runtime::WIT_VERSION`).
-- `min_api_version` is inclusive: `api >= min_api_version`.
-- `max_api_version` is exclusive: `api < max_api_version`.
-- Missing or invalid semantic versions fail validation or compatibility checks.
-
-## Capabilities
-
-| Capability | Description | Layer | Risk | Runtime status |
-|------------|-------------|-------|------|----------------|
-| `gateway` | Read, modify, or suppress Gateway WebSocket frames | Proxy | Low | Host-backed; plugin proxies invoke `on-gateway-message` if present |
-| `rest` | Read or modify REST requests/responses | Proxy | Low | Host-backed; plugin proxies invoke REST exports if present |
-| `http` | External HTTP requests | Proxy | Low | WIT import registered; returns `{"error"}` because transport is not wired |
-| `storage` | Key-value storage | Both | Low | WIT import registered; per-instance in-memory map for component plugins, kept in a file for [script plugins](#script-plugins) |
-| `timers` | Clock access (`now-millis`) | Both | Low | WIT import registered |
-| `web-socket` | External WebSocket connections | Proxy | Medium | WIT import registered; returns `{"error"}` because transport is not wired |
-| `ui` | Draw its own panels and buttons over Discord, hide or colour parts of it | Any (drawn only with the native layer) | High | Implemented; see [Plugin UI](#plugin-ui) |
-| `native` | Direct access to Discord's memory | Native | Critical | Not provided: no host interface |
-
-`log` and `settings` are always available and do not require a capability. The runtime registers only the host-import interfaces matching declared capabilities, so a plugin that imports an undeclared interface fails instantiation.
-
-Plugins that declare `native` are rejected when `RuntimeOptions::native_enabled` is `false` (safe/proxy mode). `PluginProxyInterceptor` runs plugins with `gateway`, `rest` or `ui`, and skips those that require native access.
-
-A plugin is called with Gateway frames only if it has `gateway`, and with requests and answers only if it has `rest`, whatever it exports.
-
-## WIT Contract
-
-Full contract: `crates/dexplugin/wit/dexcord-plugin.wit`.
-
-```wit
-package dexcord:plugin@0.1.0;
-
-interface log {
-  // level: 0=trace, 1=debug, 2=info, 3=warn, 4=error
-  log: func(level: u32, message: string);
-}
-
-interface settings {
-  get: func(key: string) -> string;
-  set: func(key: string, value: string);
-}
-
-interface storage {
-  get: func(key: string) -> string;
-  set: func(key: string, value: string);
-  delete: func(key: string);
-}
-
-interface timers {
-  now-millis: func() -> u64;
-}
-
-interface http {
-  request: func(request: string) -> string;
-}
-
-interface websocket {
-  connect: func(url: string) -> string;
-  send: func(id: string, payload: string) -> string;
-  close: func(id: string);
-}
-
-interface ui {
-  set-scene: func(scene: string) -> string;
-}
-
-world plugin {
-  import log;
-  import settings;
-  import storage;
-  import timers;
-  import http;
-  import websocket;
-  import ui;
-
-  export init: func();
-  export on-gateway-message: func(direction: string, payload: string) -> string;
-  export on-rest-request: func(request-json: string) -> string;
-  export on-rest-response: func(response-json: string) -> string;
-}
-```
-
-### Host Interface Behaviour
-
-- **`log`**: levels `0`=trace, `1`=debug, `2`=info, `3`=warn, `4`=error (other values map to error). Messages are truncated at 8 KiB. Never log tokens or message content.
-- **`settings`**: plugin-scoped string key/value map; missing keys return an empty string. The proxy fills it from the stored settings when it starts a plugin (see [Settings](#settings)); what a plugin writes with `set` stays in memory and is not persisted.
-- **`storage`**: same string key/value semantics plus `delete`, gated by the `storage` capability.
-- **`timers`**: `now-millis` returns milliseconds since the Unix epoch.
-- **`http`**: per the WIT comment, the request envelope is JSON `{"method","url","headers","body"}` and the response envelope is `{"status","headers","body"}` or `{"error"}`. In the current build the transport is not wired, so calls return an error envelope (`{"error": ...}`).
-- **`websocket`**: `connect`/`send` return JSON envelopes; in the current build the transport is not wired and calls return `{"error": ...}`. `close` is a no-op.
-- **`ui`**: `set-scene` replaces what the plugin shows, its panels and its [style rules](#style-rules); presses come back through the `on-ui-event` export. See [Plugin UI](#plugin-ui).
-
-## Entry Point and Exports
-
-The runtime looks up the manifest `entry` export (default `init`) and calls it once after instantiation. The call is fuel-metered and traps are reported as `DexError::Plugin`.
-
-### Gateway Interception
-
-`on-gateway-message(direction, payload) -> string` is called for each frame when the plugin has the `gateway` capability and the `on-gateway-message` export:
-
-- `direction` is `"c2s"` (client to server) or `"s2c"` (server to client).
-- `payload` is text for WebSocket text frames, base64 for ping/pong frames and empty for binary frames; close/frame messages bypass plugin interception.
-- Discord compresses what its server sends. While a plugin with `gateway` is running, the proxy unpacks that stream: **message events** (`MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`) are then shown as text, and returning an empty string keeps one from reaching Discord. Keeping a `MESSAGE_DELETE` leaves the message on screen until Discord loads the channel again. For all other server messages a plugin only learns that one arrived.
-- Whether the stream is unpacked is settled when Discord connects. When a plugin that reads it is enabled later, the proxy closes the connection within a second of loading it and Discord resumes on a new one, which the plugin sees.
-- Return the (possibly modified) payload, or an empty string to suppress a text frame. What is returned for a binary frame is ignored. For ping/pong frames an empty result leaves the frame unchanged.
-- The proxy handler preserves the original frame type: text results are sent as text frames, and ping/pong results are base64-decoded back to their original frame kind. Invalid base64 for a ping/pong result is logged and the frame is left at the state produced by earlier plugins.
-- A plugin trap or error is logged and the frame continues with the remaining plugins.
-
-### REST Interception
-
-`on-rest-request(request-json)` and `on-rest-response(response-json)` are called when the plugin has the `rest` capability and exports them. Return the modified JSON envelope, or an empty string to leave it unchanged. Of a request only `headers` and `body` can be changed; see [What Plugins Never See](#what-plugins-never-see).
-
-Request envelope (JSON):
-
-```json
-{
-  "method": "POST",
-  "uri": "/api/v9/channels/1/messages",
-  "host": "discord.com",
-  "headers": { "content-type": "application/json" },
-  "body": "<base64>"
-}
-```
-
-Response envelope (JSON):
-
-```json
-{
-  "status": 200,
-  "reason": "OK",
-  "headers": { "content-type": "application/json" },
-  "body": "<base64>"
-}
-```
-
-Headers are serialized as string maps (only valid UTF-8 header values are forwarded). Request/response bodies are base64-encoded. No real Discord message or token data should be logged.
-
-## Rust Plugin Implementation (wit-bindgen Flow)
-
-Plugins use `wit-bindgen` macros (`Guest` trait) and a `build.rs` that compiles the plugin WIT world. The bundled logger's `build.rs` parses `wit/` and generates `generated.rs` for the `logger` world.
-
-Declare `wit-bindgen` with `default-features = false, features = ["macros", "realloc"]`: its default `std` feature clashes with the `#[panic_handler]` of a `no_std` plugin. Keep the `wit-bindgen*` and `wit-parser` crates on matching releases.
-
-Skeleton (`src/lib.rs`):
-
-```rust
-#![no_std]
-
-extern crate alloc;
-
-use alloc::string::String;
-use alloc::format;
-
-#[global_allocator]
-static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
-
-#[panic_handler]
-fn panic(_info: &core::panic::PanicInfo) -> ! {
-    loop {}
-}
-
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
-
-use generated::{Guest, export};
-use generated::dexcord::plugin::log;
-
-struct MyPlugin;
-
-impl Guest for MyPlugin {
-    fn init() {
-        log::log(2, "my-plugin: initialized");
-    }
-
-    fn on_gateway_message(direction: String, payload: String) -> String {
-        // Log metadata only; never log payload content or tokens.
-        log::log(2, &format!("my-plugin: gateway [{}] {} bytes", direction, payload.len()));
-        payload
-    }
-}
-
-export!(MyPlugin with_types_in generated);
-```
-
-The plugin's WIT world only needs the imports and exports it actually uses, for example:
-
-```wit
-package dexcord:logger@0.1.0;
-
-use dexcord:plugin/log@0.1.0;
-use dexcord:plugin/settings@0.1.0;
-
-world logger {
-    import log;
-    import settings;
-
-    export init: func();
-    export on-gateway-message: func(direction: string, payload: string) -> string;
-}
-```
-
-## Example: Logger Plugin
-
-`plugins/dexcord-logger/` is the reference implementation:
-
-- `capabilities = ["gateway"]`, `entry = "dexcord_logger::init"`, `min_api_version = "0.1.0"`.
-- On init, logs `"dexcord-logger: plugin initialized"`.
-- On each gateway frame, logs only direction and byte length (never payload content) and returns the payload unchanged.
-- Build script uses `wit-bindgen-core`, `wit-bindgen-rust` and `wit-parser` to generate bindings for the `logger` world.
-
-Do not copy logging patterns that include message content, tokens, or raw payloads.
-
-## Building
-
-Plugins build as `wasm32-unknown-unknown` core modules and must be converted into Component Model components before `PluginRuntime`/`PluginLoader` can load them.
-
-Both `plugins/dexcord-gateway-test` and `plugins/dexcord-logger` demonstrate the full build-to-component flow (`wasm-tools` `1.264.0` is installed in CI):
-
-```powershell
-# Build gateway-test component
-cargo build --manifest-path plugins/dexcord-gateway-test/Cargo.toml --target wasm32-unknown-unknown --release --locked
-$out = 'plugins\dexcord-gateway-test\target\wasm32-unknown-unknown\release'
-wasm-tools component new "$out\dexcord_gateway_test.wasm" -o "$out\dexcord_gateway_test.component.wasm"
-wasm-tools validate "$out\dexcord_gateway_test.component.wasm"
-
-# Build logger component
-cargo build --manifest-path plugins/dexcord-logger/Cargo.toml --target wasm32-unknown-unknown --release --locked
-$out = 'plugins\dexcord-logger\target\wasm32-unknown-unknown\release'
-wasm-tools component new "$out\dexcord_logger.wasm" -o "$out\dexcord_logger.component.wasm"
-wasm-tools validate "$out\dexcord_logger.component.wasm"
-```
-
-Output: core modules (`dexcord_gateway_test.wasm`, `dexcord_logger.wasm`) and validated Component Model components (`dexcord_gateway_test.component.wasm`, `dexcord_logger.component.wasm`, header `00 61 73 6d 0d 00 01 00`). Install a locally built component as `plugin.wasm` beside `dexcord-plugin.toml` under `<Data>\plugins\<name>\`; see [docs/phoenix-validation.md](phoenix-validation.md) for the real-client validation setup.
-
-CI builds and validates both plugin components. The `dexcli plugin install` command copies the manifest and component `.wasm`, with the README, license and icon if there are, to the data directory for local use.
-
 ## Distribution
 
-The intended flow is:
-
-1. Build a Component Model `.wasm` file
-2. Publish a release containing `dexcord-plugin.toml` and the `.wasm`
-3. Install through the CLI using `dexcli plugin install <plugin-dir or .zip>` (implemented; see [Sharing](#sharing)); copies the plugin's files to the plugins data directory, and records in `plugin-records/` where it came from, when, what it asked for and a hash of the manifest and code, which `dexcli plugin info` shows. The component must be in that directory as `plugin.wasm`, `<name>.wasm`, `<name_with_underscores>.wasm` or the manifest's `wasm_file`; copy the build output there first
-4. Dexcord validates manifest, capabilities, and compatibility
-
-`dexcli plugin updates` asks GitHub for newer releases of installed plugins; it only reports them. To take one, give `dexcli plugin update` the address and hash of its `.zip` (see [Updating](#updating)).
+A plugin is shared as a `.zip` of its folder, or from a release page with its hash; see [Sharing](#sharing). `dexcli plugin install` copies [the files a plugin is made of](#files-of-a-plugin) to the data directory and records in `plugin-records/` where they came from, when, what they asked for and a hash of the manifest and code, which `dexcli plugin info` shows. `dexcli plugin updates` asks GitHub for newer releases of installed plugins; it only reports them. To take one, give `dexcli plugin update` the address and hash of its `.zip` (see [Updating](#updating)).
 
 ## Testing
 
-Run the committed test suite from the repository root:
+`dexcli plugin check <folder>` checks a plugin's manifest and files and starts it. To run the committed test suite from the repository root:
 
 ```bash
 cargo test --manifest-path dev/Cargo.toml
 ```
 
-Runtime tests build in-memory WAT components and exercise the WIT contract, capability gating, fuel limits, settings/storage, and trap isolation. Proxy interceptor tests cover Gateway frame modification, suppression, and binary frame-kind preservation; real-client validation of the fixture plugin is documented in [docs/phoenix-validation.md](phoenix-validation.md). There is no stand-in fake Discord gateway; proxy tests use local mock upstream servers.
+The tests that run a script need the engine (`dev/build-js.ps1`) and are ignored without it: `DEXCORD_JS_ENGINE=<path to dexjs.wasm> cargo test --manifest-path dev/Cargo.toml -- --include-ignored script_ directory`. There is no stand-in fake Discord gateway; proxy tests use local mock upstream servers.
 
-## Plugin UI
+## Style rules
 
-A plugin with the `ui` capability decides what it shows; Dexcord draws it inside Discord. The plugin never gets an element, an address or memory.
+`dx.style` (permission `appearance`) changes how parts of Discord's own interface look:
 
-Call `ui.set-scene` with JSON, in `init` and whenever something changes. Each call replaces everything the plugin showed. An empty result means it was accepted; otherwise it says why not and the previous scene stays.
-
-```json
-{"panels": [{
-  "id": "window", "anchor": "bottom-right", "x": 24, "y": 96,
-  "width": 280, "height": 120, "color": "#1b1d2bf2", "radius": 16,
-  "items": [
-    {"type": "text", "x": 16, "y": 12, "size": 18, "color": "#ffffff", "text": "Hello"},
-    {"type": "rect", "x": 16, "y": 44, "width": 248, "height": 1, "color": "#ffffff33"},
-    {"type": "button", "id": "ok", "x": 16, "y": 64, "width": 90, "height": 32,
-     "label": "OK", "color": "#5865f2", "radius": 10}
-  ]
-}]}
-```
-
-- **Placing**: `anchor` is `top-left` (default), `top-right`, `bottom-left`, `bottom-right` or `center`; `x`/`y` measure inwards from it (from the middle for `center`). Items are placed from the panel's top-left and clipped to it. Lengths are logical pixels and follow display scaling.
-- **Presses**: export `on-ui-event: func(event-json: string)`; it receives `{"panel": "window", "button": "ok"}`. Buttons light up under the pointer.
-- **Own settings window**: a plugin can show a small button and open its own menu when it is pressed, as `dexcord-panel` does. A [settings schema](#settings) still gives it a page in Dexcord's menu as well.
-- **Limits**: 8 panels, 256 items, 200 characters per string, 64 KiB per scene. There is no text input, scrolling or images.
-- **What Dexcord enforces**: panels stay below the title bar and under Dexcord's own menu; a panel spans at most three quarters of the window each way; one larger in area than 200×100 is headed with the plugin's name and is at least 90% opaque, and a smaller one, or one narrower than 200, says the name when pointed at; drawing past about 20,000 quads per plugin (long or large text) is dropped; a plugin that is stopped or disabled loses its panels.
-- **When it shows**: only with `dexcli launch` (native layer and proxy together) on a verified build. A press reaches the plugin and its new scene appears within about a tenth of a second. A scene changed by traffic shows at the same pace.
-
-### Style rules
-
-The same scene can change how parts of Discord's own interface look:
-
-```json
-{"styles": [
-  {"target": {"message": "1234567890123456789"}, "background": "#da373c4d"},
-  {"target": {"element": "nav-back"}, "hidden": true}
-]}
+```js
+export default (dx) => {
+  dx.style({ message: "1234567890123456789" }, { background: "#da373c4d" });
+  dx.style({ element: "nav-back" }, { hidden: true });
+};
 ```
 
 - **Targets**: `message` is one message by its id (as a string); `element` is every element of Discord's that has that name of its own. Names are Discord's, such as `msg`, `chat-item` or `nav-back`; there is no published list and an update may rename them. A name Discord puts together while running is matched only up to 23 bytes.
-- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins colour the same target, the one whose name sorts later wins, and a target any rule hides stays hidden; a `message` rule wins over an `element` rule.
-- **Limits**: 256 rules per scene.
+- **What can change**: `hidden` takes the element out of the layout; `background` paints it in one colour (`#rrggbb` or `#rrggbbaa`). Where two plugins colour the same target, the first in the [order of plugins](#order-of-plugins) wins, and a target any rule hides stays hidden; a `message` rule wins over an `element` rule.
+- **Limits**: 256 rules per plugin.
 - **Turning them off**: `Ctrl+Alt+Shift+P` turns every plugin's style rules off, and on again, until Discord is closed. Use it if a rule took away something you need, including Dexcord's own button; then disable the plugin in the menu, or with `dexcli plugin disable <name>`.
 - **Care with `hidden`**: it has been tried on a few elements only; hiding one that Discord draws in an unusual way may crash Discord.
-- **When it shows**: as for panels, only with the native layer. Rules apply from the next frame after the scene arrives, and go when the plugin is stopped or disabled.
+- **When it shows**: only with `dexcli launch` (native layer and proxy together) on a verified build. Rules apply from the next frame, and go when the plugin is stopped or disabled.
 
-Plugins cannot yet place a panel next to one of Discord's own elements, resize or move one, or change its text; this is why `dexcord-ui-hider` is still a stub. What has been tried is in [Reaching Discord's Interface](architecture.md#reaching-discords-interface).
+Plugins cannot yet place a panel of their own, put anything next to most of Discord's elements, resize or move one, or change its text. What has been tried is in [Reaching Discord's Interface](architecture.md#reaching-discords-interface).
