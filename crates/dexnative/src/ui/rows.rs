@@ -3,8 +3,8 @@
 use super::menu::{Menu, Row};
 use super::palette::Palette;
 use super::quad::{Quad, Rect};
-use super::style::{CHIP, FAINT, HOVER, OFF, TEXT, WHITE};
 use super::text::TextPainter;
+use super::tones::Tones;
 
 impl Menu {
     pub(super) fn paint_row(
@@ -19,7 +19,7 @@ impl Menu {
         // Bare until the pointer is on it.
         let hover = row.hover.value;
         if hover > 0.0 {
-            out.push(Quad::fill(area, HOVER.fade(alpha * hover)).rounded(8.0));
+            out.push(Quad::fill(area, self.tones.hover.fade(alpha * hover)).rounded(8.0));
         }
 
         let left = area.x + 10.0;
@@ -27,10 +27,10 @@ impl Menu {
         let wide = area.w - if configurable { 110.0 } else { 72.0 };
         let name = shortened(&row.plugin.name, 14.0, wide, text);
         let at = (left, area.y + 22.0);
-        text.draw(&name, at, 14.0, wide, TEXT.fade(alpha), out);
+        text.draw(&name, at, 14.0, wide, self.tones.text.fade(alpha), out);
         let detail = shortened(&row.plugin.description, 12.0, wide, text);
         let at = (left, area.y + 40.0);
-        text.draw(&detail, at, 12.0, wide, FAINT.fade(alpha), out);
+        text.draw(&detail, at, 12.0, wide, self.tones.faint.fade(alpha), out);
         if configurable {
             self.paint_more(Self::options_in(area), alpha, out);
         }
@@ -44,9 +44,14 @@ impl Menu {
         let (x, y) = self.panel_pointer();
         let over = area.contains(x, y);
         if over {
-            out.push(Quad::fill(area, CHIP.fade(alpha)).rounded(8.0));
+            out.push(Quad::fill(area, self.tones.chip.fade(alpha)).rounded(8.0));
         }
-        let color = if over { TEXT } else { FAINT }.fade(alpha);
+        let color = if over {
+            self.tones.text
+        } else {
+            self.tones.faint
+        }
+        .fade(alpha);
         let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
         for step in [-7.0, 0.0, 7.0] {
             let at = Rect::new(x + step - 2.0, y - 2.0, 4.0, 4.0);
@@ -64,14 +69,19 @@ impl Menu {
         out: &mut Vec<Quad>,
     ) {
         let round = track.h / 2.0;
-        out.push(Quad::fill(track, OFF.fade(alpha)).rounded(round));
-        out.push(Quad::fill(track, palette.at(0.0, alpha * on)).rounded(round));
+        let tones = self.tones;
+        let off = Quad::fill(track, tones.surface.fade(alpha));
+        out.push(off.rounded(round).bordered(1.5, tones.line.fade(alpha)));
+        // The theme's color, lighter or darker where the ground hides it.
+        let lit = tones.accent(palette.at(0.0, 1.0));
+        out.push(Quad::fill(track, lit.fade(alpha * on)).rounded(round));
         // The knob stretches while it travels.
         let size = track.h - 6.0;
         let wide = size + 8.0 * (4.0 * on * (1.0 - on)).clamp(0.0, 1.0);
         let x = track.x + 3.0 + (track.w - 6.0 - wide) * on;
         let knob = Rect::new(x, track.y + 3.0, wide, size);
-        out.push(Quad::fill(knob, WHITE.fade(alpha)).rounded(size / 2.0));
+        let color = tones.line.mix_rgb(Tones::on_top(lit), on);
+        out.push(Quad::fill(knob, color.fade(alpha)).rounded(size / 2.0));
     }
 }
 

@@ -7,7 +7,6 @@ use super::layout::{HEADER, PADDING, ROW};
 use super::menu::{Menu, MenuAction, PluginRow};
 use super::palette::Palette;
 use super::quad::{Quad, Rect};
-use super::style::{FAINT, HOVER, TEXT};
 use super::text::TextPainter;
 
 /// Height of the line that says the permissions begin.
@@ -207,19 +206,33 @@ impl Menu {
         };
         let first = self.permission_rect(plugin, 0);
         let at = (first.x + 10.0, first.y - 9.0);
-        text.draw(heading, at, 12.0, first.w, FAINT.fade(alpha), out);
+        text.draw(
+            heading,
+            at,
+            12.0,
+            first.w,
+            self.tones.faint.fade(alpha),
+            out,
+        );
         for (index, asked) in asked(row).iter().enumerate() {
             let area = self.permission_rect(plugin, index);
-            out.push(Quad::fill(area, HOVER.fade(alpha)).rounded(8.0));
+            out.push(Quad::fill(area, self.tones.hover.fade(alpha)).rounded(8.0));
             let wide = area.w - 84.0;
             let lines = wrap(&asked.tells, BESIDE);
             let top = if lines.len() > 1 { 18.0 } else { 22.0 };
             let at = (area.x + 10.0, area.y + top);
-            text.draw(&asked.name, at, 14.0, wide, TEXT.fade(alpha), out);
+            text.draw(
+                &asked.name,
+                at,
+                14.0,
+                wide,
+                self.tones.text.fade(alpha),
+                out,
+            );
             let mut baseline = area.y + if lines.len() > 1 { 33.0 } else { 40.0 };
             for line in lines {
                 let at = (area.x + 10.0, baseline);
-                text.draw(&line, at, 12.0, wide, FAINT.fade(alpha), out);
+                text.draw(&line, at, 12.0, wide, self.tones.faint.fade(alpha), out);
                 baseline += LINE;
             }
             if asked.optional && !row.locked {
@@ -228,7 +241,7 @@ impl Menu {
             } else {
                 let note = if asked.optional { "optional" } else { "needed" };
                 let at = (area.x + area.w - 60.0, area.y + 22.0);
-                text.draw(note, at, 11.0, 52.0, FAINT.fade(alpha), out);
+                text.draw(note, at, 11.0, 52.0, self.tones.faint.fade(alpha), out);
             }
         }
         let label = match row.locked {
@@ -251,7 +264,7 @@ impl Menu {
         let holders = self.holders();
         if holders.is_empty() {
             let at = (panel.x + PADDING, panel.y + HEADER + 32.0);
-            let dim = FAINT.fade(alpha);
+            let dim = self.tones.faint.fade(alpha);
             text.draw(
                 "No plugin holds any permission",
                 at,
@@ -267,20 +280,20 @@ impl Menu {
             let lines = wrap(&held.tells, ACROSS);
             let area = Rect::new(row.x, top, row.w, holder_height(held) - 4.0);
             top += holder_height(held);
-            out.push(Quad::fill(area, HOVER.fade(alpha)).rounded(8.0));
+            out.push(Quad::fill(area, self.tones.hover.fade(alpha)).rounded(8.0));
             let wide = area.w - 28.0;
             let at = (area.x + 10.0, area.y + 20.0);
-            text.draw(&held.name, at, 14.0, wide, TEXT.fade(alpha), out);
+            text.draw(&held.name, at, 14.0, wide, self.tones.text.fade(alpha), out);
             let mut baseline = area.y + 36.0;
             for line in lines {
                 let at = (area.x + 10.0, baseline);
-                text.draw(&line, at, 12.0, wide, FAINT.fade(alpha), out);
+                text.draw(&line, at, 12.0, wide, self.tones.faint.fade(alpha), out);
                 baseline += LINE;
             }
             baseline += 3.0;
             for line in plugin_lines(held) {
                 let at = (area.x + 10.0, baseline);
-                text.draw(&line, at, 13.0, wide, TEXT.fade(alpha), out);
+                text.draw(&line, at, 13.0, wide, self.tones.text.fade(alpha), out);
                 baseline += LINE;
             }
         }

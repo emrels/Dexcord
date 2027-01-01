@@ -4,7 +4,6 @@
 use super::layout::{HEADER, PADDING, PANEL_WIDTH};
 use super::menu::{Menu, MenuAction};
 use super::quad::{Quad, Rect};
-use super::style::{FAINT, TEXT};
 use super::text::TextPainter;
 
 /// The step from one line to the next.
@@ -181,11 +180,32 @@ impl Menu {
         for line in row.details.lines() {
             let at = (left, baseline);
             if line.text.is_empty() {
-                text.draw(&line.label, at, HEADING_SIZE, WIDE, TEXT.fade(alpha), out);
+                text.draw(
+                    &line.label,
+                    at,
+                    HEADING_SIZE,
+                    WIDE,
+                    self.tones.text.fade(alpha),
+                    out,
+                );
             } else {
-                text.draw(&line.label, at, SIZE, LABEL, FAINT.fade(alpha), out);
+                text.draw(
+                    &line.label,
+                    at,
+                    SIZE,
+                    LABEL,
+                    self.tones.faint.fade(alpha),
+                    out,
+                );
                 let at = (left + LABEL, baseline);
-                text.draw(&line.text, at, SIZE, VALUE_WIDE, TEXT.fade(alpha), out);
+                text.draw(
+                    &line.text,
+                    at,
+                    SIZE,
+                    VALUE_WIDE,
+                    self.tones.text.fade(alpha),
+                    out,
+                );
             }
             baseline += LINE;
         }

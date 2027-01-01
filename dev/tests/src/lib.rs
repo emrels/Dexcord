@@ -38,11 +38,15 @@ mod dexnative_frame;
 #[cfg(test)]
 mod dexnative_gate;
 #[cfg(test)]
+mod dexnative_ground;
+#[cfg(test)]
 mod dexnative_menu;
 #[cfg(test)]
 mod dexnative_motion;
 #[cfg(test)]
 mod dexnative_rules;
+#[cfg(test)]
+mod dexnative_tones;
 #[cfg(test)]
 mod directory;
 #[cfg(test)]

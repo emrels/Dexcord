@@ -6,7 +6,6 @@ use super::layout::NECK;
 use super::menu::Menu;
 use super::palette::smooth;
 use super::quad::{Quad, Rect};
-use super::style::{CHIP, HOVER, OUTLINE, SHADOW, SURFACE, TEXT};
 use super::text::TextPainter;
 
 const BUTTON_RADIUS: f32 = 7.0;
@@ -121,15 +120,17 @@ impl Menu {
     /// piece.
     pub(super) fn paint_shape(&self, out: &mut Vec<Quad>) {
         let (stem, body) = self.shape();
-        let face = HOVER.mix(CHIP, self.button_hover.value);
+        let tones = self.tones;
+        let face = tones.surface.mix_rgb(tones.hover, self.button_hover.value);
         if !self.showing() {
-            out.push(Quad::fill(stem, face).rounded(BUTTON_RADIUS));
+            let button = Quad::fill(stem, face).rounded(BUTTON_RADIUS);
+            out.push(button.bordered(1.0, tones.edge));
             return;
         }
         let stretched = self.tall.value.clamp(0.0, 1.0);
         let swollen = self.wide.value.clamp(0.0, 1.0);
-        let face = face.mix(SURFACE, smooth(0.0, 0.4, stretched));
-        let line = OUTLINE.fade(stretched * 4.0);
+        let face = face.mix_rgb(tones.surface, smooth(0.0, 0.4, stretched));
+        let line = tones.edge;
         let radius = (BUTTON_RADIUS + (BOX_RADIUS - BUTTON_RADIUS) * swollen).min(body.h / 2.0);
         // The neck flares into the body where there is room beside it.
         let flare = |room: f32| {
@@ -142,7 +143,7 @@ impl Menu {
         let left = flare(stem.x - body.x);
         let right = flare(body.x + body.w - (stem.x + stem.w));
 
-        out.push(Quad::glow(body, SHADOW.fade(swollen), 18.0).rounded(radius));
+        out.push(Quad::glow(body, tones.shadow.fade(swollen), 18.0).rounded(radius));
         out.push(Quad::fill(stem.inflate(1.0), line).rounded(BUTTON_RADIUS + 1.0));
         if body.h > 0.0 {
             out.push(Quad::fill(body.inflate(1.0), line).rounded(radius + 1.0));
@@ -159,7 +160,8 @@ impl Menu {
     pub(super) fn paint_label(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let button = self.button_rect();
         let left = button.x + (button.w - text.width(LABEL, 14.0)) / 2.0;
-        text.draw(LABEL, (left, button.y + 18.0), 14.0, button.w, TEXT, out);
+        let color = self.tones.text;
+        text.draw(LABEL, (left, button.y + 18.0), 14.0, button.w, color, out);
     }
 }
 

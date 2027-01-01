@@ -3,8 +3,8 @@
 
 use super::window::{client_size, scale};
 use super::{
-    retheme, scenes, slot_layout, InsertFn, State, COMPOSERS, COMPOSER_WIDTH, EXTENT, INSERT,
-    ITEMS, LAYER, MOVING, PAINTED, ROOM, SCENE, STATE, TITLE_BAR, WIDTH,
+    retheme, scenes, slot_layout, InsertFn, State, COMPOSERS, COMPOSER_WIDTH, EXTENT, GROUND,
+    INSERT, ITEMS, LAYER, MOVING, PAINTED, ROOM, SCENE, STATE, TITLE_BAR, WIDTH,
 };
 use crate::ui::name_tag;
 use crate::ui::quad::{Primitive, Quad, Rect};
@@ -68,6 +68,10 @@ pub(super) fn paint_frame() {
     menu.set_viewport(width / scale, height / scale);
     let bar = TITLE_BAR.get();
     menu.set_title_bar(bar.shown());
+    // A frame without the bar says nothing about its color: the last stays.
+    if let Some(ground) = GROUND.get().color().filter(|_| bar.shown()) {
+        menu.set_ground(ground);
+    }
     menu.set_reachable(bar.reachable());
     panels.set_viewport(width / scale, height / scale);
     // A frame that reuses the title bar lays nothing out: the room stays.

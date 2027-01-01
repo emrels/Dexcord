@@ -2,7 +2,7 @@
 //! theme to the next.
 
 use super::{request_frame, InsertFn, DETOURS, INSERT, SCALE};
-use crate::ui::quad::Primitive;
+use crate::ui::quad::{Hsla, Primitive};
 use crate::ui::theme::{Theme, QUAD_SIZE};
 use parking_lot::{Mutex, RwLock};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -71,6 +71,13 @@ pub(super) fn turn_theme() {
         // view keeps a color from the way there.
         request_frame();
     }
+}
+
+/// What a solid color of Discord's is on screen under the theme in use.
+pub(super) fn shown(color: Hsla) -> Hsla {
+    let theme = THEME.try_read();
+    let theme = theme.as_ref().and_then(|theme| theme.as_ref());
+    theme.map_or(color, |theme| theme.recolor(color))
 }
 
 /// Hand a primitive of Discord's to GPUI, recolored if a theme says so.

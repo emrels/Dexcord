@@ -284,6 +284,12 @@ fn dump_menu_frames() {
     let mut text = painter();
 
     let mut bytes = Vec::new();
+    // `r,g,b` of Discord's title bar, to see the menu in its colors.
+    if let Ok(ground) = std::env::var("DEXCORD_MENU_GROUND") {
+        let mut part = ground.split(',').map(|v| v.parse::<f32>().unwrap() / 255.0);
+        let mut next = || part.next().unwrap();
+        menu.set_ground(dexnative::ui::quad::Hsla::from_rgb(next(), next(), next()));
+    }
     for frame in 0..330u32 {
         let fit = menu.fit();
         let panel = menu.panel_rect();

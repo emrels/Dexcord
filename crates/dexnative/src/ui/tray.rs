@@ -3,7 +3,6 @@
 use super::menu::{Menu, TITLE_BAR};
 use super::palette::bump;
 use super::quad::{Hsla, Quad, Rect};
-use super::style::{FAINT, HOVER, TEXT};
 use super::text::TextPainter;
 
 impl Menu {
@@ -20,17 +19,17 @@ impl Menu {
             return;
         }
         let tray = self.tray_rect(panel);
-        out.push(Quad::fill(tray, HOVER.fade(alpha)).rounded(8.0));
+        out.push(Quad::fill(tray, self.tones.hover.fade(alpha)).rounded(8.0));
 
         let (x, y) = self.panel_pointer();
         let over = (0..self.themes.len())
             .find(|i| self.chip_rect(panel, *i).contains(x, y) && y >= TITLE_BAR);
         let left = tray.x + 10.0;
-        let dim = FAINT.fade(alpha);
+        let dim = self.tones.faint.fade(alpha);
         text.draw("Theme", (left, tray.y + 18.0), 11.0, tray.w, dim, out);
         let name = self.themes.get(over.unwrap_or(self.theme));
         let name = name.map(String::as_str).unwrap_or_default();
-        let color = TEXT.fade(alpha);
+        let color = self.tones.text.fade(alpha);
         text.draw(name, (left, tray.y + 34.0), 13.0, 80.0, color, out);
 
         for index in 0..self.themes.len() {
@@ -49,10 +48,11 @@ impl Menu {
                 out.push(
                     Quad::fill(ring, Hsla::new(0.0, 0.0, 0.0, 0.0))
                         .rounded(ring.h / 2.0)
-                        .bordered(2.0, TEXT.fade(alpha)),
+                        .bordered(2.0, self.tones.text.fade(alpha)),
                 );
             }
-            out.push(Quad::fill(shown, colors.at(0.0, alpha)).rounded(shown.h / 2.0));
+            let fill = Quad::fill(shown, colors.at(0.0, alpha)).rounded(shown.h / 2.0);
+            out.push(fill.bordered(1.0, self.tones.line.fade(alpha)));
         }
     }
 }

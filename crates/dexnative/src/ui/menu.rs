@@ -7,7 +7,10 @@ mod input;
 use super::about_page::Details;
 use super::consent::{Consent, ConsentRequest};
 use super::palette::{bounce, hue_between, BLURPLE};
+use super::quad::Hsla;
 use super::settings_page::{Control, Setting, SettingValue};
+use super::style::SURFACE;
+use super::tones::Tones;
 use super::unfold::Bounce;
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
@@ -125,6 +128,8 @@ pub struct Menu {
     pub(super) tall: Bounce,
     /// Seconds the contents have had to arrive.
     pub(super) age: f32,
+    /// What the menu is drawn in, from Discord's color under its button.
+    pub(super) tones: Tones,
     /// Seconds since the list or a settings page was turned to.
     pub(super) turned: f32,
     /// Seconds since a theme was chosen.
@@ -161,6 +166,7 @@ impl Menu {
             wide: Bounce::default(),
             tall: Bounce::default(),
             age: 0.0,
+            tones: Tones::on(SURFACE),
             turned: TURN,
             themed: CHANGE,
             themed_from: None,
@@ -234,6 +240,14 @@ impl Menu {
     pub fn with_accents(mut self, accents: Vec<Option<f32>>) -> Self {
         self.accents = accents;
         self
+    }
+
+    /// Draw in the colors that go with `ground`, Discord's color under the
+    /// button.
+    pub fn set_ground(&mut self, ground: Hsla) {
+        let tones = Tones::on(ground);
+        self.stale |= tones != self.tones;
+        self.tones = tones;
     }
 
     /// Tell the menu the size of the window it is drawn in.

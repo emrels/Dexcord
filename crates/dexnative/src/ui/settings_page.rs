@@ -6,7 +6,6 @@ use super::menu::{Menu, MenuAction};
 use super::palette::Palette;
 use super::permission_page::access_height;
 use super::quad::{Hsla, Quad, Rect};
-use super::style::{CHIP, FAINT, HOVER, TEXT};
 use super::text::TextPainter;
 
 /// How one setting is shown and changed.
@@ -180,7 +179,7 @@ impl Menu {
             let area = Self::row_rect(panel, index);
             let (x, y) = self.panel_pointer();
             let lift = if area.contains(x, y) { 1.0 } else { 0.6 };
-            out.push(Quad::fill(area, HOVER.fade(alpha * lift)).rounded(8.0));
+            out.push(Quad::fill(area, self.tones.hover.fade(alpha * lift)).rounded(8.0));
             let at = (area.x + 10.0, area.y + 31.0);
             let control = match setting.control {
                 Control::Toggle(_) => 72.0,
@@ -191,7 +190,7 @@ impl Menu {
                 at,
                 14.0,
                 area.w - control,
-                TEXT.fade(alpha),
+                self.tones.text.fade(alpha),
                 out,
             );
 
@@ -211,11 +210,17 @@ impl Menu {
                     self.paint_chip(minus, "-", alpha, text, out);
                     self.paint_chip(plus, "+", alpha, text, out);
                     let middle = Rect::new(minus.x + 34.0, minus.y, 64.0, minus.h);
-                    centered(&value.to_string(), middle, TEXT.fade(alpha), text, out);
+                    centered(
+                        &value.to_string(),
+                        middle,
+                        self.tones.text.fade(alpha),
+                        text,
+                        out,
+                    );
                 }
                 Control::Fixed(value) => {
                     let area = Self::control_in(area);
-                    centered(value, area, FAINT.fade(alpha), text, out);
+                    centered(value, area, self.tones.faint.fade(alpha), text, out);
                 }
             }
         }
@@ -232,8 +237,8 @@ impl Menu {
     ) {
         let (x, y) = self.panel_pointer();
         let lift = if chip.contains(x, y) { 1.0 } else { 0.65 };
-        out.push(Quad::fill(chip, CHIP.fade(lift * alpha)).rounded(7.0));
-        centered(label, chip, TEXT.fade(alpha), text, out);
+        out.push(Quad::fill(chip, self.tones.chip.fade(lift * alpha)).rounded(7.0));
+        centered(label, chip, self.tones.text.fade(alpha), text, out);
     }
 
     /// Height the panel needs for every page it turns to.

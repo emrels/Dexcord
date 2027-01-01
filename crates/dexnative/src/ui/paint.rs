@@ -4,7 +4,6 @@ use super::layout::{HEADER, PADDING};
 use super::menu::{Menu, BURST, TURN};
 use super::palette::{bump, smooth, Palette, Shift};
 use super::quad::{Quad, Rect};
-use super::style::{CHIP, FAINT, HOVER, TEXT};
 use super::text::TextPainter;
 
 /// Where the title of a page with a way back starts.
@@ -117,7 +116,7 @@ impl Menu {
             if self.rows.is_empty() {
                 let (come, _) = self.arrived(1);
                 let at = (rest.x + PADDING, rest.y + HEADER + 32.0);
-                let dim = FAINT.fade(come * turned);
+                let dim = self.tones.faint.fade(come * turned);
                 text.draw("No plugins installed", at, 14.0, rest.w, dim, out);
             }
             for (index, row) in self.rows.iter().enumerate() {
@@ -158,7 +157,7 @@ impl Menu {
         let back = self.page.is_some() || self.overview;
         let left = panel.x + if back { BESIDE_BACK } else { PADDING };
         let wide = panel.x + panel.w - PADDING - left;
-        let color = TEXT.fade(alpha);
+        let color = self.tones.text.fade(alpha);
         text.draw(
             heading,
             (left, panel.y + 28.0),
@@ -167,7 +166,7 @@ impl Menu {
             color,
             out,
         );
-        let dim = FAINT.fade(alpha);
+        let dim = self.tones.faint.fade(alpha);
         text.draw(note, (left, panel.y + 46.0), 12.0, wide, dim, out);
     }
 
@@ -175,12 +174,16 @@ impl Menu {
     pub(super) fn paint_back(&self, alpha: f32, out: &mut Vec<Quad>) {
         let area = self.back_rect();
         let (x, y) = self.panel_pointer();
-        let face = if area.contains(x, y) { CHIP } else { HOVER };
+        let face = if area.contains(x, y) {
+            self.tones.chip
+        } else {
+            self.tones.hover
+        };
         out.push(Quad::fill(area, face.fade(alpha)).rounded(8.0));
         let (x, y) = (area.x + 12.0, area.y + area.h / 2.0);
         for step in -5..=5 {
             let at = Rect::new(x + (step as f32).abs(), y + step as f32 - 1.0, 2.0, 2.0);
-            out.push(Quad::fill(at, TEXT.fade(alpha)).rounded(1.0));
+            out.push(Quad::fill(at, self.tones.text.fade(alpha)).rounded(1.0));
         }
     }
 }
