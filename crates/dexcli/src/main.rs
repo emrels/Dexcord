@@ -28,6 +28,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Make the certificate, ask to trust it and add a Start menu shortcut
+    Setup,
+
     /// Install Dexcord (proxy + optional native)
     Install {
         /// Discord installation path
@@ -44,6 +47,11 @@ enum Commands {
         /// Discord installation path
         #[arg(short, long)]
         discord_path: Option<PathBuf>,
+
+        /// Also remove the certificate, the shortcut, every plugin and all
+        /// settings
+        #[arg(long)]
+        all: bool,
     },
 
     /// Run proxy server
@@ -79,6 +87,10 @@ enum Commands {
         /// Disable plugin loading (minimal safe mode)
         #[arg(long)]
         no_plugins: bool,
+
+        /// Keep the window open until Enter if Discord could not be started
+        #[arg(long)]
+        wait_on_error: bool,
     },
 
     /// Plugin management
@@ -120,9 +132,11 @@ async fn main() -> DexResult<()> {
             discord_path,
             native,
         } => command::install::install(discord_path, native, &config).await,
-        Commands::Uninstall { discord_path } => {
-            command::install::uninstall(discord_path, &config).await
-        }
+        Commands::Setup => command::setup::set_up(&config).await,
+        Commands::Uninstall { discord_path, all } => match all {
+            true => command::setup::remove_all(discord_path, &config),
+            false => command::install::uninstall(discord_path, &config).await,
+        },
         Commands::Proxy {
             port,
             bind,
@@ -133,12 +147,17 @@ async fn main() -> DexResult<()> {
             no_native,
             no_proxy,
             no_plugins,
+            wait_on_error,
         } => {
-            if no_proxy {
+            let launched = if no_proxy {
                 launch::launch_menu_only(discord_path, &config).await
             } else {
                 run_launch(discord_path, no_native, no_plugins, &config_path, &config).await
+            };
+            if let (Err(e), true) = (&launched, wait_on_error) {
+                command::setup::show_until_enter(e);
             }
+            launched
         }
         Commands::Plugin { command } => command::plugin::run(command).await,
         Commands::Check { discord_path } => command::status::check(discord_path, &config).await,

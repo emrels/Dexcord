@@ -11,6 +11,9 @@ mod plugin_install;
 mod plugin_update;
 mod plugins;
 mod reload;
+mod setup;
+mod shortcut;
+mod trust;
 mod updates;
 
 pub use ca::persist_ca;
@@ -33,6 +36,9 @@ pub use plugins::{
     permission_lines, state_word,
 };
 pub use reload::{plugin_stamp, watch_plugins};
+pub use setup::{remove_all, set_up, Footprint};
+pub use shortcut::{add_shortcut, shortcut_in, start_menu};
+pub use trust::{TrustStore, UserRootStore};
 pub use updates::{
     check_updates, github_repository, log_updates, print_updates, UpdateStatus, GITHUB_API,
 };

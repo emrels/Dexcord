@@ -20,6 +20,8 @@ mod dexcli_plugin_check;
 mod dexcli_plugin_info;
 mod dexcli_plugins;
 #[cfg(test)]
+mod dexcli_setup;
+#[cfg(test)]
 mod dexcli_updates;
 #[cfg(test)]
 mod dexcore;
