@@ -74,7 +74,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.setTimeout(run, ms)` | none | Run once, later. See [Timers](#timers) below |
 | `dx.setInterval(run, ms)` | none | Run again and again until removed |
-| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read` or `outgoing` writes is thrown away |
+| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read`, `outgoing` or `directory` writes is thrown away |
 | `dx.plugin` | none | Read only: `name`, `version`, `description`, `authors`, `tags`, `permissions` (what is held) and, if the manifest has them, `title`, `longDescription`, `license`, `homepage`, `repository`, `changelog`; `metadata` is the manifest's `[metadata]` table |
 | `dx.permissions.has(name)` | none | Whether the plugin holds a permission; an optional one may have been refused |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
@@ -91,7 +91,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `messages` | high | what the next two say |
 | `messages.read` | high | read all your messages, direct ones too |
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
-| `directory` | medium | see your servers, their channels and roles, the people in them, your friends and who is in voice |
+| `directory` | medium | see your servers, channels and roles, the people in them, your friends and blocked users, who you message directly and who is in voice |
 | `appearance` | low | change how Discord looks |
 | `interface` | low | add its own buttons and menus |
 | `block` | low | stop Discord from showing others that you are typing, and from uploading usage statistics |
@@ -179,7 +179,7 @@ export default (dx) => {
 };
 ```
 
-Each lookup gives what Discord's server has told since the client signed in, with the fields of `dexcord.d.ts` and no others, or `undefined` for what is not known. Servers, channels, roles, friends and direct conversations are known from the sign-in on. Members are known as Discord tells of them: yourself in every server, and others once the client lists them, a message or typing names them, or they join voice. At most 200,000 people and as many members are kept.
+Each lookup gives what Discord's server has told since the client signed in, with the fields of `dexcord.d.ts` and no others, or `undefined` for what is not known. Servers, channels, roles, friends and direct conversations are known from the sign-in on. Members are known as Discord tells of them: yourself in every server, and others once the client lists them, a message or typing names them, or they join voice. At most 200,000 people and as many members are kept. What a plugin with this permission logs is thrown away, as it may name people, and why it failed to start is not shown; `dexcli plugin check` shows both.
 
 A client that has run before names the versions of the servers it has cached, and the server then leaves out their names, roles and channels. So while a plugin with this permission runs, Dexcord has the client's sign-in name none, as on its first start: the sign-in answer is larger (2.3 MB instead of 240 KB on a test account with 21 servers), and nothing else the client sends is changed. A plugin switched on while Discord runs makes Discord connect and sign in anew, which takes a few seconds.
 
