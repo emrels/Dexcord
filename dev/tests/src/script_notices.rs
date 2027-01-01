@@ -58,14 +58,18 @@ async fn told(plugin: &mut PluginInstance, kind: &str, data: Value) -> Vec<Value
         .collect()
 }
 
-#[tokio::test]
-#[ignore = "needs the built engine, see dev/build-js.ps1"]
-async fn script_is_told_of_each_notice_with_its_listed_fields() {
+async fn logging() -> PluginInstance {
     let options = RuntimeOptions {
         for_author: true,
         ..RuntimeOptions::default()
     };
-    let mut plugin = instance(ALL, LOGS, options).await.expect("starts");
+    instance(ALL, LOGS, options).await.expect("starts")
+}
+
+#[tokio::test]
+#[ignore = "needs the built engine, see dev/build-js.ps1"]
+async fn script_is_told_of_each_notice_with_its_listed_fields() {
+    let mut plugin = logging().await;
     let reaction = json!({
         "message_id": "1", "channel_id": "2", "guild_id": "3", "user_id": "4",
         "emoji": { "id": null, "name": "+1", "animated": false },
@@ -197,6 +201,8 @@ async fn script_is_told_of_each_notice_with_its_listed_fields() {
         assert_eq!(heard, [json!([name, event])], "{kind}");
     }
 
+    // An author's log keeps 20 lines only.
+    let mut plugin = logging().await;
     let many = json!({ "message_id": "1", "channel_id": "2", "reactions": [
         { "emoji": { "id": "7", "name": "x" }, "users": ["4", "5"] },
     ]});
@@ -204,6 +210,32 @@ async fn script_is_told_of_each_notice_with_its_listed_fields() {
     let users: Vec<_> = heard.iter().map(|line| &line[1]["userId"]).collect();
     assert_eq!(users, ["4", "5"]);
     assert_eq!(heard[0][1]["emoji"], json!({ "id": "7", "name": "x" }));
+
+    let passive = json!({
+        "guild_id": "3",
+        "updated_voice_states": [{ "user_id": "4", "channel_id": "2" }],
+        "removed_voice_states": ["5"],
+    });
+    let heard = told(&mut plugin, "PASSIVE_UPDATE_V2", passive).await;
+    let places: Vec<_> = (heard.iter())
+        .map(|line| {
+            (
+                &line[1]["userId"],
+                &line[1]["guildId"],
+                &line[1]["channelId"],
+            )
+        })
+        .collect();
+    let (joined, left) = (json!("4"), json!("5"));
+    let (guild, channel) = (json!("3"), json!("2"));
+    assert_eq!(
+        places,
+        [(&joined, &guild, &channel), (&left, &guild, &Value::Null)]
+    );
+
+    let cleared = json!({ "guild_id": "3", "user": { "id": "4" }, "nick": null });
+    let heard = told(&mut plugin, "GUILD_MEMBER_UPDATE", cleared).await;
+    assert_eq!(heard[0][1].get("nick"), Some(&Value::Null));
 
     // A server out of reach for a while has not gone, nor come.
     let away = json!({ "id": "3", "unavailable": true });
@@ -240,7 +272,13 @@ async fn script_hears_a_notice_only_with_its_permission() {
 #[test]
 fn a_removal_is_told_before_the_directory_takes_it_in() {
     let frame = |kind: &str| json!({ "op": 0, "t": kind, "d": {} }).to_string();
-    for kind in ["GUILD_DELETE", "GUILD_MEMBER_REMOVE", "VOICE_STATE_UPDATE"] {
+    let before = [
+        "GUILD_DELETE",
+        "GUILD_MEMBER_REMOVE",
+        "VOICE_STATE_UPDATE",
+        "PASSIVE_UPDATE_V2",
+    ];
+    for kind in before {
         assert!(told_first(&frame(kind)), "{kind}");
     }
     for kind in ["GUILD_CREATE", "CHANNEL_UPDATE", "MESSAGE_CREATE"] {

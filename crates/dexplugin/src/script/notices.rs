@@ -95,7 +95,21 @@ pub(crate) fn presence(data: &Value) -> Told {
     told(user, fields)
 }
 
+/// Also the many at once Discord tells of servers that are not open.
 pub(crate) fn voice(data: &Value) -> Told {
+    let guild = &data["guild_id"];
+    if data["user_id"].is_string() {
+        return voice_state(data, guild);
+    }
+    let list = |name: &str| data[name].as_array().into_iter().flatten();
+    let updated = list("updated_voice_states").flat_map(|state| voice_state(state, guild));
+    // Those who left are given by id alone.
+    let left = list("removed_voice_states")
+        .flat_map(|user| voice_state(&json!({ "user_id": user }), guild));
+    updated.chain(left).collect()
+}
+
+fn voice_state(data: &Value, guild: &Value) -> Told {
     let fields = [
         ("user_id", "userId"),
         ("channel_id", "channelId"),
@@ -108,6 +122,9 @@ pub(crate) fn voice(data: &Value) -> Told {
         ("self_stream", "streaming"),
     ];
     let mut fields = pick(data, &fields);
+    if !guild.is_null() {
+        fields.entry("guildId").or_insert_with(|| guild.clone());
+    }
     // A call's has none of these; a script may count on them.
     for name in ["mute", "deaf", "selfMute", "selfDeaf", "video", "streaming"] {
         fields.entry(name).or_insert(json!(false));
@@ -162,14 +179,11 @@ pub(crate) fn channel(data: &Value) -> Told {
 
 pub(crate) fn member(data: &Value) -> Told {
     let user = &data["user"]["id"];
-    let mut fields = pick(
-        data,
-        &[
-            ("guild_id", "guildId"),
-            ("nick", "nick"),
-            ("roles", "roles"),
-        ],
-    );
+    let mut fields = pick(data, &[("guild_id", "guildId"), ("roles", "roles")]);
+    // A nickname that was cleared is `null`, and told as such.
+    if let Some(nick) = data.get("nick") {
+        fields.insert("nick".into(), nick.clone());
+    }
     fields.insert("userId".into(), user.clone());
     told(user, fields)
 }

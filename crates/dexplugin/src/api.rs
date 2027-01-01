@@ -158,7 +158,7 @@ pub const EVENTS: &[Event] = &[
     event(
         "voiceStateUpdate",
         Permission::Directory,
-        gateway(&["VOICE_STATE_UPDATE"], voice),
+        gateway(&["VOICE_STATE_UPDATE", "PASSIVE_UPDATE_V2"], voice),
     ),
     event(
         "relationshipAdd",

@@ -237,7 +237,7 @@ export interface ChannelNotice {
 export interface MemberNotice {
   readonly guildId: string;
   readonly userId: string;
-  /** Not told when a member leaves. */
+  /** `null` without one. Not told when a member leaves. */
   readonly nick?: string | null;
   readonly roles?: readonly string[];
 }

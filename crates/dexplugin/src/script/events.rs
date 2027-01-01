@@ -52,7 +52,10 @@ pub fn told_first(payload: &str) -> bool {
     }
     serde_json::from_str::<Frame>(payload).is_ok_and(|frame| {
         frame.t.is_some_and(|kind| {
-            kind.ends_with("_DELETE") || kind.ends_with("_REMOVE") || kind == "VOICE_STATE_UPDATE"
+            kind.ends_with("_DELETE")
+                || kind.ends_with("_REMOVE")
+                || kind == "VOICE_STATE_UPDATE"
+                || kind == "PASSIVE_UPDATE_V2"
         })
     })
 }
