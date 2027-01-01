@@ -1,6 +1,7 @@
 //! Installing a plugin from a folder, removing it, and what is told of how it
 //! was installed.
 
+use crate::plugin_identity::{same_plugin, set_aside, set_aside_root, Moves};
 use crate::plugin_update::previous_folder;
 
 use dexcore::{DexError, DexResult};
@@ -127,15 +128,20 @@ fn install_folder(data_dir: &Path, folder: &Path, from: &str) -> DexResult<Plugi
             manifest.name
         )));
     }
-    // What is left of a plugin whose folder was deleted by hand. Another of its
-    // name must not inherit what was accepted of it.
+    // What is left of a plugin that was uninstalled, or whose folder was
+    // deleted by hand. Another of its name must not inherit it.
     let records = InstallRecords::new(data_dir);
+    let removed = InstallRecords::of_removed(data_dir);
+    // One that cannot be read says nothing of whose it was.
+    let before = (records.load(&manifest.name).ok().flatten())
+        .or_else(|| removed.load(&manifest.name).ok().flatten());
     records.remove(&manifest.name)?;
     remove_folder(&previous_folder(data_dir, &manifest.name))?;
     Grants::new(&data_dir.join("plugins")).set(&manifest.name, None)?;
     Order::new(&data_dir.join("plugins")).forget(&manifest.name)?;
 
-    let copy = || -> DexResult<PluginManifest> {
+    let mut moves = Moves::default();
+    let mut copy = || -> DexResult<PluginManifest> {
         copy_files(&files, &target)?;
         // What is recorded and shown is read from the copy: the source may
         // have changed since it was first read.
@@ -145,21 +151,28 @@ fn install_folder(data_dir: &Path, folder: &Path, from: &str) -> DexResult<Plugi
         }
         let mut record = InstallRecord::new(folder, &target, &installed)?;
         record.source = from.to_string();
+        if !(before.as_ref()).is_some_and(|before| same_plugin(before, &record)) {
+            record.set_aside = set_aside(data_dir, &installed.name, &mut moves)?;
+        }
         records.save(&installed.name, &record)?;
         Ok(installed)
     };
     let installed = copy();
     if installed.is_err() {
+        moves.undo();
         if let Err(e) = std::fs::remove_dir_all(&target) {
             tracing::warn!("Failed to remove {}: {e}", target.display());
         }
+    } else if let Err(e) = removed.remove(&manifest.name) {
+        tracing::warn!("Failed to remove a record of {}: {e}", manifest.name);
     }
     installed
 }
 
 /// Remove an installed plugin's folder, and with it what it stored, the record
-/// of its installation and the version kept from before; its settings stay. Returns whether there was a
-/// folder.
+/// of its installation, the version kept from before and what was set aside
+/// under its name; its settings stay, with whose they are. Returns whether
+/// there was a folder.
 pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
     // It names a folder to delete: nothing outside the plugins' own.
     if !is_plugin_name(name) {
@@ -167,11 +180,20 @@ pub fn uninstall_plugin(data_dir: &Path, name: &str) -> DexResult<bool> {
     }
     let folder = data_dir.join("plugins").join(name);
     let installed = folder.is_dir();
+    let records = InstallRecords::new(data_dir);
+    let removed = InstallRecords::of_removed(data_dir);
+    match records.load(name) {
+        Ok(Some(record)) => removed.save(name, &record)?,
+        // Whatever was known of an earlier one says nothing of this one.
+        _ if installed => removed.remove(name)?,
+        _ => {}
+    }
     if installed {
         std::fs::remove_dir_all(folder)?;
     }
-    InstallRecords::new(data_dir).remove(name)?;
+    records.remove(name)?;
     remove_folder(&previous_folder(data_dir, name))?;
+    remove_folder(&set_aside_root(data_dir, name))?;
     Grants::new(&data_dir.join("plugins")).set(name, None)?;
     Order::new(&data_dir.join("plugins")).forget(name)?;
     Ok(installed)

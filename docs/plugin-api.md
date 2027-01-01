@@ -341,7 +341,7 @@ The signature (Ed25519) covers the name and content of every file of the package
 
 - A signature that does not fit the files is refused by `pack`, `install`, `update` and `check`. To change an unpacked signed plugin, sign it again with your own key or delete `dexcord-plugin.sig`.
 - `install` records the key, and `plugin info` and the menu show its fingerprint.
-- `update` and `rollback` ask you to confirm a version signed with another key, or not signed at all, where the installed one is signed. Saying yes records the new key, or none.
+- `update` and `rollback` ask you to confirm a version signed with another key, or not signed at all, where the installed one is signed. Saying yes records the new key, or none; `update` then also asks whether it is [the same plugin](#what-counts-as-the-same-plugin).
 - A first version is taken with whatever key it has, and a plugin that gains a signature is not warned of.
 
 The key is a file that is not encrypted: anyone who reads it can sign as you. If it is lost, make another and say so to your users, who will be asked once.
@@ -353,9 +353,17 @@ dexcli plugin update my-plugin-0.2.0.zip     # a folder or an address too, as fo
 dexcli plugin rollback my-plugin             # back to the version that was replaced
 ```
 
-`update` replaces the files of the installed plugin of that name. What it stored, its settings, its place in the order and whether it is switched on stay. A version that needs more than you accepted is asked about before anything changes, and if you say no the installed version stays; a permission the new version no longer asks for is no longer granted. It asks you to confirm when the new version may not be the same plugin: it comes from another folder, file or address (another release of the same GitHub repository does not count), or names another author or repository; also when its version is lower, you edited the installed files, or it is not [signed](#signing) with the key the installed one is. A plugin is known by its name alone, so read these before agreeing: an update inherits what the plugin stored and was allowed.
+`update` replaces the files of the installed plugin of that name. For [the same plugin](#what-counts-as-the-same-plugin), what it stored, its settings, its place in the order and whether it is switched on stay. A version that needs more than you accepted is asked about before anything changes, and if you say no the installed version stays; a permission the new version no longer asks for is no longer granted. It asks you to confirm when the new version may not be the same plugin: it comes from another folder, file or address (another release of the same GitHub repository does not count), or names another author or repository; also when its version is lower, you edited the installed files, or it is not [signed](#signing) with the key the installed one is.
 
-The replaced version is kept whole, your own files in its folder included, one for each plugin, and `rollback` swaps it with the installed one; twice brings you back. Files are moved, not deleted, so an update that fails, as when another program holds the folder, leaves the installed version as it was. A plugin folder that is a link is neither updated nor rolled back. Stored values are not rolled back, so a version should still read what a later one wrote. `uninstall` removes the kept version too.
+The replaced version is kept whole, your own files in its folder included, one for each plugin, and `rollback` swaps it with the installed one; twice brings you back. Files are moved, not deleted, so an update that fails, as when another program holds the folder, leaves the installed version as it was. A plugin folder that is a link is neither updated nor rolled back. Between versions of the same plugin, stored values are not rolled back, so a version should still read what a later one wrote. `uninstall` removes the kept version too.
+
+#### What counts as the same plugin
+
+A name does not make two plugins one, since whoever writes a plugin chooses it. Dexcord takes a new one for the installed one, or for the one uninstalled before, when it is [signed](#signing) with the same key or, where that one was not signed, comes from the same place: the same folder, file or address, or another release of the same GitHub repository. Manifest texts, such as the author, prove nothing.
+
+- `update` asks whether a version that may be another plugin is the same one. Unless you say yes, it gets none of the settings, stored data and permissions of the one it replaces, and no place in the order; it asks for permissions as a new plugin does. `rollback` then gives the replaced version its own back.
+- `uninstall` keeps settings. `install` gives them to the same plugin alone.
+- What is not handed over is moved to `plugin-set-aside/<name>/` in the data directory, and `dexcli` says where. Uninstalling the plugin of that name deletes it.
 
 #### Order of plugins
 

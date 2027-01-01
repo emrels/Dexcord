@@ -89,6 +89,8 @@ mod plugin_budget;
 #[cfg(test)]
 mod plugin_download;
 #[cfg(test)]
+mod plugin_identity;
+#[cfg(test)]
 mod plugin_order;
 #[cfg(test)]
 mod plugin_package;
