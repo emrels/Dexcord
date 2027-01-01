@@ -23,7 +23,7 @@ pub(crate) async fn check(_discord_path: Option<PathBuf>, _config: &DexConfig) -
 pub(crate) async fn status(config: &DexConfig) -> DexResult<()> {
     println!("Dexcord Status");
     println!("==============");
-    println!("Version: 0.1.0");
+    println!("Version: {}", env!("CARGO_PKG_VERSION"));
     println!("Config:  {}", dexcore::config_dir().display());
     println!("Data:    {}", dexcore::data_dir().display());
     println!("Proxy:   {}:{}", config.proxy.bind_addr, config.proxy.port);

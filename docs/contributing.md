@@ -71,7 +71,7 @@ GitHub Actions workflows under `.github/workflows/`. The Windows build jobs of C
 |----------|---------|---------|-------------|
 | `ci.yml` | push/PR to main | windows-latest, ubuntu-latest | Quality gate (fmt, clippy, build, test) + Dependency audit (cargo-deny) + Plugin Wasm checks |
 | `coverage.yml` | push/PR to main, manual | windows-latest | Code coverage via `cargo-llvm-cov` on `dev/` workspace; uploads to Codecov and as artifact |
-| `release.yml` | manual (`workflow_dispatch`) | windows-latest | Semantic version release: bumps versions, tags, builds artifacts, generates changelog, creates GitHub Release |
+| `release.yml` | manual (`workflow_dispatch`) | windows-latest | Semantic version release: bumps versions, tags, builds the download, creates GitHub Release with notes |
 
 **CI (`ci.yml`)** runs the same formatting, Clippy, build, and test commands as `dev/check.ps1` on `windows-latest`, type-checks the plugin API types, their examples and the JavaScript plugins with TypeScript (`tsc -p crates/dexplugin/api`), and has two additional jobs:
 
@@ -82,11 +82,18 @@ GitHub Actions workflows under `.github/workflows/`. The Windows build jobs of C
 
 **Release (`release.yml`)** is manually triggered with a version input (semver, e.g., `0.1.0`, `1.0.0-rc.1`). It:
 1. Runs the full quality gate
-2. Updates version in `Cargo.toml` and all plugin `Cargo.toml` files
+2. Sets the version with `dev/set-version.ps1`: the workspace, what its crates require of each other, every plugin's crate and the lock files (a `dexcord-plugin.toml` keeps its own version)
 3. Commits and tags `v<version>`
-4. Builds release artifacts (`dexcli.exe`), packaged as `dexcord-v<version>-windows-x64.exe`
-5. Looks up the previous tag and generates a changelog from that tag onwards
-6. Creates GitHub Release with artifacts and changelog
+4. Builds the script engine, then the download with `dev/package.ps1`
+5. Pushes the commit and the tag to `main`, both or neither
+6. Creates a GitHub Release with the download and GitHub's notes of the merged pull requests; a version with a `-` is a prerelease
+
+The download, `dexcord-v<version>-windows-x64.zip`, holds `dexcli.exe`, `dexhost.dll`, `dexjs.wasm`, the license, the example plugin and a `START-HERE.txt`. Its programs carry the C runtime, so they need nothing installed. To build and try one locally (it goes to `target/package/`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File dev/build-js.ps1
+powershell -ExecutionPolicy Bypass -File dev/package.ps1 -Version 0.1.0
+```
 
 `dev/check.ps1` omits dependency audit, Wasm checks, the plugin API type check, and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`, Node.js) not in the default toolchain. Run equivalent checks locally when changing dependencies or plugins: The type check is `npx -p typescript@5.9.3 tsc -p crates/dexplugin/api`.
 
