@@ -101,6 +101,8 @@ mod plugin_signature;
 #[cfg(test)]
 mod plugin_update;
 #[cfg(test)]
+mod script_block;
+#[cfg(test)]
 mod script_plugins;
 #[cfg(test)]
 mod script_stop;

@@ -1,6 +1,7 @@
 //! Plugin settings management.
 
 mod schema;
+mod typed;
 
 use crate::manifest::PluginManifest;
 use dexcore::{DexError, DexResult};
@@ -10,6 +11,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub use schema::validate_against_schema;
+pub(crate) use typed::typed_settings;
 
 /// Settings for a single plugin.
 #[derive(Debug, Clone, Serialize, Deserialize)]

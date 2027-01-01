@@ -4,7 +4,7 @@ use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
 use super::{GATEWAY_MESSAGE_EXPORT, REST_REQUEST_EXPORT, REST_RESPONSE_EXPORT, UI_EVENT_EXPORT};
 use crate::script::{
-    keeps, refused_keep, verdict, without_kept, GatewayEvent, SendDraft, SendVerdict,
+    keeps, refused_keep, verdict, without_kept, Blockable, GatewayEvent, SendDraft, SendVerdict,
 };
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
@@ -87,6 +87,14 @@ impl PluginInstance {
             }
         }
         Ok(kept)
+    }
+
+    /// Whether this is a script that keeps Discord from sending `what`. That
+    /// takes no call, so it holds while the plugin waits for its share of time.
+    pub fn blocks(&self, what: Blockable) -> bool {
+        self.failures < MAX_FAILURES
+            && !self.stopped
+            && (self.store.data().script.as_ref()).is_some_and(|script| script.blocks(what))
     }
 
     /// Whether this is a script that is asked about messages being sent.

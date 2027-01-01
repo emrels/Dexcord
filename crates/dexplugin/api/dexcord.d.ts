@@ -45,6 +45,8 @@
 // | `messages`      | Both of the next two                                     |
 // | `messages.read` | Read all your messages, direct ones too                  |
 // | `messages.keep` | Keep deleted messages on screen; with `messages.read`    |
+// | `block`         | Stop Discord from showing others that you are typing,    |
+// |                 | and from uploading usage statistics                      |
 // | `outgoing`      | Read, change or stop messages before you send them. It   |
 // |                 | can put what it has seen into them, so others could      |
 // |                 | receive it                                               |
@@ -87,6 +89,15 @@ export interface Dexcord {
   style(target: Target, style: Style): Subscription;
 
   /**
+   * Keep Discord from sending something it sends on its own, until removed or
+   * the plugin stops. Nothing of it leaves the computer, and Discord is told
+   * that it arrived. It stays blocked while any plugin blocks it. A plugin has
+   * at most 16 blocks at once, and is not told what was stopped.
+   * Permission: `block`.
+   */
+  block(what: Blockable): Subscription;
+
+  /**
    * Run `run` once, `ms` milliseconds from now: from 1000 (a second) to
    * 86400000 (a day), anything else throws. A plugin has at most 16 timers at
    * once. Timers that fall due together run in one call, which shares one
@@ -115,6 +126,14 @@ export interface Dexcord {
   readonly storage: Storage;
   readonly log: Log;
 }
+
+/**
+ * What `dx.block` stops. `typing`: that the user is typing, which others see.
+ * `analytics`: the usage statistics Discord uploads. What it reports over its
+ * Gateway connection, such as session time, is not among them, nor are its
+ * crash reports: `dexcli launch` turns those off itself.
+ */
+export type Blockable = "typing" | "analytics";
 
 /** Undoes what created it. Stopping the plugin removes everything anyway. */
 export interface Subscription {
@@ -367,6 +386,7 @@ export type PermissionName =
   | "messages.read"
   | "messages.keep"
   | "outgoing"
+  | "block"
   | "storage";
 
 export interface Settings {

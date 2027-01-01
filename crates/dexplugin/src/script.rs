@@ -4,22 +4,23 @@
 //! A script never sees a Gateway frame. Dexcord reads the frame, gives the
 //! script the fields of the event, and applies the answer itself.
 
+mod blocks;
 mod events;
 pub(crate) mod messages;
 mod timers;
 
 use crate::api::{self, Source};
 use crate::capability::Permission;
-use crate::manifest::PluginManifest;
 use crate::permission::{self, PERMISSIONS};
-use crate::settings::validate_against_schema;
 use crate::storage::Storage;
 use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, SlotPlace, StyleRule, Target};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use timers::Timers;
 
+pub use blocks::Blockable;
+use blocks::Blocks;
 pub use events::without_kept;
 pub(crate) use events::GatewayEvent;
 pub(crate) use messages::{keeps, refused_keep, verdict};
@@ -54,6 +55,8 @@ pub(crate) struct Script {
     /// What it has in Discord's rows, by the number of each slot.
     slots: BTreeMap<u64, Slot>,
     menu: Option<Popup>,
+    /// What it keeps Discord from sending.
+    blocks: Blocks,
     pub(crate) timers: Timers,
 }
 
@@ -88,6 +91,10 @@ enum Request {
     },
     #[serde(rename = "ui.menu.close")]
     MenuClose {},
+    #[serde(rename = "block.add")]
+    BlockAdd { id: u64, what: Blockable },
+    #[serde(rename = "block.remove")]
+    BlockRemove { id: u64 },
     #[serde(rename = "timer.set")]
     TimerSet {
         id: u64,
@@ -157,6 +164,7 @@ impl Script {
             rules: BTreeMap::new(),
             slots: BTreeMap::new(),
             menu: None,
+            blocks: Blocks::default(),
             timers: Timers::default(),
         }
     }
@@ -190,6 +198,11 @@ impl Script {
             api::event_named(name)
                 .is_some_and(|event| matches!(event.source, Source::Gateway { .. }))
         })
+    }
+
+    /// Whether it keeps Discord from sending `what`.
+    pub(crate) fn blocks(&self, what: Blockable) -> bool {
+        self.blocks.hold(what)
     }
 
     /// Whether it has anything that can be pressed or closed.
@@ -308,6 +321,14 @@ impl Script {
                 self.menu = None;
                 Ok(Effect::Show(self.scene()))
             }
+            Request::BlockAdd { id, what } => {
+                self.blocks.add(id, what)?;
+                Ok(Effect::None)
+            }
+            Request::BlockRemove { id } => {
+                self.blocks.remove(id);
+                Ok(Effect::None)
+            }
             Request::TimerSet { id, ms, repeat } => {
                 self.timers.add(id, ms, repeat)?;
                 Ok(Effect::None)
@@ -361,32 +382,4 @@ impl Script {
             ..Scene::default()
         }
     }
-}
-
-/// The declared settings of a script plugin with the values in `stored`, which
-/// holds them as text; one that is missing or not of its type has its default.
-pub(crate) fn typed_settings(
-    manifest: &PluginManifest,
-    stored: &HashMap<String, String>,
-) -> Map<String, Value> {
-    let properties = manifest
-        .settings_schema
-        .as_ref()
-        .and_then(|schema| schema["properties"].as_object());
-    let value = |key: &str, property: &Value| {
-        let stored = stored
-            .get(key)
-            .and_then(|text| match property["type"].as_str() {
-                Some("string") => Some(json!(text)),
-                _ => serde_json::from_str(text).ok(),
-            });
-        stored
-            .filter(|value| validate_against_schema(property, value).is_ok())
-            .unwrap_or_else(|| property["default"].clone())
-    };
-    properties
-        .into_iter()
-        .flatten()
-        .map(|(key, property)| (key.clone(), value(key, property)))
-        .collect()
 }

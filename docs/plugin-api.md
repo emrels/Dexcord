@@ -59,6 +59,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 |--------|------------|-------|
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep` (without it, it throws and Dexcord logs that); it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
+| `dx.block("typing" \| "analytics")` | `block` | Keep Discord from sending it. See [Blocking](#blocking) |
 | `dx.on("stop", handler)` | none | Just before the plugin is switched off or restarted. See [Stopping](#stopping) |
 | `dx.style(target, {hidden, background})` | `appearance` | See [Style rules](#style-rules) for what they do; the newest 256 per plugin are kept |
 | `dx.ui.slot("titleBar" \| "composer", render)` | `interface` | Buttons and text after the title bar's arrows, or after the message box's own buttons. See below |
@@ -83,6 +84,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
 | `appearance` | low | change how Discord looks |
 | `interface` | low | add its own buttons and menus |
+| `block` | low | stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `storage` | low | keep data on this computer |
 
 Two combinations are warned of: `storage` with `messages.read` or `outgoing` (it could keep copies of messages), and `appearance` with `interface` (it could imitate Discord's warnings).
@@ -153,6 +155,24 @@ dx.storage.delete("old");
 ```
 
 `get` returns `undefined` for a name that was never set. A name is at most 128 bytes, all of a plugin's names and values together at most 256 KiB, and one value must fit in a request of 64 KiB; `set` throws past any of these, or for a value JSON cannot hold. A value comes back as JSON gives it: the names in an object in alphabetical order, and half of a split character (as of an emoji cut by `slice`) as `\uFFFD`. A large value is costly to write: 60 KiB takes about a sixth of the instruction budget of a call, so keep values small or spread over several events. The values are in `storage.json` in the plugin's folder under the data directory, as plain text, written after each call of the plugin that changed them; `dexcli plugin update` and `rollback` leave them, and `dexcli plugin uninstall` deletes them with the folder. If the file cannot be written, Dexcord's log says so and the values last until Dexcord closes. A file that cannot be parsed is renamed to `storage.json.bak` and the plugin starts empty. A plugin that has `storage` together with `messages.read` or `outgoing` could keep copies of messages: `dexcli plugin install` and `info` warn of that, Dexcord cannot prevent it, so install such a plugin only if you trust its code. When such a plugin fails to start, the log does not say why, as the reason may hold a stored message; `dexcli plugin check` says it, as it gives the plugin no message and empty storage.
+
+#### Blocking
+
+```js
+export default (dx) => {
+  const typing = dx.block("typing");
+  dx.setTimeout(() => typing.remove(), 3_600_000);
+};
+```
+
+| Name | What is not sent |
+|------|------------------|
+| `typing` | That you are typing, which others see (`POST` to a channel's `typing`) |
+| `analytics` | The usage statistics Discord uploads (`POST` to `/science` and `/metrics`) |
+
+Dexcord answers such a request itself with an empty `204`, and nothing of it leaves the computer. It stays blocked while any running plugin blocks it, also while that plugin is over its share of time, and until `remove()` or the plugin stops; one left stopped after failures blocks nothing. The plugin is not told what was stopped, and no other plugin sees the request. A plugin has at most 16 blocks at once, and any other name throws.
+
+No upload to `/metrics` has been seen from Phoenix yet. What Discord reports over its Gateway connection, such as the time a session was in use, is not part of `analytics`. Neither are crash reports: they go to another host, which Dexcord does not open, and `dexcli launch` turns them off unless `privacy.block_crash_reports` is `false`.
 
 #### Timers
 

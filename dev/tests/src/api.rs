@@ -79,6 +79,8 @@ const MEMBERS: &[(&str, &str, &str, &str)] = &[
     ("ui.remove", "Interface", "slot(", "`dx.ui.slot("),
     ("ui.menu", "Interface", "menu(", "`dx.ui.menu("),
     ("ui.menu.close", "Interface", "menu(", "`dx.ui.menu("),
+    ("block.add", "Dexcord", "block(", "`dx.block("),
+    ("block.remove", "Dexcord", "block(", "`dx.block("),
     ("timer.set", "Dexcord", "setTimeout(", "`dx.setTimeout("),
     ("timer.clear", "Dexcord", "setInterval(", "`dx.setInterval("),
     (

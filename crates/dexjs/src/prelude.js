@@ -20,6 +20,7 @@
 
   const handlers = new Map();
   let lastRule = 0;
+  let lastBlock = 0;
   // The buttons of each slot, by the number each button was given.
   const slots = new Map();
   let lastSlot = 0;
@@ -270,6 +271,15 @@
       return {
         remove() {
           ask("style.remove", { id });
+        },
+      };
+    },
+    block(what) {
+      const id = ++lastBlock;
+      ask("block.add", { id, what: String(what) });
+      return {
+        remove() {
+          ask("block.remove", { id });
         },
       };
     },

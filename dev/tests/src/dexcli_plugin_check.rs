@@ -25,7 +25,7 @@ fn fitting(checked: &Checked) -> bool {
 
 #[test]
 fn what_code_uses_is_read_from_it_but_not_from_its_comments() {
-    use Permission::{Appearance, Interface, MessagesKeep, MessagesRead, Outgoing, Storage};
+    use Permission::{Appearance, Block, Interface, MessagesKeep, MessagesRead, Outgoing, Storage};
     for (code, used) in [
         (
             r#"dx.on("messageDelete", (e) => e.keep());"#,
@@ -37,6 +37,7 @@ fn what_code_uses_is_read_from_it_but_not_from_its_comments() {
         ),
         ("const { ui } = dx; ui.menu(press, render)", vec![Interface]),
         (r#"const a = "https://x"; dx.style(t, s)"#, vec![Appearance]),
+        (r#"dx.block("typing")"#, vec![Block]),
         ("const p = /[/*]/; dx.style(t, s)", vec![Appearance]),
         (
             "// dx.style(t, s)\n/* e.keep()\n \"messageSend\" */ f()",

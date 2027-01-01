@@ -1,8 +1,10 @@
 //! A message the user is sending or editing, as it sits in the REST request,
-//! and the answer Discord is given when a plugin stops it.
+//! the requests Discord sends on its own that a plugin may block, and the
+//! answers Discord is given for what is stopped.
 
 use crate::intercept::{RestRequest, RestResponse};
-use dexplugin::runtime::{SendAttachment, SendChanges, SendDraft};
+use crate::plugin_view::is_api;
+use dexplugin::runtime::{Blockable, SendAttachment, SendChanges, SendDraft};
 use http::{HeaderMap, HeaderValue};
 use serde_json::{json, Value};
 
@@ -160,5 +162,30 @@ pub(crate) fn stopped() -> RestResponse {
         reason: "Bad Request".to_string(),
         headers,
         body: br#"{"code":0,"message":"A Dexcord plugin stopped this message"}"#.to_vec(),
+    }
+}
+
+/// What `req` sends, if a plugin may block it.
+pub(crate) fn blockable(req: &RestRequest) -> Option<Blockable> {
+    if !is_api(req) || !req.method.eq_ignore_ascii_case("POST") {
+        return None;
+    }
+    let path = req.uri.split('?').next()?;
+    let mut parts = path.strip_prefix("/api/")?.split('/');
+    let _version = parts.next()?;
+    match parts.collect::<Vec<_>>().as_slice() {
+        ["channels", _, "typing"] => Some(Blockable::Typing),
+        ["science" | "metrics", ..] => Some(Blockable::Analytics),
+        _ => None,
+    }
+}
+
+/// What Discord is told of a blocked request: that it arrived.
+pub(crate) fn blocked() -> RestResponse {
+    RestResponse {
+        status: 204,
+        reason: "No Content".to_string(),
+        headers: HeaderMap::new(),
+        body: Vec::new(),
     }
 }

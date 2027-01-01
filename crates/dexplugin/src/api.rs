@@ -137,6 +137,8 @@ pub const REQUESTS: &[Request] = &[
     needs("ui.remove", Permission::Interface),
     needs("ui.menu", Permission::Interface),
     needs("ui.menu.close", Permission::Interface),
+    needs("block.add", Permission::Block),
+    needs("block.remove", Permission::Block),
     free("timer.set"),
     free("timer.clear"),
     free("permissions.has"),

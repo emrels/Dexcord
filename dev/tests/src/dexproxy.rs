@@ -29,17 +29,17 @@ use tokio_rustls::client::TlsStream;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 use tokio_tungstenite::tungstenite::Message;
 
-const TEST_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const TEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Proxy instance bound to an ephemeral port with a throwaway CA.
-struct TestProxy {
+pub(crate) struct TestProxy {
     addr: SocketAddr,
     ca: CertificateDer<'static>,
     _data_dir: TempDir,
 }
 
 impl TestProxy {
-    async fn start(
+    pub(crate) async fn start(
         interceptor: Arc<dyn ProxyInterceptor>,
         extra_roots: Vec<CertificateDer<'static>>,
         overrides: HashMap<String, SocketAddr>,
@@ -107,7 +107,7 @@ impl TestProxy {
         tcp
     }
 
-    async fn connect_tls(&self, authority: &str, host: &str) -> TlsStream<TcpStream> {
+    pub(crate) async fn connect_tls(&self, authority: &str, host: &str) -> TlsStream<TcpStream> {
         let tcp = self.connect_tcp(authority).await;
         let mut roots = RootCertStore::empty();
         roots.add(self.ca.clone()).expect("trust proxy CA");
@@ -227,7 +227,7 @@ async fn read_http_head<S: AsyncReadExt + Unpin>(stream: &mut S) -> std::io::Res
 }
 
 /// Read a complete HTTP/1.1 response (headers + Content-Length body).
-async fn read_http_response<S: AsyncReadExt + Unpin>(stream: &mut S) -> (u16, String) {
+pub(crate) async fn read_http_response<S: AsyncReadExt + Unpin>(stream: &mut S) -> (u16, String) {
     let head = read_http_head(stream).await.expect("response head");
     let status = head
         .lines()
@@ -424,7 +424,7 @@ fn host_override(host: &str, addr: SocketAddr) -> HashMap<String, SocketAddr> {
     HashMap::from([(format!("{host}:443"), addr)])
 }
 
-fn discord_override(addr: SocketAddr) -> HashMap<String, SocketAddr> {
+pub(crate) fn discord_override(addr: SocketAddr) -> HashMap<String, SocketAddr> {
     host_override("discord.com", addr)
 }
 

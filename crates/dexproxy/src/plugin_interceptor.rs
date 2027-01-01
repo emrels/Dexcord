@@ -38,7 +38,7 @@ struct Slot {
     scene: SharedScene,
     /// Whether it may see Gateway messages.
     reads_gateway: bool,
-    /// Whether it may see REST requests and answers.
+    /// Whether REST requests concern it: it may see or block some.
     reads_rest: bool,
     /// What it was started from; `None` for one handed in as an instance.
     origin: Option<Arc<Origin>>,

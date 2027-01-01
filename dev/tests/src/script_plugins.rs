@@ -7,7 +7,9 @@ use dexcore::scene::{Popup, PopupNode, SlotItem, SlotPlace};
 use dexplugin::capability::{Capability, Permission};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{resolve_code_path, LoadedPlugin, PluginManifest};
-use dexplugin::runtime::{PluginInstance, PluginRuntime, RuntimeOptions, GATEWAY_MESSAGE_EXPORT};
+use dexplugin::runtime::{
+    Blockable, PluginInstance, PluginRuntime, RuntimeOptions, GATEWAY_MESSAGE_EXPORT,
+};
 use dexplugin::storage::PluginStorages;
 use dexproxy::{PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction};
 
@@ -1357,16 +1359,23 @@ async fn script_examples_of_the_api_definition_run() {
     let rewrite = include_str!("../../../crates/dexplugin/api/examples/rewrite-outgoing.ts");
     let settings = "[settings.from]\ntype = \"string\"\ndefault = \"cat\"\n\
                     [settings.to]\ntype = \"string\"\ndefault = \"dog\"\n";
-    let mut manifest = manifest(r#""outgoing""#, settings).unwrap();
-    manifest.main = Some("main.ts".to_string());
+    let mut rewriting = manifest(r#""outgoing""#, settings).unwrap();
+    rewriting.main = Some("main.ts".to_string());
     let mut interceptor = PluginProxyInterceptor::new();
-    interceptor.add_plugin(run(manifest, rewrite).await.unwrap());
+    interceptor.add_plugin(run(rewriting, rewrite).await.unwrap());
     let request = send("POST", CHANNEL, r#"{"content":"a cat"}"#);
     let RestRequestAction::Modify(out) = interceptor.on_rest_request(request).await else {
         panic!("the message is rewritten");
     };
     let body: serde_json::Value = serde_json::from_slice(&out.body).unwrap();
     assert_eq!(body["content"], "a dog");
+
+    let quiet = include_str!("../../../crates/dexplugin/api/examples/quiet.ts");
+    let setting = "[settings.typing]\ntype = \"boolean\"\ndefault = true\n";
+    let mut quiet_manifest = manifest(r#""block""#, setting).unwrap();
+    quiet_manifest.main = Some("main.ts".to_string());
+    let plugin = run(quiet_manifest, quiet).await.unwrap();
+    assert!(plugin.blocks(Blockable::Typing) && plugin.blocks(Blockable::Analytics));
 
     let menu = include_str!("../../../crates/dexplugin/api/examples/title-bar-menu.ts");
     let mut plugin = start_typed(r#""interface", "appearance""#, menu)

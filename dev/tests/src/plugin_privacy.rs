@@ -13,7 +13,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 /// A component with one export taking `params` strings, whose core function is
 /// `body`. `data` is placed at address 1024.
-fn component(export: &str, params: &[&str], data: &str, body: &str) -> String {
+pub(crate) fn component(export: &str, params: &[&str], data: &str, body: &str) -> String {
     let data = data.replace('\\', "\\\\").replace('"', "\\\"");
     let core_params = "i32 ".repeat(params.len() * 2);
     let params: String = params
@@ -81,7 +81,7 @@ fn tilde_probe(export: &str, reply: &str) -> String {
     component(export, &["json"], reply, &body)
 }
 
-async fn interceptor(capability: Capability, wat: &str) -> PluginProxyInterceptor {
+pub(crate) async fn interceptor(capability: Capability, wat: &str) -> PluginProxyInterceptor {
     let plugin = LoadedPlugin {
         manifest: PluginManifest {
             name: "probe".into(),
@@ -148,7 +148,7 @@ async fn sent(interceptor: &PluginProxyInterceptor, request: RestRequest) -> Res
     }
 }
 
-const SEEN: &str = r#"{"headers":{"x-saw":"1"},"body":""}"#;
+pub(crate) const SEEN: &str = r#"{"headers":{"x-saw":"1"},"body":""}"#;
 
 #[tokio::test]
 async fn credential_headers_do_not_reach_a_plugin() {
