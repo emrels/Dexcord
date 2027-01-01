@@ -1,5 +1,5 @@
-//! How the menu opens: the title bar button stretches downward, and the end
-//! that hangs below the title bar swells into the panel. The button keeps its
+//! How the menu opens: the title bar button stretches downward, and what hangs
+//! below the title bar swells into the panel as it goes. The button keeps its
 //! width; a neck of it joins the two.
 
 use super::layout::NECK;
@@ -12,19 +12,16 @@ use super::text::TextPainter;
 const BUTTON_RADIUS: f32 = 7.0;
 const BOX_RADIUS: f32 = 14.0;
 /// Stiffness and damping of the springs. Opening runs a little past the panel
-/// and settles; closing goes straight back, the width ahead of the height.
+/// and settles; closing goes straight back, both ways together.
 const STRETCH: (f32, f32) = (24.0, 0.72);
 const SWELL: (f32, f32) = (26.0, 0.74);
-const NARROW: (f32, f32) = (36.0, 1.0);
-const RETRACT: (f32, f32) = (26.0, 1.0);
-/// Seconds the button only stretches before its end begins to swell.
-const STRETCHING: f32 = 0.09;
+const SHRINK: (f32, f32) = (30.0, 1.0);
 /// Seconds the contents take to arrive, and how much faster they leave.
-pub(super) const ARRIVAL: f32 = 0.54;
+pub(super) const ARRIVAL: f32 = 0.48;
 const LEAVING: f32 = 6.0;
 /// When the first part of the contents sets off, how long after it the next
 /// one does, and how long each takes.
-const FIRST: f32 = 0.16;
+const FIRST: f32 = 0.09;
 const NEXT: f32 = 0.026;
 const RISE: f32 = 0.14;
 const LABEL: &str = "Dexcord";
@@ -76,18 +73,12 @@ impl Menu {
         let before = self.age;
         let pace = if self.opened { 1.0 } else { -LEAVING };
         self.age = (self.age + dt * pace).clamp(0.0, ARRIVAL);
-        let (tall, wide) = if self.opened {
-            let swell = f32::from(u8::from(self.age >= STRETCHING));
-            (
-                self.tall.step(dt, 1.0, STRETCH),
-                self.wide.step(dt, swell, SWELL),
-            )
-        } else {
-            (
-                self.tall.step(dt, 0.0, RETRACT),
-                self.wide.step(dt, 0.0, NARROW),
-            )
+        let (target, stretch, swell) = match self.opened {
+            true => (1.0, STRETCH, SWELL),
+            false => (0.0, SHRINK, SHRINK),
         };
+        let tall = self.tall.step(dt, target, stretch);
+        let wide = self.wide.step(dt, target, swell);
         tall || wide || self.age != before
     }
 

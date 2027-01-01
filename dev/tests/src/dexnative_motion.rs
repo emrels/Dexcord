@@ -1,4 +1,4 @@
-//! How the menu opens: its button stretches downward, and the end swells.
+//! How the menu opens: its button stretches downward and swells as it goes.
 
 use crate::dexnative_menu::{menu, menu_of, open, paint, painter, plugin, run, HEIGHT, WIDTH};
 use dexnative::ui::menu::Menu;
@@ -44,7 +44,7 @@ fn bottom(menu: &Menu) -> f32 {
 }
 
 #[test]
-fn the_button_stretches_down_before_it_swells() {
+fn the_button_stretches_down_and_swells_at_once() {
     let mut menu = menu();
     let button = menu.button_rect();
     let (stem, body) = menu.shape();
@@ -52,12 +52,12 @@ fn the_button_stretches_down_before_it_swells() {
     assert_eq!(body.h, 0.0);
     press_button(&mut menu);
 
-    run(&mut menu, 0.05);
+    run(&mut menu, 0.035);
     let (stem, body) = menu.shape();
-    // Longer, and no wider than it was.
+    // The button keeps its width while what hangs from it already spreads.
     assert_eq!((stem.x, stem.y, stem.w), (button.x, button.y, button.w));
-    assert!(bottom(&menu) > button.y + button.h + 40.0, "{body:?}");
-    assert_eq!((body.x, body.w), (button.x, button.w));
+    assert!(bottom(&menu) > button.y + button.h + 20.0, "{body:?}");
+    assert!(body.x < button.x && body.w > button.w + 30.0, "{body:?}");
 
     run(&mut menu, 1.0);
     let (stem, body) = menu.shape();
