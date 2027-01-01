@@ -22,6 +22,8 @@ export const refused = (dx: Dexcord) => {
   }));
   // @ts-expect-error no panel of the user yet
   dx.ui.slot("userPanel", () => null);
+  // @ts-expect-error not a thing that can be blocked
+  dx.block("/api/v9/science");
   // @ts-expect-error no network yet
   dx.fetch("https://example.com");
   // @ts-expect-error what the manifest says is read only

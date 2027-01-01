@@ -42,10 +42,15 @@ const PRIVATE_PATHS: [&str; 10] = [
     "updates",
 ];
 
+/// Whether `req` goes to a host that serves the API.
+pub(crate) fn is_api(req: &RestRequest) -> bool {
+    let host = req.host.split(':').next().unwrap_or_default();
+    API_HOSTS.iter().any(|api| host.eq_ignore_ascii_case(api))
+}
+
 /// Whether this request and its answer are kept from plugins altogether.
 pub(crate) fn is_private(req: &RestRequest) -> bool {
-    let host = req.host.split(':').next().unwrap_or_default();
-    if !API_HOSTS.iter().any(|api| host.eq_ignore_ascii_case(api)) {
+    if !is_api(req) {
         return true;
     }
     let path = req.uri.split('?').next().unwrap_or_default();

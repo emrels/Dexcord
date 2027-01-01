@@ -20,6 +20,9 @@ pub enum Permission {
     MessagesKeep,
     #[serde(rename = "outgoing")]
     Outgoing,
+    /// Keeping Discord from sending some of what it sends on its own.
+    #[serde(rename = "block")]
+    Block,
     #[serde(rename = "storage")]
     Storage,
     #[serde(rename = "network")]
@@ -88,6 +91,13 @@ pub const PERMISSIONS: &[Entry] = &[
         risk: RiskLevel::Low,
         tells: "add its own buttons and menus",
         capability: Some(Capability::Ui),
+    },
+    Entry {
+        permission: Permission::Block,
+        name: "block",
+        risk: RiskLevel::Low,
+        tells: "stop Discord from showing others that you are typing, and from sending its usage statistics",
+        capability: Some(Capability::Rest),
     },
     Entry {
         permission: Permission::Storage,

@@ -6,9 +6,10 @@ use crate::api::EVENTS;
 use crate::permission::{Permission, PERMISSIONS};
 
 /// What calls a member that needs a permission; events are told by their names.
-const CALLS: [(&str, Permission); 7] = [
+const CALLS: [(&str, Permission); 8] = [
     (".keep(", Permission::MessagesKeep),
     (".style(", Permission::Appearance),
+    (".block(", Permission::Block),
     ("ui.slot(", Permission::Interface),
     ("ui.menu(", Permission::Interface),
     ("storage.get(", Permission::Storage),

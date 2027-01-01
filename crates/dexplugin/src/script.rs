@@ -4,6 +4,7 @@
 //! A script never sees a Gateway frame. Dexcord reads the frame, gives the
 //! script the fields of the event, and applies the answer itself.
 
+mod blocks;
 mod events;
 pub(crate) mod messages;
 mod timers;
@@ -20,6 +21,8 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use timers::Timers;
 
+pub use blocks::Blockable;
+use blocks::Blocks;
 pub use events::without_kept;
 pub(crate) use events::GatewayEvent;
 pub(crate) use messages::{keeps, refused_keep, verdict};
@@ -54,6 +57,8 @@ pub(crate) struct Script {
     /// What it has in Discord's rows, by the number of each slot.
     slots: BTreeMap<u64, Slot>,
     menu: Option<Popup>,
+    /// What it keeps Discord from sending.
+    blocks: Blocks,
     pub(crate) timers: Timers,
 }
 
@@ -88,6 +93,10 @@ enum Request {
     },
     #[serde(rename = "ui.menu.close")]
     MenuClose {},
+    #[serde(rename = "block.add")]
+    BlockAdd { id: u64, what: Blockable },
+    #[serde(rename = "block.remove")]
+    BlockRemove { id: u64 },
     #[serde(rename = "timer.set")]
     TimerSet {
         id: u64,
@@ -157,6 +166,7 @@ impl Script {
             rules: BTreeMap::new(),
             slots: BTreeMap::new(),
             menu: None,
+            blocks: Blocks::default(),
             timers: Timers::default(),
         }
     }
@@ -190,6 +200,11 @@ impl Script {
             api::event_named(name)
                 .is_some_and(|event| matches!(event.source, Source::Gateway { .. }))
         })
+    }
+
+    /// Whether it keeps Discord from sending `what`.
+    pub(crate) fn blocks(&self, what: Blockable) -> bool {
+        self.blocks.hold(what)
     }
 
     /// Whether it has anything that can be pressed or closed.
@@ -307,6 +322,14 @@ impl Script {
             Request::MenuClose {} => {
                 self.menu = None;
                 Ok(Effect::Show(self.scene()))
+            }
+            Request::BlockAdd { id, what } => {
+                self.blocks.add(id, what)?;
+                Ok(Effect::None)
+            }
+            Request::BlockRemove { id } => {
+                self.blocks.remove(id);
+                Ok(Effect::None)
             }
             Request::TimerSet { id, ms, repeat } => {
                 self.timers.add(id, ms, repeat)?;

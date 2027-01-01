@@ -153,6 +153,7 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 | `messages.read` | Read all your messages, direct ones too |
 | `messages.keep` | Keep deleted messages on screen, together with `messages.read` |
 | `messages` | Both of the two above |
+| `block` | Stop Discord from showing others that you are typing, and from sending its usage statistics |
 | `outgoing` | Read, change or stop messages before you send them |
 | `storage` | Keep data on your computer |
 
