@@ -291,7 +291,10 @@ async fn the_users_store_is_read() {
     assert!(UserRootStore.trusts(b"not a certificate").is_err());
 
     // One that Windows itself comes with is found.
+    // Started from PowerShell 7, as CI does, it would look for its modules
+    // where that one keeps them and find no `Cert:`.
     let exported = std::process::Command::new("powershell")
+        .env_remove("PSModulePath")
         .args(["-NoProfile", "-Command"])
         .arg(
             "[Convert]::ToBase64String((Get-ChildItem Cert:\\LocalMachine\\Root | \
