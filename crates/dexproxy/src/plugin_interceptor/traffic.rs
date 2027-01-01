@@ -181,7 +181,9 @@ impl ProxyInterceptor for PluginProxyInterceptor {
             // First, so that no plugin is shown what is not sent.
             if let Some(what) = outgoing::blockable(&req) {
                 for plugin in self.instances(|slot| slot.reads_rest).await {
-                    if plugin.lock().await.blocks(what) {
+                    let plugin = plugin.lock().await;
+                    if plugin.blocks(what) {
+                        debug!(plugin = %plugin.manifest_name(), ?what, "Request blocked");
                         return RestRequestAction::Respond(outgoing::blocked());
                     }
                 }
