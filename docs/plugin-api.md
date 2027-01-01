@@ -278,11 +278,11 @@ dexcli plugin keygen my-plugins.key                    # once, outside any plugi
 dexcli plugin pack my-plugin --key my-plugins.key      # the .zip holds dexcord-plugin.sig
 ```
 
-The signature (Ed25519) covers the name and content of every file of the package. Dexcord shows a key by its fingerprint, 16 hexadecimal digits that `keygen` and `check` print; publish it where people can compare it.
+The signature (Ed25519) covers the name and content of every file of the package. Dexcord shows a key by its fingerprint, 16 hexadecimal digits that `keygen` and `pack --key` print, and `check` for a folder that holds a signature; publish it where people can compare it.
 
 - A signature that does not fit the files is refused by `pack`, `install`, `update` and `check`. To change an unpacked signed plugin, sign it again with your own key or delete `dexcord-plugin.sig`.
 - `install` records the key, and `plugin info` and the menu show its fingerprint.
-- `update` asks you to confirm a version signed with another key, or not signed at all, where the installed one is signed. Saying yes records the new key, or none.
+- `update` and `rollback` ask you to confirm a version signed with another key, or not signed at all, where the installed one is signed. Saying yes records the new key, or none.
 - A first version is taken with whatever key it has, and a plugin that gains a signature is not warned of.
 
 The key is a file that is not encrypted: anyone who reads it can sign as you. If it is lost, make another and say so to your users, who will be asked once.

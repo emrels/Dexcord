@@ -14,7 +14,7 @@ pub const SIGNATURE_FILE: &str = "dexcord-plugin.sig";
 /// Put before what is signed, so that a signature of anything else is none of
 /// a plugin.
 const CONTEXT: &[u8] = b"dexcord plugin signature v1\n";
-/// A key or a signature file is far smaller.
+/// Largest key or signature file: both are far smaller.
 const MOST_BYTES: u64 = 4096;
 
 /// What [`SIGNATURE_FILE`] holds, both in hexadecimal.
@@ -48,6 +48,12 @@ pub fn sign(files: &[(String, PathBuf)], key: &Path) -> DexResult<Vec<u8>> {
     toml::to_string(&signature)
         .map(String::into_bytes)
         .map_err(|e| DexError::plugin(format!("Cannot write the signature: {e}")))
+}
+
+/// The [`fingerprint`] of the public half of the signing key at `path`.
+pub fn key_fingerprint(path: &Path) -> DexResult<String> {
+    let pair = read_pair(&read_small(path)?)?;
+    Ok(fingerprint(&hex(pair.public_key().as_ref())))
 }
 
 /// The public key `files` are signed with, in hexadecimal; `None` if none of
@@ -105,7 +111,14 @@ fn read_small(path: &Path) -> DexResult<Vec<u8>> {
     let cannot = |e| DexError::plugin(format!("Cannot read {}: {e}", path.display()));
     let file = std::fs::File::open(path).map_err(cannot)?;
     let mut content = Vec::new();
-    file.take(MOST_BYTES).read_to_end(&mut content)?;
+    file.take(MOST_BYTES + 1).read_to_end(&mut content)?;
+    if content.len() as u64 > MOST_BYTES {
+        return Err(DexError::plugin(format!(
+            "{} is over {} KiB, too large for a key or a signature",
+            path.display(),
+            MOST_BYTES >> 10
+        )));
+    }
     Ok(content)
 }
 

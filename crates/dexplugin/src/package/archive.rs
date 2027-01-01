@@ -34,6 +34,14 @@ pub fn pack(
     let signed = match key {
         Some(key) => {
             files.retain(|(name, _)| name != SIGNATURE_FILE);
+            // A key named like a script or a document would be shared with it.
+            let key_file = std::fs::canonicalize(key).ok();
+            let packed = |path: &PathBuf| std::fs::canonicalize(path).ok() == key_file;
+            if key_file.is_some() && files.iter().any(|(_, path)| packed(path)) {
+                return Err(DexError::plugin(
+                    "The signing key is among the files to be packed: keep it out of the plugin's folder",
+                ));
+            }
             Some(signature::sign(&files, key)?)
         }
         None => {

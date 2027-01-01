@@ -133,6 +133,9 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
         } => {
             let written = pack_plugin(&folder, output.as_deref(), key.as_deref())?;
             println!("Wrote {}", written.display());
+            if let Some(key) = &key {
+                println!("Signed with the key {}", package::key_fingerprint(key)?);
+            }
             println!("SHA-256: {}", file_hash(&written)?);
             Ok(())
         }

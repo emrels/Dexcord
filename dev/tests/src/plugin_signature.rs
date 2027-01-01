@@ -1,7 +1,7 @@
 //! An author's signature: what it covers, and how an update signed otherwise is
 //! told apart.
 
-use dexcli::{install_plugin, pack_plugin, prepare_update};
+use dexcli::{install_plugin, pack_plugin, prepare_rollback, prepare_update};
 use dexplugin::package::{fingerprint, generate_key, SIGNATURE_FILE};
 use dexplugin::record::InstallRecords;
 use std::path::{Path, PathBuf};
@@ -143,6 +143,64 @@ fn a_signature_that_does_not_fit_the_files_is_refused() {
     assert_eq!(signer(data.path()), Some(made));
     let held = std::fs::read_to_string(unpacked.join(SIGNATURE_FILE)).unwrap();
     assert_eq!(held, signature, "packing leaves the folder as it was");
+}
+
+#[test]
+fn going_back_to_a_version_signed_otherwise_is_told_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let (mine, made) = key(dir.path(), "a.key");
+    install_plugin(data.path(), &packed(dir.path(), "1.0.0", None)).unwrap();
+    let signed = packed(dir.path(), "1.1.0", Some(&mine));
+    let update = prepare_update(data.path(), &signed).unwrap().unwrap();
+    update.apply(None).unwrap_or_else(|e| panic!("{e}"));
+
+    let back = prepare_rollback(data.path(), "signed").unwrap();
+    let said = back.warnings().join("\n");
+    assert!(
+        said.contains(&made) && said.contains("is not signed"),
+        "{said}"
+    );
+}
+
+#[test]
+fn what_is_too_large_or_the_key_itself_is_not_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let (path, _) = key(dir.path(), "a.key");
+    let zip = packed(dir.path(), "1.0.0", Some(&path));
+    let unpacked = dir.path().join("unpacked");
+    dexplugin::package::unpack(&zip, &unpacked).unwrap();
+
+    // A signature that fits, with more after it than one may hold.
+    let signature = unpacked.join(SIGNATURE_FILE);
+    let whole = std::fs::read_to_string(&signature).unwrap();
+    std::fs::write(&signature, whole + &"# more\n".repeat(1000)).unwrap();
+    let refused = install_plugin(data.path(), &unpacked).unwrap_err();
+    assert!(refused.to_string().contains("too large"), "{refused}");
+
+    // A key named like a script would go out with the plugin.
+    let folder = source("1.0.0");
+    let inside = folder.path().join("key.ts");
+    std::fs::copy(&path, &inside).unwrap();
+    let out = dir.path().join("no.zip");
+    let refused = pack_plugin(folder.path(), Some(&out), Some(&inside)).unwrap_err();
+    assert!(refused.to_string().contains("signing key"), "{refused}");
+    assert!(!out.exists());
+}
+
+#[test]
+fn an_update_with_a_broken_signature_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let (path, _) = key(dir.path(), "a.key");
+    install_plugin(data.path(), &packed(dir.path(), "1.0.0", Some(&path))).unwrap();
+    let unpacked = dir.path().join("unpacked");
+    dexplugin::package::unpack(&packed(dir.path(), "1.1.0", Some(&path)), &unpacked).unwrap();
+    std::fs::write(unpacked.join("README.md"), "Another.").unwrap();
+
+    let refused = prepare_update(data.path(), &unpacked).err().unwrap();
+    assert!(refused.to_string().contains("does not fit"), "{refused}");
 }
 
 #[tokio::test]

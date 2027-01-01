@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub use archive::{pack, unpack, MAX_ARCHIVE_BYTES, MAX_ENTRIES};
-pub use signature::{fingerprint, generate_key, signer, SIGNATURE_FILE};
+pub use signature::{fingerprint, generate_key, key_fingerprint, signer, SIGNATURE_FILE};
 
 /// What a plugin's folder may say of it beside its code.
 const DOCUMENTS: [&str; 4] = ["README.md", "LICENSE", "LICENSE.md", "LICENSE.txt"];
