@@ -236,9 +236,9 @@ fn palette_loops_and_follows_an_accent() {
     }
 }
 
-/// Writes a timeline of the menu as primitives, 30 frames a second: opening,
-/// a row pointed at, a plugin switched, another theme, a settings page and
-/// closing. `dev/tools/preview.py` turns it into an animation.
+/// Writes a timeline of the menu as primitives, 50 frames a second: the button
+/// pointed at and pressed, a plugin switched, another theme, a settings page
+/// and closing. `dev/tools/preview.py` turns it into an animation.
 #[test]
 #[ignore = "manual preview helper"]
 fn dump_menu_frames() {
@@ -296,7 +296,7 @@ fn dump_menu_frames() {
     let mut text = painter();
 
     let mut bytes = Vec::new();
-    for frame in 0..165u32 {
+    for frame in 0..330u32 {
         let fit = menu.fit();
         let panel = menu.panel_rect();
         let row = |index: f32| {
@@ -311,30 +311,35 @@ fn dump_menu_frames() {
             menu.click(x, y);
         };
         match frame {
-            6 => {
+            12 => {
+                let (x, y) = middle_of_button(&menu);
+                menu.pointer_moved(x, y);
+            }
+            30 => {
                 let at = middle_of_button(&menu);
                 press(&mut menu, at);
             }
-            48 => menu.pointer_moved(row(1.0).0, row(1.0).1),
-            60 => press(&mut menu, row(1.0)),
-            78 => {
+            70 => menu.pointer_moved(row(1.0).0, row(1.0).1),
+            90 => press(&mut menu, row(1.0)),
+            125 => {
                 let at = middle(menu.theme_rect(3));
                 press(&mut menu, at);
             }
-            105 => {
+            180 => {
                 let at = middle(menu.options_rect(3));
                 press(&mut menu, at);
             }
-            123 => {
+            225 => {
                 let at = middle(menu.back_rect());
                 press(&mut menu, at);
             }
-            138 => menu.close(),
+            275 => {
+                let at = middle_of_button(&menu);
+                press(&mut menu, at);
+            }
             _ => {}
         }
-        for _ in 0..2 {
-            menu.tick(1.0 / 60.0);
-        }
+        menu.tick(1.0 / 50.0);
         let quads = paint(&menu, &mut text);
         bytes.extend((quads.len() as u32).to_le_bytes());
         for quad in quads {

@@ -25,18 +25,12 @@ impl Menu {
         let left = area.x + 10.0;
         let configurable = row.plugin.has_page();
         let wide = area.w - if configurable { 110.0 } else { 72.0 };
-        let name = TEXT.fade(alpha);
-        text.draw(
-            &row.plugin.name,
-            (left, area.y + 22.0),
-            14.0,
-            wide,
-            name,
-            out,
-        );
-        let dim = FAINT.fade(alpha);
-        let detail = &row.plugin.description;
-        text.draw(detail, (left, area.y + 40.0), 12.0, wide, dim, out);
+        let name = shortened(&row.plugin.name, 14.0, wide, text);
+        let at = (left, area.y + 22.0);
+        text.draw(&name, at, 14.0, wide, TEXT.fade(alpha), out);
+        let detail = shortened(&row.plugin.description, 12.0, wide, text);
+        let at = (left, area.y + 40.0);
+        text.draw(&detail, at, 12.0, wide, FAINT.fade(alpha), out);
         if configurable {
             self.paint_more(Self::options_in(area), alpha, out);
         }
@@ -79,4 +73,16 @@ impl Menu {
         let knob = Rect::new(x, track.y + 3.0, wide, size);
         out.push(Quad::fill(knob, WHITE.fade(alpha)).rounded(size / 2.0));
     }
+}
+
+/// `line`, ended with dots where it is wider than `most` at `size`.
+fn shortened(line: &str, size: f32, most: f32, text: &TextPainter) -> String {
+    if text.width(line, size) <= most {
+        return line.to_string();
+    }
+    let mut short = line.to_string();
+    while !short.is_empty() && text.width(&format!("{short}..."), size) > most {
+        short.pop();
+    }
+    format!("{}...", short.trim_end())
 }
