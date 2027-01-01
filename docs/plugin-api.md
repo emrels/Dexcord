@@ -198,7 +198,7 @@ The handler is called each time Discord tells others what the user is doing: aft
 - `activities` lists those so far, each with `type`, `name`, `details`, `state`, `startedAt` and `remove()`; `add()` puts up to 4 more: `playing`, `listening`, `watching` or `competing`, with texts of one line and 128 characters. Pictures, buttons and streams cannot be given.
 - The **custom status** is not part of this: Discord keeps it in the account's settings.
 - Everyone who can see the user's activities sees what a plugin adds.
-- A plugin can change the presence on a timer. Discord's terms may count that as automating the account, whatever the user agreed to with Dexcord.
+- A plugin can change the presence on a timer. Discord may see that differently: its terms can count it as automation.
 - **Do not rely on a plugin to keep an activity secret**: when the handler throws, runs out of its budget, or the plugin is over its share of time, others see the presence without its changes. Dexcord asks a handler that ran out of its budget again after 5 seconds.
 - A compiled `gateway` plugin sees and may change what Discord sends after the scripts have, but not what Dexcord sends again itself.
 - Until the first presence after signing in, others see what Discord sent as it signed in, without activities.

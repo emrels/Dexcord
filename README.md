@@ -205,7 +205,7 @@ What was tried on each version is recorded in [docs/phoenix-validation.md](docs/
 ## Constraints (Non-Negotiable)
 
 - **Never** read, store, log, or transmit user tokens, passwords, or message content beyond what a feature strictly needs in memory. **No telemetry.**
-- **No** self-botting, and **nothing happens on the user's account that the user did not switch on**. A plugin runs only once the user accepts what it asks for, stays under their control and can be switched off at any time; within its permissions it may then change what Discord sends for them, also without a press, as on a timer.
+- **No** self-botting or automated actions on the user's account. What a plugin does within its permissions is not one, also when it looks automatic, as a status changing on a timer: it comes of the user's own doing, who accepted the plugin, switched it on and can switch it off at any time.
 - **Do not** commit or redistribute Discord binaries, assets, or decompiled code.
 - **Write our own code.** Other projects may be studied, but check licenses and ask before reusing.
 - A crashing plugin **must not** take down the client where technically possible.

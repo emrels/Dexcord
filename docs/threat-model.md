@@ -12,7 +12,7 @@ Dexcord handles some of the most sensitive data in a Discord session. Assets to 
 - Plugin settings and storage
 - Integrity of the host process (when the native layer is used)
 
-Dexcord's stated constraints (see `README.md`) are non-negotiable: no telemetry, no self-botting, nothing on the account that the user did not switch on, no redistribution of Discord binaries/assets, no logging of tokens/passwords/message content, safe mode must always work, and a crashing plugin must not take down the client.
+Dexcord's stated constraints (see `README.md`) are non-negotiable: no telemetry, no self-botting, no automated actions on the account (what a plugin the user switched on does is the user's doing), no redistribution of Discord binaries/assets, no logging of tokens/passwords/message content, safe mode must always work, and a crashing plugin must not take down the client.
 
 ## Trust Boundaries
 
