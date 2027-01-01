@@ -1,4 +1,4 @@
-//! Plugin proxy interceptor that bridges proxy hooks to WASM plugin exports.
+//! Plugin proxy interceptor that bridges proxy hooks to script plugins.
 
 mod directory;
 mod presence;
@@ -23,8 +23,8 @@ use tracing::{debug, error, warn};
 
 /// Bridge between the proxy layer and the plugin runtime.
 ///
-/// Holds instantiated plugins and forwards interception events to their
-/// exported functions (`on-gateway-message`, `on-rest-request`, `on-rest-response`).
+/// Holds the started plugins and tells them of the events and drafts that the
+/// traffic is made of.
 pub struct PluginProxyInterceptor {
     /// The running plugin instances.
     plugins: RwLock<Vec<Slot>>,
@@ -141,9 +141,8 @@ impl PluginProxyInterceptor {
             .unwrap_or_default()
     }
 
-    /// Instantiate the `plugins` there is something to run for in the proxy,
-    /// without native access, and return an interceptor holding them: every
-    /// script, and components with the `gateway`, `rest` or `ui` capability.
+    /// Start `plugins`, without native access, and return an interceptor
+    /// holding them.
     pub async fn from_plugins(
         plugins: Vec<(LoadedPlugin, HashMap<String, String>)>,
     ) -> DexResult<Self> {
@@ -153,7 +152,7 @@ impl PluginProxyInterceptor {
     }
 
     /// Make the running plugins match `wanted`, while traffic flows. A plugin
-    /// whose component and settings are unchanged keeps running.
+    /// whose code and settings are unchanged keeps running.
     pub async fn sync(
         &self,
         wanted: Vec<(LoadedPlugin, HashMap<String, String>)>,

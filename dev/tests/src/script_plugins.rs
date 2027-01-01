@@ -829,6 +829,25 @@ async fn script_changes_and_stops_what_the_user_sends() {
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_is_not_shown_a_draft_of_a_private_request() {
+    let shown = sent(SHOUT, send("POST", CHANNEL, r#"{"content":"hi"}"#)).await;
+    assert_eq!(shown.unwrap()["content"], "new 7 hi");
+
+    // To a host that is not the API, or with a field that carries a secret:
+    // the message goes out as it was and the script cannot stop it.
+    let mut elsewhere = send("POST", CHANNEL, r#"{"content":"a secret"}"#);
+    elsewhere.host = "example.com".into();
+    let went = sent(SHOUT, elsewhere).await.unwrap();
+    assert_eq!(went["content"], "a secret");
+    for field in ["password", "new_password", "code"] {
+        let body = format!(r#"{{"content":"a secret","{field}":"x"}}"#);
+        let went = sent(SHOUT, send("POST", CHANNEL, &body)).await.unwrap();
+        assert_eq!(went["content"], "a secret", "{field}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_sees_and_changes_how_a_message_goes_out() {
     // Says what it was shown in the text, and turns each of the rest round.
     const TURN: &str = r#"export default (dx) => {

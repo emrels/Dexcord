@@ -1,7 +1,10 @@
 //! Plugin changes reach a running proxy, and helpers do not outlive it.
 
-use dexcli::{plugin_stamp, tie_to_this_process};
+use crate::dexcli_plugins::accept;
+use dexcli::{open_plugin_loader, plugin_stamp, tie_to_this_process};
+use dexproxy::PluginProxyInterceptor;
 use std::os::windows::io::AsRawHandle;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
@@ -25,6 +28,58 @@ fn every_kind_of_plugin_change_shows_in_the_stamp() {
         assert!(!seen.contains(&stamp));
         seen.push(stamp);
     }
+}
+
+/// Whether `interceptor` comes to run `wanted` plugins.
+async fn runs(interceptor: &PluginProxyInterceptor, wanted: usize) -> bool {
+    for _ in 0..100 {
+        if interceptor.plugin_names().len() == wanted {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_watched_interceptor_follows_accepting_and_switches() {
+    let data = tempdir().unwrap();
+    let interceptor = Arc::new(PluginProxyInterceptor::new());
+    let watcher = tokio::spawn(dexcli::watch_plugins(
+        data.path().to_path_buf(),
+        plugin_stamp(data.path()),
+        interceptor.clone(),
+    ));
+
+    let dir = data.path().join("plugins").join("live");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.js"), "export default () => {};").unwrap();
+    std::fs::write(
+        dir.join("dexcord-plugin.toml"),
+        "name = \"live\"\nversion = \"0.1.0\"\ndescription = \"Test\"\n\
+         main = \"main.js\"\npermissions = [\"messages.read\"]\n\
+         [reasons]\n\"messages.read\" = \"Test\"\n",
+    )
+    .unwrap();
+    // Long enough for the watcher to have applied the install.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(interceptor.plugin_names().is_empty(), "not accepted yet");
+    accept(data.path(), "live");
+    assert!(runs(&interceptor, 1).await, "accepted plugin not started");
+
+    let loader = open_plugin_loader(data.path()).unwrap();
+    loader.disable("live").unwrap();
+    assert!(runs(&interceptor, 0).await, "disabled plugin still running");
+    accept(data.path(), "live");
+    assert!(
+        runs(&interceptor, 1).await,
+        "accepting again switches it on"
+    );
+    let loader = open_plugin_loader(data.path()).unwrap();
+    loader.revoke("live").unwrap();
+    assert!(runs(&interceptor, 0).await, "revoked plugin still running");
+    watcher.abort();
 }
 
 #[test]

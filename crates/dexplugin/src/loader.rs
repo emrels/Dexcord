@@ -161,7 +161,7 @@ impl PluginLoader {
             }
         }
 
-        // Second pass: load WASM and register
+        // Second pass: read the code and register
         for (manifest, path, code_path) in loaded_this_dir {
             let code = match std::fs::read(&code_path) {
                 Ok(bytes) => bytes,
@@ -264,7 +264,7 @@ impl PluginLoader {
         self.plugins.read().get(name).map(|p| p.manifest.clone())
     }
 
-    /// Get loaded plugin with WASM bytes.
+    /// Get a loaded plugin with its code.
     pub fn get_loaded(&self, name: &str) -> Option<LoadedPlugin> {
         self.plugins.read().get(name).cloned()
     }

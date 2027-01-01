@@ -39,7 +39,7 @@ What a plugin written to do harm can try after the user has accepted it, what st
 | Freeze the proxy | Fuel on every call, and a share of each minute across all plugins | A call that is running is not interrupted before its fuel ends |
 | Take the computer's memory | 128 MiB for one plugin, tables included; past 48 MiB of its own a plugin gets more only while all together hold less than 512 MiB | Stored values and settings are limited separately |
 | Keep other plugins from running | The share of time pauses those that took the most, and each plugin has memory of its own | A paused plugin's `outgoing` or `presence` handler is not asked, so a message or a presence goes out as it was |
-| Pass for Discord or Dexcord | Its items and small panels say whose they are when pointed at, larger panels and menus always; the permission question is over everything and cannot be pressed by it | Until pointed at, a button in the title bar looks like any other; style rules can hide or recolour Discord's own elements |
+| Pass for Discord or Dexcord | Its items say whose they are when pointed at, its menus always; the permission question is over everything and cannot be pressed by it | Until pointed at, a button in the title bar looks like any other; style rules can hide or recolour Discord's own elements |
 | Change itself after being accepted | Asking for more stops it until accepted again; a changed manifest or code is shown in the menu, `plugin list` and the log | It runs all the same |
 | Arrive as the update, or the successor, of a plugin you have | Without the same signing key, or where that one was unsigned the same source, it gets no settings, stored data or grants unless you say it is the same plugin; `update` also asks about another author or repository | A file put where the old one was counts as the same source; a first install takes any key or none, nothing says whose a key is, and a stolen key signs as its owner |
 
@@ -101,7 +101,7 @@ The following controls are planned or assumed in documentation but are **not cur
 - **No client authentication on the local proxy port**: Any local process that can reach the bind address can use the proxy as a CONNECT tunnel or trigger MITM interception. The default bind address is `127.0.0.1`. A restrictive bind/default should be verified before distribution.
 - **Direct TLS fallback assumes `discord.com:443`**: Connections that begin with a TLS ClientHello are handled as `discord.com:443`, which may be unexpected for non-Discord local clients.
 - **No explicit header redaction layer**: While proxy code currently logs metadata only, there is no type-level guard preventing future log statements from including headers, tokens, or bodies.
-- **What is private is decided by lists**: a plugin is given named fields only, but a field that carries a secret and is on those lists reaches plugins. A plugin with `outgoing` reads and changes the messages you send, and could send what it has seen by putting it into one.
+- **What is private is decided by lists**: a plugin is given named fields only, so a secret that Discord put inside one of those fields would reach plugins. A plugin with `outgoing` reads and changes the messages you send, and could send what it has seen by putting it into one.
 
 ### Plugin Runtime
 
