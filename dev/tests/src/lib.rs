@@ -105,6 +105,8 @@ mod script_block;
 #[cfg(test)]
 mod script_plugins;
 #[cfg(test)]
+mod script_presence;
+#[cfg(test)]
 mod script_stop;
 #[cfg(test)]
 mod script_timers;

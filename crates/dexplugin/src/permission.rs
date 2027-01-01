@@ -20,6 +20,9 @@ pub enum Permission {
     MessagesKeep,
     #[serde(rename = "outgoing")]
     Outgoing,
+    /// The status and the activities others see of the user.
+    #[serde(rename = "presence")]
+    Presence,
     /// Keeping Discord from sending some of what it sends on its own.
     #[serde(rename = "block")]
     Block,
@@ -49,6 +52,13 @@ pub const PERMISSIONS: &[Entry] = &[
         risk: RiskLevel::Critical,
         tells: "read, change or stop the messages you send, and put what it has seen into them",
         capability: Some(Capability::Rest),
+    },
+    Entry {
+        permission: Permission::Presence,
+        name: "presence",
+        risk: RiskLevel::Critical,
+        tells: "read and change the status and activities others see, and put what it has seen into them",
+        capability: Some(Capability::Gateway),
     },
     Entry {
         permission: Permission::Network,
@@ -185,6 +195,11 @@ pub fn warnings(held: &[Permission]) -> Vec<&'static str> {
     if sees_messages(held) && allows(held, Permission::Storage) {
         warnings
             .push("this plugin can read messages and could keep copies of them on this computer");
+    }
+    if sees_messages(held) && allows(held, Permission::Presence) {
+        warnings.push(
+            "this plugin can read messages and could show them to others as what you are doing",
+        );
     }
     if allows(held, Permission::Appearance) && allows(held, Permission::Interface) {
         warnings.push(

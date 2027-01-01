@@ -155,10 +155,11 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 | `messages` | Both of the two above |
 | `block` | Stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `outgoing` | Read, change or stop messages before you send them |
+| `presence` | Read and change the status and activities others see |
 | `storage` | Keep data on your computer |
 
 > [!IMPORTANT]
-> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages.
+> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages; with `presence` instead, it could show them to others.
 
 Most examples in [`plugins/`](plugins) are an older kind: Rust compiled to WebAssembly, which you [build yourself](docs/plugin-api.md#building). Their manifests list `capabilities` instead of permissions, and one with `gateway` or `rest` can change the traffic between Discord and its servers. Do not install a `.wasm` plugin someone else built.
 
@@ -204,7 +205,7 @@ What was tried on each version is recorded in [docs/phoenix-validation.md](docs/
 ## Constraints (Non-Negotiable)
 
 - **Never** read, store, log, or transmit user tokens, passwords, or message content beyond what a feature strictly needs in memory. **No telemetry.**
-- **No** self-botting or automated actions on the user's account.
+- **No** self-botting, and **nothing happens on the user's account that the user did not switch on**. A plugin runs only once the user accepts what it asks for, stays under their control and can be switched off at any time; within its permissions it may then change what Discord sends for them, also without a press, as on a timer.
 - **Do not** commit or redistribute Discord binaries, assets, or decompiled code.
 - **Write our own code.** Other projects may be studied, but check licenses and ask before reusing.
 - A crashing plugin **must not** take down the client where technically possible.

@@ -50,12 +50,15 @@
 // | `outgoing`      | Read, change or stop messages before you send them. It   |
 // |                 | can put what it has seen into them, so others could      |
 // |                 | receive it                                               |
+// | `presence`      | Read and change the status and activities others see. It |
+// |                 | can put what it has seen into them                       |
 // | `storage`       | Keep data on this computer                               |
 //
 // A plugin has no network. An `outgoing` plugin can still write what it has
 // seen into the messages you send: install one only if you trust it as you
 // trust what you type. With `messages.read` or `outgoing` and `storage`, the
 // user is also warned that the plugin could keep copies of messages; with
+// `presence` instead, that it could show them to others; with
 // `appearance` and `interface`, that it could imitate Discord's warnings.
 //
 // Without Dexcord's native layer (proxy only), `style` and `ui` do nothing; events still arrive and `keep()` still keeps a message, unmarked.
@@ -70,8 +73,8 @@ export type Plugin = (dx: Dexcord) => void;
 export interface Dexcord {
   /**
    * Register a handler. Handlers are synchronous and run one at a time: Discord
-   * waits for `messageDelete` and `messageSend` before it goes on. A handler
-   * that throws changes nothing about its event (`keep`, `cancel`, `content`),
+   * waits for `messageDelete`, `messageSend` and `presenceSend` before it goes on.
+   * A handler that throws changes nothing about its event (`keep`, `cancel`, `content`),
    * and one that runs out of its instruction budget restarts the plugin. An
    * `async` handler counts as returned at its first `await`, after which
    * `keep()`, `cancel()` and setting `content` do nothing. Throwing in one only
@@ -120,6 +123,7 @@ export interface Dexcord {
    */
   readonly plugin: PluginInfo;
 
+  readonly presence: PresenceControl;
   readonly ui: Interface;
   readonly permissions: Permissions;
   readonly settings: Settings;
@@ -167,6 +171,12 @@ export interface Events {
    */
   messageSend: MessageDraft;
   /**
+   * Discord is telling others the user's status and activities: after signing
+   * in, when the user changes the status, and when a game starts or ends. Also
+   * after `dx.presence.refresh()`. Permission: `presence`.
+   */
+  presenceSend: PresenceDraft;
+  /**
    * The plugin is about to stop: the user switched it off, or it is to start
    * again with new settings or new files. Save what should outlive it; what it
    * shows goes anyway. Not told when something it could do was taken from it,
@@ -207,6 +217,64 @@ export interface MessageDelete {
    * it off the screen itself. Permission: `messages.keep`.
    */
   keep(): void;
+}
+
+/**
+ * What others are to see of the user. Each handler, and each plugin after this
+ * one, sees what the ones before made of it. Changes count until the handler
+ * returns; one that throws changes nothing, and others then see what it would
+ * have hidden, as while the plugin is over its share of time. Once the plugin stops,
+ * Dexcord sends what it would have been without it.
+ */
+export interface PresenceDraft {
+  /**
+   * The status others see. Setting it changes neither what this Discord shows
+   * the user nor whether it notifies them.
+   */
+  get status(): Status | "unknown";
+  set status(status: Status);
+  /**
+   * The activities so far, such as a game Discord noticed. The custom status
+   * is not among them: Discord keeps it in the account's settings.
+   */
+  readonly activities: readonly ShownActivity[];
+  /** Add one, at most 4 per plugin. What it is given is checked, or it throws. */
+  add(activity: Activity): void;
+}
+
+export type Status = "online" | "idle" | "dnd" | "invisible";
+
+export type ActivityType = "playing" | "listening" | "watching" | "competing";
+
+/** Each text is one line of 1 to 128 characters. */
+export interface Activity {
+  /** `playing` unless given. */
+  readonly type?: ActivityType;
+  readonly name: string;
+  readonly details?: string | null;
+  readonly state?: string | null;
+  /** Milliseconds since 1970: others see the time since. */
+  readonly startedAt?: number | null;
+}
+
+export interface ShownActivity {
+  /** `other` for a stream and what a later Discord may add. */
+  readonly type: ActivityType | "other";
+  readonly name: string;
+  readonly details: string | null;
+  readonly state: string | null;
+  readonly startedAt: number | null;
+  /** Others do not see it. Call it before the handler returns. */
+  remove(): void;
+}
+
+export interface PresenceControl {
+  /**
+   * Have `presenceSend` asked again, and others told if the answer is another.
+   * It happens within seconds, at most once in 5; from a `presenceSend` handler
+   * it does nothing. Permission: `presence`.
+   */
+  refresh(): void;
 }
 
 export interface MessageDraft {
@@ -387,6 +455,7 @@ export type PermissionName =
   | "messages.keep"
   | "outgoing"
   | "block"
+  | "presence"
   | "storage";
 
 export interface Settings {

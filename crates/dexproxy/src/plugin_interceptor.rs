@@ -1,17 +1,19 @@
 //! Plugin proxy interceptor that bridges proxy hooks to WASM plugin exports.
 
+mod presence;
 mod timers;
 mod traffic;
 
 use dexcore::scene::{PluginScene, UiEvent};
 use dexcore::DexResult;
 use dexplugin::capability::{Capability, CapabilitySet, Permission};
-use dexplugin::manifest::LoadedPlugin;
+use dexplugin::manifest::{LoadedPlugin, PluginManifest};
 use dexplugin::permission;
 use dexplugin::runtime::{
     Budget, PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
 };
 use dexplugin::storage::PluginStorages;
+use presence::LastPresence;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
@@ -28,6 +30,8 @@ pub struct PluginProxyInterceptor {
     storages: PluginStorages,
     /// What all of them may use together, however often they are replaced.
     budget: Budget,
+    /// What others see of the user, in which plugins may have a say.
+    presence: Mutex<LastPresence>,
 }
 
 /// One running plugin.
@@ -40,6 +44,8 @@ struct Slot {
     reads_gateway: bool,
     /// Whether REST requests concern it: it may see or block some.
     reads_rest: bool,
+    /// Whether it may have a say in what others see of the user.
+    changes_presence: bool,
     /// What it was started from; `None` for one handed in as an instance.
     origin: Option<Arc<Origin>>,
     /// What it was last to be replaced by and would not start: that is not
@@ -75,6 +81,7 @@ impl PluginProxyInterceptor {
             plugins: RwLock::new(Vec::new()),
             storages: PluginStorages::default(),
             budget: Budget::default(),
+            presence: Mutex::default(),
         }
     }
 
@@ -88,7 +95,8 @@ impl PluginProxyInterceptor {
     /// Add a plugin instance to the interceptor.
     pub fn add_plugin(&mut self, instance: PluginInstance) {
         let slot = Slot {
-            reads_gateway: instance.has_capability(Capability::Gateway),
+            reads_gateway: reads_gateway(instance.manifest()),
+            changes_presence: changes_presence(instance.manifest()),
             reads_rest: instance.has_capability(Capability::Rest),
             name: instance.manifest_name().to_string(),
             scene: instance.scene(),
@@ -173,7 +181,8 @@ impl PluginProxyInterceptor {
                 continue;
             }
 
-            let reads_gateway = capabilities.contains(&Capability::Gateway);
+            let reads_gateway = reads_gateway(&plugin.manifest);
+            let changes_presence = changes_presence(&plugin.manifest);
             let reads_rest = capabilities.contains(&Capability::Rest);
             let origin = Origin {
                 wasm: plugin.code.clone(),
@@ -219,6 +228,7 @@ impl PluginProxyInterceptor {
                         instance,
                         reads_gateway,
                         reads_rest,
+                        changes_presence,
                         name,
                         origin: Some(Arc::new(origin)),
                         rejected: None,
@@ -256,6 +266,7 @@ impl PluginProxyInterceptor {
         }
 
         *self.plugins.write().await = next;
+        self.presence_is_stale().await;
         Ok(())
     }
 
@@ -308,6 +319,18 @@ impl PluginProxyInterceptor {
         let allowed = plugins.iter().filter(|slot| may(slot));
         allowed.map(|slot| slot.instance.clone()).collect()
     }
+}
+
+/// Whether a plugin is shown what goes over the Gateway. A script is shown
+/// messages only, so one that may not read them needs nothing unpacked.
+fn reads_gateway(manifest: &PluginManifest) -> bool {
+    manifest.capabilities.contains(&Capability::Gateway)
+        && (manifest.main.is_none()
+            || permission::allows(&manifest.held(), Permission::MessagesRead))
+}
+
+fn changes_presence(manifest: &PluginManifest) -> bool {
+    manifest.main.is_some() && permission::allows(&manifest.held(), Permission::Presence)
 }
 
 /// What the user grants each installed plugin, by its name.

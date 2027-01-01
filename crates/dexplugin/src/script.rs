@@ -7,6 +7,7 @@
 mod blocks;
 mod events;
 pub(crate) mod messages;
+pub(crate) mod presence;
 mod timers;
 
 use crate::api::{self, Source};
@@ -25,6 +26,7 @@ pub use events::without_kept;
 pub(crate) use events::GatewayEvent;
 pub(crate) use messages::{keeps, refused_keep, verdict};
 pub use messages::{SendAttachment, SendChanges, SendDraft, SendVerdict};
+pub use presence::{Activity, ActivityKind, Presence, PresenceChanges, Status};
 
 /// Most style rules of one plugin; past it the oldest goes.
 const MAX_RULES: usize = 256;
@@ -57,6 +59,8 @@ pub(crate) struct Script {
     menu: Option<Popup>,
     /// What it keeps Discord from sending.
     blocks: Blocks,
+    /// It asked to be asked about the user's presence again.
+    pub(crate) refresh_presence: bool,
     pub(crate) timers: Timers,
 }
 
@@ -95,6 +99,8 @@ enum Request {
     BlockAdd { id: u64, what: Blockable },
     #[serde(rename = "block.remove")]
     BlockRemove { id: u64 },
+    #[serde(rename = "presence.refresh")]
+    PresenceRefresh {},
     #[serde(rename = "timer.set")]
     TimerSet {
         id: u64,
@@ -165,6 +171,7 @@ impl Script {
             slots: BTreeMap::new(),
             menu: None,
             blocks: Blocks::default(),
+            refresh_presence: false,
             timers: Timers::default(),
         }
     }
@@ -180,6 +187,7 @@ impl Script {
             self.storage.clone(),
         );
         fresh.timers = self.timers.fresh();
+        fresh.refresh_presence = self.refresh_presence;
         fresh
     }
 
@@ -327,6 +335,10 @@ impl Script {
             }
             Request::BlockRemove { id } => {
                 self.blocks.remove(id);
+                Ok(Effect::None)
+            }
+            Request::PresenceRefresh {} => {
+                self.refresh_presence = true;
                 Ok(Effect::None)
             }
             Request::TimerSet { id, ms, repeat } => {

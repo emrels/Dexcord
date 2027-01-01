@@ -109,6 +109,12 @@ pub trait ProxyInterceptor: Send + Sync {
         Box::pin(async { false })
     }
 
+    /// A message to send to Discord's Gateway now as if the client had. It is
+    /// asked for about once a second while a session is signed in.
+    fn due_client_message(&self) -> BoxFuture<'_, Option<Message>> {
+        Box::pin(async { None })
+    }
+
     /// Intercept an outgoing REST HTTPS request before it is sent upstream.
     fn on_rest_request(&self, _req: RestRequest) -> BoxFuture<'_, RestRequestAction> {
         Box::pin(async { RestRequestAction::Pass })

@@ -3,9 +3,11 @@
 use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
 use super::{GATEWAY_MESSAGE_EXPORT, REST_REQUEST_EXPORT, REST_RESPONSE_EXPORT, UI_EVENT_EXPORT};
+use crate::script::presence;
 use crate::script::{
     keeps, refused_keep, verdict, without_kept, Blockable, GatewayEvent, SendDraft, SendVerdict,
 };
+use crate::script::{Presence, PresenceChanges};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
 use tokio::time::Instant;
@@ -123,6 +125,41 @@ impl PluginInstance {
             warn!(%plugin, "Unreadable answer; the message goes out as it was");
             SendVerdict::Unchanged
         }))
+    }
+
+    /// Whether this is a script with a say in the user's presence. One that
+    /// [waits](Self::waits) has it, but is not to be asked now.
+    pub fn takes_presence_send(&self) -> bool {
+        self.failures < MAX_FAILURES
+            && !self.stopped
+            && (self.store.data().script.as_ref())
+                .is_some_and(|script| script.subscribes("presenceSend"))
+    }
+
+    /// Ask a script about the status and activities others are to see.
+    pub async fn on_presence_send(&mut self, shown: &Presence) -> DexResult<PresenceChanges> {
+        let data = serde_json::to_string(shown)
+            .map_err(|e| DexError::plugin(format!("Failed to describe a presence: {e}")))?;
+        let bytes = data.len();
+        let (answer,) = self
+            .call_sized::<(String, String), (String,)>(
+                "dispatch",
+                ("presenceSend".to_string(), data),
+                bytes,
+            )
+            .await?;
+        Ok(presence::changes(&answer).unwrap_or_else(|| {
+            let plugin = self.manifest_name();
+            warn!(%plugin, "Unreadable answer; the presence goes out as it was");
+            PresenceChanges::default()
+        }))
+    }
+
+    /// Whether the script asked since the last time to be asked about the
+    /// presence again.
+    pub fn take_presence_refresh(&mut self) -> bool {
+        (self.store.data_mut().script.as_mut())
+            .is_some_and(|script| std::mem::take(&mut script.refresh_presence))
     }
 
     /// The handle under which the plugin's panels can be read at any time,

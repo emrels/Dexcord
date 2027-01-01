@@ -1,7 +1,7 @@
 // Builds the `dx` object a plugin is given (see dexcord.d.ts) on top of the one
 // way out of the sandbox, `host`. Dexcord checks every request again, so
 // nothing here has to be trusted.
-(host, sendMessage) => {
+(host, sendMessage, sendPresence) => {
   "use strict";
 
   // JSON.stringify writes half of a split character, as of a cut emoji, as an
@@ -283,6 +283,11 @@
         },
       };
     },
+    presence: Object.freeze({
+      refresh() {
+        ask("presence.refresh", {});
+      },
+    }),
     log: Object.freeze({ info: log(INFO), warn: log(WARN), error: log(ERROR) }),
     icons: Object.freeze({ replace: missing("icons.replace") }),
     ui: Object.freeze({ slot, menu: openMenu }),
@@ -324,6 +329,9 @@
     }
     if (event === "messageSend") {
       return sendMessage(fields, handlers.get(event) ?? [], log(ERROR));
+    }
+    if (event === "presenceSend") {
+      return sendPresence(fields, handlers.get(event) ?? [], log(ERROR));
     }
     let keep = false;
     // Told to Dexcord, which logs it: what a reader of messages logs is lost.
