@@ -3,9 +3,11 @@
 use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
 use super::{GATEWAY_MESSAGE_EXPORT, REST_REQUEST_EXPORT, REST_RESPONSE_EXPORT, UI_EVENT_EXPORT};
-use crate::script::{keeps, refused_keep, verdict, without_kept, GatewayEvent, SendVerdict};
+use crate::script::{
+    keeps, refused_keep, verdict, without_kept, GatewayEvent, SendDraft, SendVerdict,
+};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
-use dexcore::DexResult;
+use dexcore::{DexError, DexResult};
 use tokio::time::Instant;
 use tracing::{error, warn};
 
@@ -97,18 +99,9 @@ impl PluginInstance {
     }
 
     /// Ask a script about a message the user is sending or editing.
-    pub async fn on_message_send(
-        &mut self,
-        channel_id: &str,
-        editing: bool,
-        content: &str,
-    ) -> DexResult<SendVerdict> {
-        let data = serde_json::json!({
-            "channelId": channel_id,
-            "editing": editing,
-            "content": content,
-        })
-        .to_string();
+    pub async fn on_message_send(&mut self, draft: &SendDraft) -> DexResult<SendVerdict> {
+        let data = serde_json::to_string(draft)
+            .map_err(|e| DexError::plugin(format!("Failed to describe a message: {e}")))?;
         let bytes = data.len();
         let (answer,) = self
             .call_sized::<(String, String), (String,)>(

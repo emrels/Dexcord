@@ -4,7 +4,8 @@
 use crate::script_plugins::manifest;
 use dexplugin::manifest::LoadedPlugin;
 use dexplugin::runtime::{
-    Budget, Ceilings, PluginInstance, PluginRuntime, RuntimeOptions, SendVerdict,
+    Budget, Ceilings, PluginInstance, PluginRuntime, RuntimeOptions, SendChanges, SendDraft,
+    SendVerdict,
 };
 use std::time::Duration;
 
@@ -39,9 +40,21 @@ fn working(rounds: u32) -> String {
     )
 }
 
+fn changed(content: &str) -> SendVerdict {
+    SendVerdict::Changed(SendChanges {
+        content: Some(content.into()),
+        ..SendChanges::default()
+    })
+}
+
 async fn send(plugin: &mut PluginInstance) -> SendVerdict {
     assert!(plugin.takes_message_send());
-    plugin.on_message_send("1", false, "a").await.unwrap()
+    let draft = SendDraft {
+        channel_id: "1".into(),
+        content: "a".into(),
+        ..SendDraft::default()
+    };
+    plugin.on_message_send(&draft).await.unwrap()
 }
 
 #[tokio::test]
@@ -54,7 +67,7 @@ async fn script_that_takes_the_most_time_waits_and_the_others_go_on() {
     });
     let mut light = start(&budget, "light", &working(1)).await.unwrap();
     let mut heavy = start(&budget, "heavy", &working(100_000)).await.unwrap();
-    assert_eq!(send(&mut light).await, SendVerdict::Changed("a!".into()));
+    assert_eq!(send(&mut light).await, changed("a!"));
 
     let mut sent = 0;
     while heavy.takes_message_send() {
@@ -65,7 +78,7 @@ async fn script_that_takes_the_most_time_waits_and_the_others_go_on() {
     assert!(heavy.waits());
     // All the time there is, is used up, and not by this one.
     assert!(!light.waits());
-    assert_eq!(send(&mut light).await, SendVerdict::Changed("a!".into()));
+    assert_eq!(send(&mut light).await, changed("a!"));
 }
 
 #[tokio::test]

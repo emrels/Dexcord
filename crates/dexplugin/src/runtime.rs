@@ -16,7 +16,7 @@ pub use script_host::script_engine_path;
 use crate::capability::{Capability, CapabilitySet};
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::{typed_settings, Script};
-pub use crate::script::{without_kept, SendVerdict};
+pub use crate::script::{without_kept, SendAttachment, SendChanges, SendDraft, SendVerdict};
 use crate::storage::PluginStorages;
 use dexcore::scene::Scene;
 use dexcore::{DexError, DexResult};

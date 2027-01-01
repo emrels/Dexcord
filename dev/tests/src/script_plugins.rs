@@ -806,6 +806,92 @@ async fn script_changes_and_stops_what_the_user_sends() {
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_sees_and_changes_how_a_message_goes_out() {
+    // Says what it was shown in the text, and turns each of the rest round.
+    const TURN: &str = r#"export default (dx) => {
+        dx.on("messageSend", (draft) => {
+            const names = draft.attachments.map((file) => file.name);
+            draft.content = JSON.stringify([draft.silent, draft.mentionReply, names]);
+            draft.silent = !draft.silent;
+            draft.mentionReply = !draft.mentionReply;
+            draft.attachments.forEach((file, i) => (file.name = `file${i}`));
+        });
+    };"#;
+
+    let body = serde_json::json!({
+        "content": "",
+        "flags": 4,
+        "message_reference": { "message_id": "9" },
+        "attachments": [{ "id": "0", "filename": "me.png" }, { "id": "1", "filename": "b.txt" }],
+    });
+    let new = sent(TURN, send("POST", CHANNEL, &body.to_string())).await;
+    let new = new.unwrap();
+    assert_eq!(new["content"], r#"[false,true,["me.png","b.txt"]]"#);
+    assert_eq!(new["flags"], 4 | 4096);
+    assert_eq!(
+        new["allowed_mentions"],
+        serde_json::json!({ "parse": ["users", "roles", "everyone"], "replied_user": false })
+    );
+    assert_eq!(new["attachments"][0]["filename"], "file0");
+    assert_eq!(
+        new["attachments"][1],
+        serde_json::json!({ "id": "1", "filename": "file1" })
+    );
+
+    // A silent reply without a mention; what else it allows stays as it was.
+    let body = serde_json::json!({
+        "content": "",
+        "flags": 4096,
+        "message_reference": { "type": 0, "message_id": "9" },
+        "allowed_mentions": { "parse": [], "replied_user": false },
+    });
+    let new = sent(TURN, send("POST", CHANNEL, &body.to_string())).await;
+    let new = new.unwrap();
+    assert_eq!(new["content"], "[true,false,[]]");
+    assert_eq!(new["flags"], 0);
+    assert_eq!(
+        new["allowed_mentions"],
+        serde_json::json!({ "parse": [], "replied_user": true })
+    );
+
+    // A forward replies to nobody, and an edit changes none of these.
+    let forward = r#"{"message_reference":{"type":1,"message_id":"9"}}"#;
+    let new = sent(TURN, send("POST", CHANNEL, forward)).await.unwrap();
+    assert_eq!(new["content"], "[false,null,[]]");
+    assert_eq!(new.get("allowed_mentions"), None);
+    let edit = r#"{"content":"x","flags":4,"message_reference":{"message_id":"9"}}"#;
+    let one = format!("{CHANNEL}/8");
+    let edit = sent(TURN, send("PATCH", &one, edit)).await.unwrap();
+    assert_eq!(edit["content"], "[false,null,[]]");
+    assert_eq!(edit["flags"], 4);
+    assert_eq!(edit.get("allowed_mentions"), None);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_cannot_make_a_path_of_a_file_name() {
+    const PATHS: &str = r#"export default (dx) => {
+        dx.on("messageSend", (draft) => {
+            const names = ["../up.exe", "a\\b", "", "..", "x".repeat(300), "fine.png"];
+            draft.attachments.forEach((file, i) => (file.name = names[i]));
+        });
+    };"#;
+    let files: Vec<_> = (0..6)
+        .map(|i| serde_json::json!({ "filename": format!("{i}.png") }))
+        .collect();
+    let body = serde_json::json!({ "attachments": files }).to_string();
+    let new = sent(PATHS, send("POST", CHANNEL, &body)).await.unwrap();
+    let names: Vec<&str> = (new["attachments"].as_array().unwrap().iter())
+        .map(|file| file["filename"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["0.png", "1.png", "2.png", "3.png", "4.png", "fine.png"]
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_is_asked_only_about_messages_being_written() {
     const NEVER: &str = r#"export default (dx) => {
         dx.on("messageSend", (draft) => draft.cancel());

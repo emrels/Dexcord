@@ -196,6 +196,19 @@ export interface MessageDraft {
   readonly editing: boolean;
   /** Set it to change what is sent. */
   content: string;
+  /** Whether it is sent without notifying anyone. An edit stays as it was. */
+  silent: boolean;
+  /**
+   * For a reply, whether the author replied to is notified; `null` for a
+   * message that replies to none, and for an edit.
+   */
+  mentionReply: boolean | null;
+  /**
+   * The files going with a new message, in order. A name can be changed; no
+   * file can be added or removed. A name that is a path, empty or over 255
+   * characters is not used.
+   */
+  readonly attachments: readonly { name: string }[];
   /**
    * Stop the message from being sent: Discord shows it as failed, and a
    * cancelled edit is not saved. Later plugins are not called. Call it before

@@ -1,17 +1,50 @@
 //! What a script is told of messages, and what its answers about them come to.
 
 use super::MAX_MESSAGE;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// Milliseconds since 1970 at which Discord's ids start counting.
 const DISCORD_EPOCH: u64 = 1_420_070_400_000;
 
+/// A message the user is sending or editing, as a script is shown it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendDraft {
+    pub channel_id: String,
+    pub editing: bool,
+    /// Empty for a message of attachments or a sticker alone.
+    pub content: String,
+    /// Sent without notifying anyone.
+    pub silent: bool,
+    /// For a reply, whether its author is notified; `None` for a message that
+    /// replies to none.
+    pub mention_reply: Option<bool>,
+    pub attachments: Vec<SendAttachment>,
+}
+
+/// A file going with a message.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SendAttachment {
+    pub name: String,
+}
+
+/// What a script set otherwise in a [`SendDraft`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendChanges {
+    pub content: Option<String>,
+    pub silent: Option<bool>,
+    pub mention_reply: Option<bool>,
+    /// A name for each attachment, in their order.
+    pub names: Option<Vec<String>>,
+}
+
 /// What a plugin made of a message the user is sending.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendVerdict {
     Unchanged,
-    Changed(String),
+    Changed(SendChanges),
     Cancelled,
 }
 
@@ -21,18 +54,19 @@ pub(crate) fn verdict(answer: &str) -> Option<SendVerdict> {
     struct Answer {
         #[serde(default)]
         cancel: bool,
-        content: Option<String>,
+        #[serde(flatten)]
+        changes: SendChanges,
     }
     if answer.len() > MAX_MESSAGE {
         return None;
     }
-    Some(match serde_json::from_str::<Answer>(answer).ok()? {
-        Answer { cancel: true, .. } => SendVerdict::Cancelled,
-        Answer {
-            content: Some(content),
-            ..
-        } => SendVerdict::Changed(content),
-        _ => SendVerdict::Unchanged,
+    let answer = serde_json::from_str::<Answer>(answer).ok()?;
+    Some(if answer.cancel {
+        SendVerdict::Cancelled
+    } else if answer.changes == SendChanges::default() {
+        SendVerdict::Unchanged
+    } else {
+        SendVerdict::Changed(answer.changes)
     })
 }
 

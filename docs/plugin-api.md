@@ -117,7 +117,17 @@ export default (dx) => {
 };
 ```
 
-The handler is called while Discord waits, for a new message, an edit and the first message of a new forum post, with `channelId`, `editing` and `content` (empty for attachments or a sticker alone). Setting `content` changes what is sent; `cancel()` sends nothing, and Discord shows the message as failed or does not save the edit. It sees nothing else of the request and cannot send anything by itself. **It can still leak**: it remembers what it has been shown and can put that, or a link carrying it, into a later message of yours, which the people of that channel read and Discord fetches for a preview. Give `outgoing` only to a plugin whose code you trust. It works without the native layer. A handler that throws or runs out of its budget changes nothing, and **the message goes out as it was**: do not rely on a plugin to keep something secret. A request whose body is not JSON is sent without asking.
+The handler is called while Discord waits, for a new message, an edit and the first message of a new forum post. It is given:
+
+| Field | What it is | Setting it |
+|-------|------------|------------|
+| `channelId`, `editing` | Where the message goes, and whether it is an edit | Read only |
+| `content` | The text; empty for attachments or a sticker alone | Changes what is sent |
+| `silent` | Whether nobody is notified of it | Sends it that way, or not |
+| `mentionReply` | For a reply, whether its author is notified; `null` otherwise | Turns the mention on or off |
+| `attachments` | `{ name }` for each file, in order | A file's `name` can be set; none can be added or removed |
+
+An edit has `silent` `false`, `mentionReply` `null` and no `attachments`, and stays as it was in all three. A name that is a path, empty or over 255 characters is not used. `cancel()` sends nothing, and Discord shows the message as failed or does not save the edit. The handler sees nothing else of the request and cannot send anything by itself. **It can still leak**: it remembers what it has been shown and can put that, or a link carrying it, into a later message of yours, which the people of that channel read and Discord fetches for a preview. Give `outgoing` only to a plugin whose code you trust. It works without the native layer. A handler that throws or runs out of its budget changes nothing, and **the message goes out as it was**: do not rely on a plugin to keep something secret. A request whose body is not JSON is sent without asking.
 
 **Settings**
 

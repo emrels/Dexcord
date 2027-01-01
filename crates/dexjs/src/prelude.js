@@ -1,7 +1,7 @@
 // Builds the `dx` object a plugin is given (see dexcord.d.ts) on top of the one
 // way out of the sandbox, `host`. Dexcord checks every request again, so
 // nothing here has to be trusted.
-(host) => {
+(host, sendMessage) => {
   "use strict";
 
   // JSON.stringify writes half of a split character, as of a cut emoji, as an
@@ -237,41 +237,6 @@
     }
   };
 
-  // Each handler sees what the ones before it made of the message.
-  const sendMessage = (fields) => {
-    let content = fields.content;
-    for (const handler of [...(handlers.get("messageSend") ?? [])]) {
-      let changed = content;
-      let cancelled = false;
-      let open = true;
-      const draft = Object.freeze({
-        channelId: fields.channelId,
-        editing: fields.editing,
-        get content() {
-          return changed;
-        },
-        set content(value) {
-          // Half of a split character cannot be sent; unreplaced it would
-          // make the whole answer unreadable and the change be lost.
-          if (open) changed = String(value).replace(/\p{Surrogate}/gu, "\uFFFD");
-        },
-        cancel() {
-          if (open) cancelled = true;
-        },
-      });
-      try {
-        handler(draft);
-        content = changed;
-        if (cancelled) return JSON.stringify({ cancel: true });
-      } catch (error) {
-        log(ERROR)(`messageSend handler threw: ${error}`);
-      } finally {
-        open = false;
-      }
-    }
-    return JSON.stringify(content === fields.content ? {} : { content });
-  };
-
   // What the manifest says of the plugin, asked for when first read.
   let own;
   const frozen = (value) => {
@@ -347,7 +312,9 @@
       tick(fields.ids);
       return "{}";
     }
-    if (event === "messageSend") return sendMessage(fields);
+    if (event === "messageSend") {
+      return sendMessage(fields, handlers.get(event) ?? [], log(ERROR));
+    }
     let keep = false;
     // Told to Dexcord, which logs it: what a reader of messages logs is lost.
     let refused = false;
