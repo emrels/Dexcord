@@ -40,6 +40,7 @@
 // | Permission      | What it allows                                           |
 // |-----------------|----------------------------------------------------------|
 // | (none)          | log, settings, timers, its own manifest                  |
+// | `activity.read` | See others' status and activities, and when they type    |
 // | `directory`     | See servers, channels, roles, members, friends and voice |
 // | `appearance`    | Change how Discord looks                                 |
 // | `interface`     | Add its own buttons and menus                            |
@@ -150,6 +151,95 @@ export type Blockable = "typing" | "analytics";
 /** Undoes what created it. Stopping the plugin removes everything anyway. */
 export interface Subscription {
   remove(): void;
+}
+
+// ---------------------------------------------------------------- notices
+
+export interface Emoji {
+  /** Of a custom emoji; a Unicode one is its `name`. */
+  readonly id?: string;
+  readonly name?: string;
+}
+
+export interface ReactionRemoved {
+  readonly messageId: string;
+  readonly channelId: string;
+  readonly guildId?: string;
+  readonly userId?: string;
+  readonly emoji?: Emoji;
+}
+
+export interface Reaction extends ReactionRemoved {
+  readonly userId: string;
+  readonly emoji: Emoji;
+}
+
+export interface Typing {
+  readonly channelId: string;
+  readonly guildId?: string;
+  readonly userId: string;
+}
+
+export interface PresenceUpdate {
+  readonly userId: string;
+  readonly guildId?: string;
+  /** `online`, `idle`, `dnd` or `offline`. */
+  readonly status: string;
+  /** The status on each kind of client the person is on. */
+  readonly platforms: {
+    readonly desktop?: string;
+    readonly mobile?: string;
+    readonly web?: string;
+  };
+  readonly activities: readonly OtherActivity[];
+}
+
+export interface OtherActivity {
+  /** Discord's number for the kind: 0 playing, 2 listening, and so on. */
+  readonly type: number;
+  readonly name: string;
+  readonly details?: string;
+  readonly state?: string;
+  readonly applicationId?: string;
+}
+
+export interface VoiceStateUpdate {
+  readonly userId: string;
+  /** Absent for someone who left. */
+  readonly channelId?: string;
+  readonly guildId?: string;
+  readonly mute: boolean;
+  readonly deaf: boolean;
+  readonly selfMute: boolean;
+  readonly selfDeaf: boolean;
+  readonly video: boolean;
+  readonly streaming: boolean;
+}
+
+export interface Relationship {
+  readonly userId: string;
+  readonly relationship?: User["relationship"];
+}
+
+export interface GuildNotice {
+  readonly id: string;
+  readonly name?: string;
+}
+
+export interface ChannelNotice {
+  readonly id: string;
+  readonly type: number;
+  readonly guildId?: string;
+  readonly name?: string;
+  readonly parentId?: string;
+}
+
+export interface MemberNotice {
+  readonly guildId: string;
+  readonly userId: string;
+  /** `null` without one. Not told when a member leaves. */
+  readonly nick?: string | null;
+  readonly roles?: readonly string[];
 }
 
 // ---------------------------------------------------------------- directory
@@ -276,6 +366,69 @@ export interface Events {
    * each. Permission: `messages.read`.
    */
   messageDelete: MessageDelete;
+  /**
+   * Someone reacted to a message; one event for each person and emoji, also
+   * where Discord tells of many at once. Permission: `messages.read`.
+   */
+  messageReactionAdd: Reaction;
+  /**
+   * A reaction went: one person's (with `userId`), everyone's of an emoji
+   * (without), or all of a message's (without either).
+   * Permission: `messages.read`.
+   */
+  messageReactionRemove: ReactionRemoved;
+  /**
+   * Someone is typing where the user can see it. Discord says so again while
+   * they go on. Permission: `activity.read`.
+   */
+  typingStart: Typing;
+  /**
+   * Discord told of someone's status and activities. The same change comes once
+   * for each server it is told through. Permission: `activity.read`.
+   */
+  presenceUpdate: PresenceUpdate;
+  /**
+   * Someone joined, left or moved in voice, or was muted and the like. In its
+   * handler `dx.voice.get` still gives how it was. Permission: `directory`.
+   */
+  voiceStateUpdate: VoiceStateUpdate;
+  /** A friend, a block or a friend request came. Permission: `directory`. */
+  relationshipAdd: Relationship;
+  /**
+   * A friend, a block or a friend request went, by either side.
+   * Permission: `directory`.
+   */
+  relationshipRemove: Relationship;
+  /**
+   * The user joined a server, or one Discord could not reach is back.
+   * Permission: `directory`.
+   */
+  guildCreate: GuildNotice;
+  /** A server changed. Permission: `directory`. */
+  guildUpdate: GuildNotice;
+  /**
+   * The user left a server, was removed from it or it was deleted. In its
+   * handler `dx.guilds.get` still gives it. Permission: `directory`.
+   */
+  guildDelete: GuildNotice;
+  /** A channel or a thread was made. Permission: `directory`. */
+  channelCreate: ChannelNotice;
+  /** A channel or a thread changed. Permission: `directory`. */
+  channelUpdate: ChannelNotice;
+  /**
+   * A channel or a thread was deleted; `dx.channels.get` still gives it in the
+   * handler. Permission: `directory`.
+   */
+  channelDelete: ChannelNotice;
+  /**
+   * Someone joined a server. Discord tells the user's client of it in servers
+   * it watches closely only. Permission: `directory`.
+   */
+  guildMemberAdd: MemberNotice;
+  /** A member's nickname or roles changed. Permission: `directory`. */
+  guildMemberUpdate: MemberNotice;
+  /** Someone left or was removed. Permission: `directory`. */
+  guildMemberRemove: MemberNotice;
   /**
    * The user is sending or editing a message, also one with only attachments or
    * a sticker (`content` is then empty). Slash commands are not messages here.
@@ -560,6 +713,7 @@ export interface Permissions {
 }
 
 export type PermissionName =
+  | "activity.read"
   | "directory"
   | "appearance"
   | "interface"
@@ -597,7 +751,8 @@ export interface Storage {
 
 /**
  * Never pass message content or anything personal. What a plugin with
- * `messages.read`, `outgoing` or `directory` logs is thrown away for now.
+ * `messages.read`, `outgoing`, `activity.read` or `directory` logs is
+ * thrown away for now.
  */
 export interface Log {
   info(text: string): void;

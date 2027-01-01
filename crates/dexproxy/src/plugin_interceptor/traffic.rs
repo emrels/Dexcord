@@ -9,9 +9,9 @@ use crate::outgoing::{self, Draft};
 use crate::plugin_view;
 use crate::presence::{client_op, IDENTIFY, PRESENCE, RESUME};
 use base64::Engine as _;
-use dexplugin::runtime::{without_kept, SendVerdict};
+use dexplugin::runtime::{told_first, without_kept, SendVerdict};
 use std::sync::atomic::Ordering;
-use tracing::{debug, error, info};
+use tracing::{debug, error};
 
 impl ProxyInterceptor for PluginProxyInterceptor {
     fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
@@ -25,22 +25,16 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
     fn observe_server_message<'a>(&'a self, text: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            if !self.directory_wanted.load(Ordering::SeqCst) {
-                return;
+            // Message events are told as the frame goes through.
+            let tells = !plugin_view::is_message_event(text)
+                && !plugin_view::carries_token(GatewayDirection::ServerToClient, text);
+            let first = told_first(text);
+            if tells && first {
+                self.tell_notice(text).await;
             }
-            let signed_in = self.directory.apply(text);
-            // The last plugin that may ask can have gone meanwhile.
-            if !self.directory_wanted.load(Ordering::SeqCst) {
-                self.directory.clear();
-            } else if signed_in {
-                let counts = self.directory.counts();
-                info!(
-                    guilds = counts.guilds,
-                    channels = counts.channels,
-                    users = counts.users,
-                    members = counts.members,
-                    "Directory filled by a sign-in"
-                );
+            self.take_in(text);
+            if tells && !first {
+                self.tell_notice(text).await;
             }
         })
     }

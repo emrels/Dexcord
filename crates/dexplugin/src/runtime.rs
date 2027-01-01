@@ -18,8 +18,8 @@ use crate::directory::SharedDirectory;
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::Script;
 pub use crate::script::{
-    without_kept, Activity, ActivityKind, Blockable, Presence, PresenceChanges, SendAttachment,
-    SendChanges, SendDraft, SendVerdict, Status,
+    told_first, without_kept, Activity, ActivityKind, Blockable, Presence, PresenceChanges,
+    SendAttachment, SendChanges, SendDraft, SendVerdict, Status,
 };
 use crate::settings::typed_settings;
 use crate::storage::PluginStorages;

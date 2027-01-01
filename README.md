@@ -148,6 +148,7 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 
 | Permission | What it allows |
 |------------|----------------|
+| `activity.read` | See the status and activities of others, and when they type |
 | `directory` | See your servers, channels, roles and members, your friends and blocked users, who you message directly and who is in voice |
 | `appearance` | Change how Discord looks |
 | `interface` | Add its own buttons and menus |

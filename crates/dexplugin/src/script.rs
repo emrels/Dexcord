@@ -7,6 +7,7 @@
 mod blocks;
 mod events;
 pub(crate) mod messages;
+pub(crate) mod notices;
 pub(crate) mod presence;
 mod request;
 mod timers;
@@ -24,8 +25,8 @@ use timers::Timers;
 
 pub use blocks::Blockable;
 use blocks::Blocks;
-pub use events::without_kept;
 pub(crate) use events::GatewayEvent;
+pub use events::{told_first, without_kept};
 pub(crate) use messages::{keeps, refused_keep, verdict};
 pub use messages::{SendAttachment, SendChanges, SendDraft, SendVerdict};
 pub use presence::{Activity, ActivityKind, Presence, PresenceChanges, Status};

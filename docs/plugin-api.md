@@ -58,6 +58,13 @@ With a build from source, build the engine once first (**Running one**, below). 
 | Member | Permission | Notes |
 |--------|------------|-------|
 | `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep` (without it, it throws and Dexcord logs that); it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
+| `dx.on("messageReactionAdd" \| "messageReactionRemove", handler)` | `messages.read` | Who reacted to which message, by ids. See [Notices](#notices) |
+| `dx.on("typingStart" \| "presenceUpdate", handler)` | `activity.read` | Who is typing, and others' status and activities |
+| `dx.on("voiceStateUpdate", handler)` | `directory` | Someone joined, left or moved in voice |
+| `dx.on("relationshipAdd" \| "relationshipRemove", handler)` | `directory` | Friends, blocks and friend requests |
+| `dx.on("guildCreate" \| "guildUpdate" \| "guildDelete", handler)` | `directory` | Servers |
+| `dx.on("channelCreate" \| "channelUpdate" \| "channelDelete", handler)` | `directory` | Channels and threads |
+| `dx.on("guildMemberAdd" \| "guildMemberUpdate" \| "guildMemberRemove", handler)` | `directory` | Members |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.users.get(id)` | `directory` | A person. See [Directory](#directory) |
 | `dx.users.me()` | `directory` | The one signed in |
@@ -74,7 +81,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.setTimeout(run, ms)` | none | Run once, later. See [Timers](#timers) below |
 | `dx.setInterval(run, ms)` | none | Run again and again until removed |
-| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read`, `outgoing` or `directory` writes is thrown away |
+| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read`, `outgoing`, `activity.read` or `directory` writes is thrown away |
 | `dx.plugin` | none | Read only: `name`, `version`, `description`, `authors`, `tags`, `permissions` (what is held) and, if the manifest has them, `title`, `longDescription`, `license`, `homepage`, `repository`, `changelog`; `metadata` is the manifest's `[metadata]` table |
 | `dx.permissions.has(name)` | none | Whether the plugin holds a permission; an optional one may have been refused |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
@@ -91,6 +98,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `messages` | high | what the next two say |
 | `messages.read` | high | read all your messages, direct ones too |
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
+| `activity.read` | high | see the status and activities of others, and when they type |
 | `directory` | medium | see your servers, channels and roles, the people in them, your friends and blocked users, who you message directly and who is in voice |
 | `appearance` | low | change how Discord looks |
 | `interface` | low | add its own buttons and menus |
@@ -182,6 +190,20 @@ export default (dx) => {
 Each lookup gives what Discord's server has told since the client signed in, with the fields of `dexcord.d.ts` and no others, or `undefined` for what is not known. Servers, channels, roles, friends and direct conversations are known from the sign-in on. Members are known as Discord tells of them: yourself in every server, and others once the client lists them, a message or typing names them, or they join voice. At most 200,000 people and as many members are kept. What a plugin with this permission logs is thrown away, as it may name people, and why it failed to start is not shown; `dexcli plugin check` shows both.
 
 A client that has run before names the versions of the servers it has cached, and the server then leaves out their names, roles and channels. So while a plugin with this permission runs, Dexcord has the client's sign-in name none, as on its first start: the sign-in answer is larger (2.3 MB instead of 240 KB on a test account with 21 servers), and nothing else the client sends is changed. A plugin switched on while Discord runs makes Discord connect and sign in anew, which takes a few seconds.
+
+#### Notices
+
+```js
+export default (dx) => {
+  const names = new Map();
+  dx.on("guildDelete", ({ id }) => {
+    const gone = dx.guilds.get(id); // still there in this handler
+    names.set(id, gone?.name);
+  });
+};
+```
+
+These events tell what the server says happened, with ids and the fields of `dexcord.d.ts`; none can be answered or held back. They are what Discord tells this client: of members, typing and presence it tells mostly for what is open, and of reactions in large servers only for some. While a handler of a `...Delete` or `...Remove` event or of `voiceStateUpdate` runs, [lookups](#directory) still give what was there before; in every other handler they give what is new. A plugin that wants both takes `directory` too. Where Discord sends the same change twice, the event comes twice.
 
 #### Blocking
 
@@ -431,7 +453,7 @@ Credentials stay in the proxy. This holds for every plugin, whatever its capabil
 - **Other hosts**: REST exports see only `/api/` on `discord.com`, `ptb.discord.com` and `canary.discord.com`, not the updater, the file CDN or the status page.
 - **Private requests**: no export is called for a request, or its answer, whose path has an `auth`, `mfa`, `oauth2`, `connections`, `webhooks`, `phone-verifications`, `distributions`, `modules`, `module-assets` or `updates` segment, which changes your own account (anything but `GET` under `users/@me`), or whose JSON body has a `password`, `new_password` or `code` field. An answer whose JSON body has a `token` field is not shown either.
 - **Gateway tokens**: the client's Identify (`op` 2) and Resume (`op` 6) frames, and `READY`, `VOICE_SERVER_UPDATE` and `STREAM_SERVER_UPDATE` from the server, pass without being shown.
-- **The server's messages**: Dexcord reads them for the [directory](#directory), but no plugin is given one. Of the compressed stream, only message events (`MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`) are shown, unpacked, to plugins with `gateway`. Every other message arrives as an empty payload, like any binary frame.
+- **The server's messages**: Dexcord reads them for the [directory](#directory) and for script [notices](#notices), which carry only the fields `dexcord.d.ts` names; no plugin is given one of those. Of the compressed stream, only message events (`MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`) are shown, unpacked, to plugins with `gateway`. Every other message arrives as an empty payload, like any binary frame.
 - **Other sockets**: only the main Gateway (`gateway*.discord.gg`) reaches plugins, not voice or QR sign-in sockets.
 
 Request and response bodies of everything else are shown as they are, including message content. The `/science` upload carries an analytics `token` in its body, which `dexcord-no-analytics` has to keep.

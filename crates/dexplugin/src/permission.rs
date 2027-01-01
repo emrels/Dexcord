@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 /// What a script plugin asks for in its manifest, as `dexcord.d.ts` names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Permission {
+    /// What others are doing: their status and activities, and that they type.
+    #[serde(rename = "activity.read")]
+    ActivityRead,
     /// Who and where the user knows: servers, channels, people, roles, voice.
     #[serde(rename = "directory")]
     Directory,
@@ -89,6 +92,13 @@ pub const PERMISSIONS: &[Entry] = &[
         name: "messages.keep",
         risk: RiskLevel::High,
         tells: "keep deleted messages on screen",
+        capability: Some(Capability::Gateway),
+    },
+    Entry {
+        permission: Permission::ActivityRead,
+        name: "activity.read",
+        risk: RiskLevel::High,
+        tells: "see the status and activities of others, and when they type",
         capability: Some(Capability::Gateway),
     },
     Entry {
@@ -202,7 +212,9 @@ pub fn sees_messages(held: &[Permission]) -> bool {
 /// Whether what a plugin holds lets what it writes out tell of messages or of
 /// people.
 pub fn knows_private(held: &[Permission]) -> bool {
-    sees_messages(held) || allows(held, Permission::Directory)
+    sees_messages(held)
+        || allows(held, Permission::Directory)
+        || allows(held, Permission::ActivityRead)
 }
 
 /// What to warn the user of when permissions add up to more than each one says.
