@@ -346,12 +346,16 @@ impl PluginProxyInterceptor {
     }
 }
 
-/// Whether a plugin is shown what goes over the Gateway. A script is shown
-/// messages only, so one that may not read them needs nothing unpacked.
+/// Whether a plugin is shown what goes over the Gateway. A script is told of
+/// events only, so one that may hear none of the server's needs nothing
+/// unpacked for it.
 fn reads_gateway(manifest: &PluginManifest) -> bool {
     manifest.capabilities.contains(&Capability::Gateway)
-        && (manifest.main.is_none()
-            || permission::allows(&manifest.held(), Permission::MessagesRead))
+        && (manifest.main.is_none() || {
+            let held = manifest.held();
+            permission::allows(&held, Permission::MessagesRead)
+                || permission::allows(&held, Permission::ActivityRead)
+        })
 }
 
 fn changes_presence(manifest: &PluginManifest) -> bool {

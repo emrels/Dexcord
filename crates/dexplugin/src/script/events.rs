@@ -42,6 +42,21 @@ impl GatewayEvent {
     }
 }
 
+/// Whether scripts are told of `payload` before the directory takes it in, so
+/// that their lookups still give what it takes away: a removal, or a voice
+/// state, which says where someone now is and not where they were.
+pub fn told_first(payload: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Frame {
+        t: Option<String>,
+    }
+    serde_json::from_str::<Frame>(payload).is_ok_and(|frame| {
+        frame.t.is_some_and(|kind| {
+            kind.ends_with("_DELETE") || kind.ends_with("_REMOVE") || kind == "VOICE_STATE_UPDATE"
+        })
+    })
+}
+
 /// `payload`, a frame telling of deletions, without the messages of `kept`;
 /// empty when it has nothing left to say.
 pub fn without_kept(payload: &str, kept: &[String]) -> String {

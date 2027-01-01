@@ -266,7 +266,9 @@ impl PluginManifest {
         let held = self.held();
         let stored =
             permission::sees_messages(&held) && permission::allows(&held, Permission::Storage);
-        stored || permission::allows(&held, Permission::Directory)
+        let people = permission::allows(&held, Permission::Directory)
+            || permission::allows(&held, Permission::ActivityRead);
+        stored || people
     }
 
     /// Check if plugin is compatible with current API version, and with this

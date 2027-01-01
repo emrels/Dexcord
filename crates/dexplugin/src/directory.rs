@@ -8,6 +8,7 @@ mod entries;
 mod frames;
 mod wire;
 
+use crate::script::notices::relationship_name;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -205,13 +206,8 @@ fn with(entry: &impl Serialize, ids: &[(&str, &String)]) -> Option<Value> {
 impl Directory {
     fn user(&self, id: &String) -> Option<Value> {
         let mut user = with(self.users.get(id)?, &[("id", id)])?;
-        let relationship = self.relationships.get(id).and_then(|kind| match kind {
-            1 => Some("friend"),
-            2 => Some("blocked"),
-            3 => Some("incomingRequest"),
-            4 => Some("outgoingRequest"),
-            _ => None,
-        });
+        let kind = self.relationships.get(id);
+        let relationship = kind.and_then(|kind| relationship_name(*kind));
         if let Some(relationship) = relationship {
             user["relationship"] = json!(relationship);
         }

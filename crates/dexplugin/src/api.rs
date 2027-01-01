@@ -6,6 +6,10 @@
 
 use crate::capability::Permission;
 use crate::script::messages::{created, deleted, updated};
+use crate::script::notices::{
+    channel, member, presence, reaction_added, reaction_removed, relationship, server, typing,
+    voice,
+};
 use serde_json::Value;
 
 /// The version of the API described here, as `api` in a manifest names it.
@@ -120,6 +124,96 @@ pub const EVENTS: &[Event] = &[
             read: deleted,
             keeps: true,
         },
+    ),
+    event(
+        "messageReactionAdd",
+        Permission::MessagesRead,
+        gateway(
+            &["MESSAGE_REACTION_ADD", "MESSAGE_REACTION_ADD_MANY"],
+            reaction_added,
+        ),
+    ),
+    event(
+        "messageReactionRemove",
+        Permission::MessagesRead,
+        gateway(
+            &[
+                "MESSAGE_REACTION_REMOVE",
+                "MESSAGE_REACTION_REMOVE_EMOJI",
+                "MESSAGE_REACTION_REMOVE_ALL",
+            ],
+            reaction_removed,
+        ),
+    ),
+    event(
+        "typingStart",
+        Permission::ActivityRead,
+        gateway(&["TYPING_START"], typing),
+    ),
+    event(
+        "presenceUpdate",
+        Permission::ActivityRead,
+        gateway(&["PRESENCE_UPDATE"], presence),
+    ),
+    event(
+        "voiceStateUpdate",
+        Permission::Directory,
+        gateway(&["VOICE_STATE_UPDATE"], voice),
+    ),
+    event(
+        "relationshipAdd",
+        Permission::Directory,
+        gateway(&["RELATIONSHIP_ADD"], relationship),
+    ),
+    event(
+        "relationshipRemove",
+        Permission::Directory,
+        gateway(&["RELATIONSHIP_REMOVE"], relationship),
+    ),
+    event(
+        "guildCreate",
+        Permission::Directory,
+        gateway(&["GUILD_CREATE"], server),
+    ),
+    event(
+        "guildUpdate",
+        Permission::Directory,
+        gateway(&["GUILD_UPDATE"], server),
+    ),
+    event(
+        "guildDelete",
+        Permission::Directory,
+        gateway(&["GUILD_DELETE"], server),
+    ),
+    event(
+        "channelCreate",
+        Permission::Directory,
+        gateway(&["CHANNEL_CREATE", "THREAD_CREATE"], channel),
+    ),
+    event(
+        "channelUpdate",
+        Permission::Directory,
+        gateway(&["CHANNEL_UPDATE", "THREAD_UPDATE"], channel),
+    ),
+    event(
+        "channelDelete",
+        Permission::Directory,
+        gateway(&["CHANNEL_DELETE", "THREAD_DELETE"], channel),
+    ),
+    event(
+        "guildMemberAdd",
+        Permission::Directory,
+        gateway(&["GUILD_MEMBER_ADD"], member),
+    ),
+    event(
+        "guildMemberUpdate",
+        Permission::Directory,
+        gateway(&["GUILD_MEMBER_UPDATE"], member),
+    ),
+    event(
+        "guildMemberRemove",
+        Permission::Directory,
+        gateway(&["GUILD_MEMBER_REMOVE"], member),
     ),
     event("messageSend", Permission::Outgoing, Source::Outgoing),
     event("presenceSend", Permission::Presence, Source::Outgoing),
