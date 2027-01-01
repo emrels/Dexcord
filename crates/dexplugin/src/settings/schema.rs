@@ -7,7 +7,7 @@ use serde_json::Value;
 /// plugin `settings_schema` declarations.
 ///
 /// Supported keywords: `type`, `properties`, `required`, `additionalProperties`,
-/// `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`.
+/// `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `maxItems`.
 pub fn validate_against_schema(schema: &Value, value: &Value) -> DexResult<()> {
     validate_schema_at(schema, value, "$")
 }
@@ -65,6 +65,11 @@ fn validate_schema_at(schema: &Value, value: &Value, path: &str) -> DexResult<()
     }
 
     if let Some(items) = value.as_array() {
+        if let Some(max) = schema_obj.get("maxItems").and_then(Value::as_u64) {
+            if items.len() as u64 > max {
+                return Err(DexError::plugin(format!("{path}: more than {max} entries")));
+            }
+        }
         if let Some(item_schema) = schema_obj.get("items") {
             for (index, item) in items.iter().enumerate() {
                 validate_schema_at(item_schema, item, &format!("{path}[{index}]"))?;

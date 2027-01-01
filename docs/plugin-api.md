@@ -145,12 +145,30 @@ The manifest declares them, one table each, at most 12, with titles of 100 chara
 
 ```toml
 [settings.from]
-type = "string"      # "string", "number" or "boolean"
+type = "string"      # see the table for the types
 title = "Text to replace"
 default = ""
+
+[settings.mode]
+type = "choice"
+options = ["all", "mentions"]
+default = "all"
+
+[settings.rules]
+type = "list"        # read as an array of objects
+fields = { from = "string", to = "string" }
 ```
 
-`dx.settings.get("from")` returns the user's value, or the default when there is none or it is not of the declared type, as after an update that changed the type; asking for an undeclared key throws. The user changes a setting with `dexcli plugin set <name> <key> <value>`, or, for a `boolean`, in Dexcord's menu; `dexcli plugin info <name>` shows the values. A plugin cannot change its own settings, and a change restarts it, so it reads them once when it starts.
+| `type` | `dx.settings.get` returns | Keys of its own |
+|--------|---------------------------|-----------------|
+| `string`, `boolean` | a string, a boolean | — |
+| `number`, `integer` | a number | `min`, `max` (both optional) |
+| `choice` | one of the options | `options`: 1 to 25 different texts of 1 to 100 characters |
+| `list` | up to 100 entries | `fields`: 1 to 8 names, each `"string"`, `"number"` or `"boolean"`; a text holds at most 1000 characters |
+
+Every setting has a `default` but a list, which starts empty without one.
+
+`dx.settings.get("from")` returns the user's value, or the default when there is none or it is not of the declared type, as after an update that changed the type; asking for an undeclared key throws. The user changes a setting with `dexcli plugin set <name> <key> <value>`, and a `boolean`, a `choice` or an `integer` with both bounds also in Dexcord's menu; `dexcli plugin info <name>` shows the values. A list is changed an entry at a time with `dexcli plugin add-entry <name> <key> from=brb "to=be right back"` and `dexcli plugin remove-entry <name> <key> <number>`, or given whole to `plugin set` as JSON. If an update changes the fields so that the stored entries no longer fit, the plugin reads the default, and the entries stay stored until the user gives the list whole. A plugin cannot change its own settings, and a change restarts it, so it reads them once when it starts.
 
 **Storage**
 
@@ -508,7 +526,7 @@ Keys come before the first `[table]` of a TOML file, or they belong to that tabl
 
 ### Settings
 
-A plugin declares its settings in `[settings.<key>]` tables and reads them with `dx.settings.get` (see [Script Plugins](#script-plugins)). Where a setting needs more than a type, such as a list of choices or bounds, the manifest can instead give a `settings_schema` (a JSON Schema subset, as TOML) with defaults in `default_settings` or in each property's `default`; a manifest uses one way or the other. A value is the stored one, else the one in `default_settings`, else the property's own `default`; one that is not of the declared type is passed over for the default. Values are stored in `plugin-settings/<name>.json` in the data directory.
+A plugin declares its settings in `[settings.<key>]` tables and reads them with `dx.settings.get`; [Script Plugins](#script-plugins) has the types under **Settings**, and how a user changes them. Where a setting needs more than those, the manifest can instead give a `settings_schema` (a JSON Schema subset, as TOML) with defaults in `default_settings` or in each property's `default`; a manifest uses one way or the other. A value is the stored one, else the one in `default_settings`, else the property's own `default`; one that is not of the declared type is passed over for the default. Values are stored in `plugin-settings/<name>.json` in the data directory.
 
 The in-client menu offers a settings page for a plugin with at least one property, labelled with the property's `title` (or its name):
 
@@ -517,11 +535,12 @@ The in-client menu offers a settings page for a plugin with at least one propert
 | `type = "boolean"` | switch |
 | `enum` | button that steps through the values |
 | `type = "integer"` with `minimum` and `maximum` | `-` / `+` |
+| a list of entries | how many there are; changed with `dexcli plugin add-entry` and `remove-entry` |
 | anything else | shown, changed with `dexcli plugin set` or in the settings file |
 
 When the stored settings are older than `settings_version`, loading keeps the stored values, adds new defaults, drops keys a schema with `additionalProperties = false` no longer declares, and keeps the previous file as `<name>.json.bak`.
 
-The manifest is parsed as TOML. Supported settings-schema keywords are `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, and `maxLength`.
+The manifest is parsed as TOML. Supported settings-schema keywords are `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, and `maxItems`.
 
 ### Update Check
 

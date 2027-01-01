@@ -1,6 +1,7 @@
 //! Plugin manifest and metadata.
 
 mod about;
+mod declared;
 mod directory;
 mod script;
 
@@ -14,8 +15,8 @@ use std::io::Read;
 
 pub(crate) use about::disturbs;
 pub use about::{printable, About, Author};
+use declared::Declared;
 pub use directory::{load_plugins_from_dir, resolve_code_path, LoadedPlugin};
-use script::Declared;
 
 /// Plugin manifest (dexcord-plugin.toml).
 #[derive(Debug, Clone, Serialize, Deserialize)]

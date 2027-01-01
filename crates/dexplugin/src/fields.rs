@@ -20,7 +20,9 @@ pub enum FieldKind {
         min: i64,
         max: i64,
     },
-    /// Anything else; it can only be changed in the settings file.
+    /// A list of entries with named fields.
+    List(Vec<Value>),
+    /// Anything else; it cannot be changed in the menu.
     Fixed(String),
 }
 
@@ -115,6 +117,10 @@ fn kind_of(property: &Value, value: Option<&Value>) -> FieldKind {
             },
             _ => fixed(value),
         },
+        Some("array") if property["items"]["properties"].is_object() => {
+            let entries = value.and_then(Value::as_array);
+            FieldKind::List(entries.cloned().unwrap_or_default())
+        }
         _ => fixed(value),
     }
 }

@@ -304,6 +304,8 @@ cargo run --bin dexcli -- plugin check <folder>
 cargo run --bin dexcli -- plugin list [text]
 cargo run --bin dexcli -- plugin info <name>
 cargo run --bin dexcli -- plugin set <name> <key> <value>
+cargo run --bin dexcli -- plugin add-entry <name> <list key> <field=value>...
+cargo run --bin dexcli -- plugin remove-entry <name> <list key> <number>
 cargo run --bin dexcli -- plugin order [name]...
 cargo run --bin dexcli -- plugin keygen <new key file>
 cargo run --bin dexcli -- plugin pack <folder> [--output <file.zip>] [--key <key file>]

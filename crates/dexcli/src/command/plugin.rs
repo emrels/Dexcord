@@ -89,13 +89,30 @@ pub(crate) enum PluginCommands {
     /// Show plugin info
     Info { name: String },
 
-    /// Change one of a plugin's settings
+    /// Change one of a plugin's settings; a list is given whole, as JSON
     Set {
         name: String,
         key: String,
         /// May start with `-`, as a negative number does.
         #[arg(allow_hyphen_values = true)]
         value: String,
+    },
+
+    /// Add an entry to a setting that is a list
+    AddEntry {
+        name: String,
+        key: String,
+        /// Each field of the entry, as name=value
+        #[arg(required = true, allow_hyphen_values = true)]
+        fields: Vec<String>,
+    },
+
+    /// Remove an entry of a setting that is a list
+    RemoveEntry {
+        name: String,
+        key: String,
+        /// Which one, as `plugin info` numbers them
+        number: usize,
     },
 
     /// Ask GitHub whether installed plugins have newer releases
@@ -273,6 +290,18 @@ async fn installed(command: PluginCommands) -> DexResult<()> {
             match loader.set_setting_text(&name, &key, &value) {
                 Ok(()) => println!("Set '{key}' of plugin '{name}'"),
                 Err(e) => println!("Failed to set '{key}' of plugin '{name}': {e}"),
+            }
+        }
+        PluginCommands::AddEntry { name, key, fields } => {
+            match loader.add_setting_entry(&name, &key, &fields) {
+                Ok(()) => println!("Added an entry to '{key}' of plugin '{name}'"),
+                Err(e) => println!("Failed to add to '{key}' of plugin '{name}': {e}"),
+            }
+        }
+        PluginCommands::RemoveEntry { name, key, number } => {
+            match loader.remove_setting_entry(&name, &key, number) {
+                Ok(()) => println!("Removed entry {number} of '{key}' of plugin '{name}'"),
+                Err(e) => println!("Failed to remove from '{key}' of plugin '{name}': {e}"),
             }
         }
         PluginCommands::Updates => print_updates(loader.plugins()).await?,

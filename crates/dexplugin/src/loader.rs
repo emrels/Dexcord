@@ -1,6 +1,7 @@
 //! Plugin loader and discovery.
 
 mod consent;
+mod entries;
 mod order;
 
 use crate::fields::{effective_values, runtime_values, setting_fields, SettingField};
