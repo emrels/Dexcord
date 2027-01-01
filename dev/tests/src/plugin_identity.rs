@@ -185,3 +185,29 @@ fn an_update_that_fails_puts_back_what_it_had_set_aside() {
     assert_eq!(read(settings(data.path())), MINE);
     assert!(granted(data.path()).is_some());
 }
+
+#[test]
+fn a_version_kept_from_before_does_not_take_over_a_strangers() {
+    let data = tempfile::tempdir().unwrap();
+    used(data.path(), source("1.0.0").path());
+    let theirs = source("1.1.0");
+    let update = prepare_update(data.path(), theirs.path()).unwrap().unwrap();
+    update.apply(None).unwrap();
+    std::fs::write(storage(data.path()), "{\"theirs\":1}").unwrap();
+
+    // Theirs breaks, so its next version does not take the place of mine as
+    // the one to go back to.
+    let folder = data.path().join("plugins").join("named");
+    std::fs::remove_file(folder.join("main.js")).unwrap();
+    let next = "export default () => { next; };";
+    std::fs::write(theirs.path().join("main.js"), next).unwrap();
+    let update = prepare_update(data.path(), theirs.path()).unwrap().unwrap();
+    assert!(update.keeps_holdings());
+    update.apply(None).unwrap();
+
+    let back = prepare_rollback(data.path(), "named").unwrap();
+    assert!(!back.keeps_holdings());
+    back.apply(None).unwrap();
+    assert!(!storage(data.path()).exists());
+    assert!(granted(data.path()).is_none());
+}

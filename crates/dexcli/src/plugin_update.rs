@@ -4,22 +4,22 @@
 
 mod differences;
 mod files;
+mod holdings;
+mod replace;
 
-use crate::consent::{accept_plugin, ask_consent};
-use crate::plugin_identity::{bring_back, same_plugin, set_aside, Moves};
+use crate::plugin_identity::{same_plugin, Moves};
 use crate::plugin_install::{copy_files, read, Staging};
 use dexcore::{DexError, DexResult};
 use dexplugin::grant::{Grant, Grants};
-use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{is_plugin_name, printable, PluginManifest};
 use dexplugin::order::Order;
 use dexplugin::package;
-use dexplugin::permission;
 use dexplugin::record::{InstallRecord, InstallRecords};
 pub use differences::same_place;
 use differences::{differences, other_signer, EDITED};
 use files::{installed_files, is_same, Kept, Swap};
-use std::io::{BufRead, Write};
+use holdings::{hand_over, Holdings};
+pub use replace::replace_plugin;
 use std::path::{Path, PathBuf};
 
 /// Where the version of `name` that was replaced is kept.
@@ -38,18 +38,6 @@ pub struct PendingUpdate {
     replaced: String,
     warnings: Vec<String>,
     holdings: Holdings,
-}
-
-/// What becomes of the installed version's settings, stored data and grants.
-enum Holdings {
-    /// The one that waits takes them over.
-    Kept,
-    /// It may be another plugin: it takes nothing over unless the user says it
-    /// is the same one.
-    Unproven,
-    /// Going back over a version that took nothing over: this one takes nothing
-    /// over either, and what was set aside then returns.
-    Returned(String),
 }
 
 /// The plugin in `source`, a folder or a `.zip` of one, ready to replace the
@@ -225,24 +213,26 @@ impl PendingUpdate {
         let aside = self.staging.path().join("aside");
         let mut swap = Swap::new(target, self.staging.files(), aside);
         let mut moves = Moves::default();
-        // What is not to be taken over goes before the new code is there.
-        let moved =
-            move_holdings(&self.data_dir, name, &self.holdings, &mut moves).and_then(|set_aside| {
-                swap.make().map(|()| set_aside).map_err(|e| {
-                    DexError::plugin(format!(
-                        "Cannot move the files of '{name}', is something in its folder open? {e}"
-                    ))
-                })
-            });
         let mut new = self.record.clone();
+        // A version that is not whole is not kept, and what is kept from before
+        // it may be another plugin's than the new one: not to take over.
+        let stranger = kept.is_none() && !follows_previous(&self.data_dir, name, new.as_ref());
+        let current = record.as_ref();
+        let handed = hand_over(&self.data_dir, name, &self.holdings, current, &mut moves);
+        let moved = handed.and_then(|set_aside| {
+            swap.make().map(|()| set_aside).map_err(|e| {
+                DexError::plugin(format!(
+                    "Cannot move the files of '{name}', is something in its folder open? {e}"
+                ))
+            })
+        });
         let replaced = moved.and_then(|set_aside| {
             if let Some(new) = &mut new {
-                new.set_aside = set_aside;
+                new.set_aside = set_aside.or_else(|| stranger.then(String::new));
             }
             save_record(&records, name, new.as_ref())?;
             match grant {
                 Some(grant) => grants.set(name, Some(grant)),
-                None if !keeps => grants.set(name, None),
                 None => Ok(()),
             }
         });
@@ -265,6 +255,11 @@ impl PendingUpdate {
             tracing::warn!("Failed to restore the record of {name}: {failed}");
         }
         moves.undo();
+        if !keeps {
+            if let Err(failed) = grants.set(name, held) {
+                tracing::warn!("Failed to restore what was accepted of {name}: {failed}");
+            }
+        }
         if let Some(kept) = kept {
             kept.undo();
         }
@@ -272,102 +267,12 @@ impl PendingUpdate {
     }
 }
 
-/// Set aside what the installed `name` holds, unless the new version takes it
-/// over, and bring back what is the new one's. Returns what its record is to
-/// say of it.
-fn move_holdings(
-    data_dir: &Path,
-    name: &str,
-    holdings: &Holdings,
-    moves: &mut Moves,
-) -> DexResult<Option<String>> {
-    if matches!(holdings, Holdings::Kept) {
-        return Ok(None);
-    }
-    let folder = set_aside(data_dir, name, moves)?.unwrap_or_default();
-    if let Holdings::Returned(own) = holdings {
-        bring_back(data_dir, name, own, moves)?;
-    }
-    Ok(Some(folder))
-}
-
-/// Put the version that waits in place of the installed one, after asking what
-/// needs asking on `out`: first about anything that is warned of. A no leaves
-/// the installed version.
-pub fn replace_plugin(
-    loader: &PluginLoader,
-    mut update: PendingUpdate,
-    answers: &mut impl BufRead,
-    out: &mut impl Write,
-) -> DexResult<()> {
-    let manifest = update.manifest().clone();
-    let name = &manifest.name;
-    let version = printable(&manifest.version);
-    writeln!(out, "'{name}' {} -> {version}", update.replaced_version())?;
-    for warning in update.warnings() {
-        writeln!(out, "  {warning}")?;
-    }
-    if !update.warnings().is_empty() && !agreed("Replace it?", answers, out)? {
-        writeln!(out, "Nothing changed")?;
-        return Ok(());
-    }
-    if update.may_be_another() {
-        let question = "It may be another plugin. Hand it the settings, stored data and \
-                        permissions of the installed one? Only if you know it is the same one";
-        if agreed(question, answers, out)? {
-            update.is_the_same();
-        }
-    }
-    let keeps = update.keeps_holdings();
-    let held = loader.granted(name).filter(|_| keeps);
-    let needs_more = |held: &&Grant| held.narrow(&manifest).is_none();
-    let answer = match held.as_ref().filter(needs_more) {
-        // Asked before anything changes.
-        Some(held) => match ask_consent(&manifest, Some(held), answers, out)? {
-            Some(refused) => Some(Grant::of(&manifest, &refused)),
-            None => {
-                writeln!(out, "Nothing changed: the installed version stays")?;
-                return Ok(());
-            }
-        },
-        None => None,
-    };
-    let asked = answer.is_some();
-    update.apply(answer)?;
-    writeln!(out, "Plugin '{name}' is now v{version}")?;
-    if !keeps {
-        writeln!(
-            out,
-            "It has none of the settings, stored data and permissions of the one it replaced"
-        )?;
-    }
-    match held {
-        None => accept_plugin(loader, &manifest, answers, out)?,
-        Some(held) if !asked => {
-            let off: Vec<&str> = (manifest.optional_permissions.iter())
-                .filter(|optional| !permission::allows(&held.permissions, **optional))
-                .map(|optional| optional.name())
-                .collect();
-            if !off.is_empty() {
-                writeln!(
-                    out,
-                    "Off until you allow them: {} (dexcli plugin accept {name})",
-                    off.join(", ")
-                )?;
-            }
-        }
-        Some(_) => {}
-    }
-    Ok(())
-}
-
-fn agreed(question: &str, answers: &mut impl BufRead, out: &mut impl Write) -> DexResult<bool> {
-    write!(out, "{question} [y/N] ")?;
-    out.flush()?;
-    let mut answer = String::new();
-    answers.read_line(&mut answer)?;
-    let answer = answer.trim().to_ascii_lowercase();
-    Ok(answer == "y" || answer == "yes")
+/// Whether `new` may take over from the version of `name` kept as the previous
+/// one.
+fn follows_previous(data_dir: &Path, name: &str, new: Option<&InstallRecord>) -> bool {
+    let previous = InstallRecords::new(&previous_folder(data_dir, name)).load(name);
+    let previous = previous.ok().flatten();
+    (previous.zip(new)).is_some_and(|(previous, new)| same_plugin(&previous, new))
 }
 
 /// The files of the plugin in `source`, copied to where no plugin is loaded

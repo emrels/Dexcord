@@ -4,6 +4,7 @@
 use crate::plugin_update::same_place;
 use dexcore::DexResult;
 use dexplugin::record::{InstallRecord, InstallRecords};
+use dexplugin::storage::{change_holder, restore_holder};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -34,9 +35,15 @@ pub fn set_aside_folder(data_dir: &Path, name: &str) -> Option<PathBuf> {
     Some(set_aside_root(data_dir, name).join(folder))
 }
 
+/// A plugin's folder, and what marked whose its storage was.
+type Holder = (PathBuf, Option<Vec<u8>>);
+
 /// Files that were moved, until undone.
 #[derive(Default)]
-pub(crate) struct Moves(Vec<(PathBuf, PathBuf)>);
+pub(crate) struct Moves {
+    files: Vec<(PathBuf, PathBuf)>,
+    holder: Option<Holder>,
+}
 
 impl Moves {
     /// Move `from`, if it is there.
@@ -48,15 +55,20 @@ impl Moves {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::rename(&from, &to)?;
-        self.0.push((from, to));
+        self.files.push((from, to));
         Ok(())
     }
 
     /// Everything back where it was, the last moved first.
     pub(crate) fn undo(&self) {
-        for (from, to) in self.0.iter().rev() {
+        for (from, to) in self.files.iter().rev() {
             if let Err(e) = std::fs::rename(to, from) {
                 tracing::warn!("Failed to move {} back: {e}", to.display());
+            }
+        }
+        if let Some((folder, before)) = &self.holder {
+            if let Err(e) = restore_holder(folder, before.as_deref()) {
+                tracing::warn!("Failed to mark {} as it was: {e}", folder.display());
             }
         }
     }
@@ -94,11 +106,16 @@ pub(crate) fn set_aside(
         folder = format!("{seconds}-{next}");
         next += 1;
     }
-    let before = moves.0.len();
+    // First, so that a running instance of the plugin that held them reaches
+    // neither what is moved nor what comes in its place.
+    let plugin = data_dir.join("plugins").join(name);
+    let marked = change_holder(&plugin)?;
+    moves.holder = Some((plugin, marked));
+    let before = moves.files.len();
     for (held, kept) in held_files(data_dir, name, &root.join(&folder)) {
         moves.file(held, kept)?;
     }
-    Ok((moves.0.len() > before).then_some(folder))
+    Ok((moves.files.len() > before).then_some(folder))
 }
 
 /// Move back what [`set_aside`] put in `folder`.

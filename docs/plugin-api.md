@@ -363,7 +363,7 @@ A name does not make two plugins one, since whoever writes a plugin chooses it. 
 
 - `update` asks whether a version that may be another plugin is the same one. Unless you say yes, it gets none of the settings, stored data and permissions of the one it replaces, and no place in the order; it asks for permissions as a new plugin does. `rollback` then gives the replaced version its own back.
 - `uninstall` keeps settings. `install` gives them to the same plugin alone.
-- What is not handed over is moved to `plugin-set-aside/<name>/` in the data directory, and `dexcli` says where. Uninstalling the plugin of that name deletes it.
+- What is not handed over is moved to `plugin-set-aside/<name>/` in the data directory, and `dexcli` says where. Uninstalling the plugin of that name deletes it. A running instance of the replaced plugin reaches the storage no more. `rollback` does not bring back what was set aside from a plugin that was copied in by hand.
 
 #### Order of plugins
 

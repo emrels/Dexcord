@@ -307,8 +307,5 @@ fn accept(loader: &PluginLoader, manifest: &PluginManifest) -> DexResult<()> {
 /// Put the version that waits in place, asking on the console.
 fn replace(loader: &PluginLoader, update: PendingUpdate) -> DexResult<()> {
     let mut answers = std::io::stdin().lock();
-    let name = update.manifest().name.clone();
-    replace_plugin(loader, update, &mut answers, &mut std::io::stdout())?;
-    print_set_aside(&name);
-    Ok(())
+    replace_plugin(loader, update, &mut answers, &mut std::io::stdout())
 }

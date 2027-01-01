@@ -151,7 +151,11 @@ fn install_folder(data_dir: &Path, folder: &Path, from: &str) -> DexResult<Plugi
         }
         let mut record = InstallRecord::new(folder, &target, &installed)?;
         record.source = from.to_string();
-        if !(before.as_ref()).is_some_and(|before| same_plugin(before, &record)) {
+        let same = (before.as_ref()).is_some_and(|before| same_plugin(before, &record));
+        // On a first install of a name there is nothing to keep from it.
+        let settings = data_dir.join("plugin-settings");
+        let held = before.is_some() || settings.join(format!("{}.json", installed.name)).exists();
+        if !same && held {
             record.set_aside = set_aside(data_dir, &installed.name, &mut moves)?;
         }
         records.save(&installed.name, &record)?;
