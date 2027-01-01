@@ -19,11 +19,15 @@ use tracing::warn;
 
 /// How a certificate says which names it may vouch for (OID 2.5.29.30).
 const NAME_CONSTRAINTS_OID: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x1e];
+/// And for what purposes (OID 2.5.29.37).
+const EXTENDED_KEY_USAGE_OID: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x25];
 
-/// Whether the authority of `der` is limited to some names. Those made before
-/// they were are not, and stay in use until replaced.
+/// Whether the authority of `der` is limited to some names and purposes. Those
+/// made before they were are not, and stay in use until replaced.
 pub fn is_limited(der: &[u8]) -> bool {
-    (der.windows(NAME_CONSTRAINTS_OID.len())).any(|window| window == NAME_CONSTRAINTS_OID)
+    [NAME_CONSTRAINTS_OID, EXTENDED_KEY_USAGE_OID]
+        .iter()
+        .all(|oid| der.windows(oid.len()).any(|window| window == *oid))
 }
 
 /// Initialize or load the CA certificate and key.
@@ -50,7 +54,7 @@ async fn load_ca(
     ensure_ca_pem(cert_path, &cert_der)?;
     if !is_limited(&cert_der) {
         warn!(
-            "The certificate authority in {} can vouch for any website; see \"Removing Dexcord\" to make a new one",
+            "The certificate authority in {} can vouch for any website: `dexcli setup` replaces it",
             cert_path.display()
         );
     }
@@ -72,12 +76,14 @@ fn ca_certificate_params() -> DexResult<CertificateParams> {
         .distinguished_name
         .push(DnType::OrganizationName, "Dexcord");
     params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Constrained(0));
-    // Whoever copies the key can stand in for Discord, and for nothing else.
-    // No address is excepted: none is read.
+    // Whoever copies the key can stand in for Discord, and for nothing else:
+    // not for another website, and without the purpose below Windows would take
+    // programs and mail signed with it. No address is excepted: none is read.
     let every_address = [
         CidrSubnet::V4([0; 4], [0; 4]),
         CidrSubnet::V6([0; 16], [0; 16]),
     ];
+    params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
     params.name_constraints = Some(NameConstraints {
         permitted_subtrees: (DEFAULT_INTERCEPT_SUFFIXES.iter())
             .map(|domain| GeneralSubtree::DnsName(domain.to_string()))

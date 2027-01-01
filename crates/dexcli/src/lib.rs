@@ -37,7 +37,7 @@ pub use plugins::{
 };
 pub use reload::{plugin_stamp, watch_plugins};
 pub use setup::{remove_all, set_up, Footprint};
-pub use shortcut::{add_shortcut, shortcut_in, start_menu};
+pub use shortcut::{add_shortcut, shortcut_in, show_error, start_menu};
 pub use trust::{TrustStore, UserRootStore};
 pub use updates::{
     check_updates, github_repository, log_updates, print_updates, UpdateStatus, GITHUB_API,

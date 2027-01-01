@@ -38,7 +38,15 @@ pub(crate) fn remove_all(discord_path: Option<PathBuf>, config: &DexConfig) -> D
         config.proxy.discord_path.as_deref(),
         local_app_data.as_deref(),
     );
+    let mut proxy = config.proxy.clone();
+    persist_ca(&mut proxy, &data_dir);
+    let cert = proxy.ca_cert_path;
+    let pem = cert.as_ref().map(|cert| cert.with_extension("pem"));
     let footprint = Footprint {
+        ca_files: [cert, pem, proxy.ca_key_path]
+            .into_iter()
+            .flatten()
+            .collect(),
         data_dir,
         config_dir: dexcore::config_dir(),
         start_menu: start_menu(),
@@ -61,13 +69,4 @@ fn is_dexcords(folder: &Path) -> bool {
         .parent()
         .and_then(Path::file_name)
         .is_some_and(|name| name.eq_ignore_ascii_case("Dexcord"))
-}
-
-/// A shortcut's window closes with the program: let what went wrong be read.
-pub(crate) fn show_until_enter(error: &DexError) {
-    println!("\nDexcord did not start: {error}\nPress Enter to close this window.");
-    let mut line = String::new();
-    if let Err(e) = std::io::stdin().read_line(&mut line) {
-        tracing::warn!("Cannot wait for Enter: {e}");
-    }
 }

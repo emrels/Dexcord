@@ -12,6 +12,9 @@ const NATIVE: [&str; 2] = ["dexhost.dll", ".dexcord-native"];
 
 /// What of Dexcord is on this computer, beside the certificate.
 pub struct Footprint {
+    /// The certificate authority and its key, which the configuration may keep
+    /// outside the folders.
+    pub ca_files: Vec<PathBuf>,
     /// Plugins, what they stored, themes, the certificate and logs.
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
@@ -57,6 +60,9 @@ pub async fn set_up(
         }
     }
 
+    // Whatever is decided below: an old one is a risk by itself.
+    remove_others(&certificate, store, answers, out)?;
+
     if store.trusts(&certificate)? {
         writeln!(out, "Windows already trusts your Dexcord certificate.")?;
     } else {
@@ -84,8 +90,13 @@ pub async fn set_up(
         writeln!(out, "Trusted.")?;
     }
 
-    if let Some(folder) = start_menu.filter(|folder| shortcut_in(folder).is_none()) {
-        if agreed("Add Dexcord to the Start menu?", answers, out)? {
+    if let Some(folder) = start_menu {
+        // One that is there may start a program that has since moved.
+        let question = match shortcut_in(folder) {
+            Some(_) => "Point the Start menu's Dexcord at this program?",
+            None => "Add Dexcord to the Start menu?",
+        };
+        if agreed(question, answers, out)? {
             let link = add_shortcut(folder, program)?;
             writeln!(out, "Added {}", link.display())?;
         }
@@ -94,6 +105,34 @@ pub async fn set_up(
         out,
         "Quit Discord completely, then start Dexcord from the Start menu or with `dexcli launch`."
     )?;
+    Ok(())
+}
+
+/// Offer to stop trusting authorities of Dexcord's that are no longer used:
+/// their keys may be anywhere.
+fn remove_others(
+    current: &[u8],
+    store: &dyn TrustStore,
+    answers: &mut impl BufRead,
+    out: &mut impl Write,
+) -> DexResult<()> {
+    let others: Vec<Vec<u8>> = (store.ours()?.into_iter())
+        .filter(|certificate| certificate != current)
+        .collect();
+    if others.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        out,
+        "Windows also trusts {} Dexcord certificate(s) that this setup does not use.",
+        others.len()
+    )?;
+    if agreed("Remove them? Windows will ask you too.", answers, out)? {
+        for certificate in &others {
+            store.remove(certificate)?;
+        }
+        writeln!(out, "Removed.")?;
+    }
     Ok(())
 }
 
@@ -107,13 +146,18 @@ pub fn remove_all(
 ) -> DexResult<bool> {
     let certificates = store.ours()?;
     let shortcut = footprint.start_menu.as_deref().and_then(shortcut_in);
-    let native: Vec<PathBuf> = (footprint.discord_dir.iter())
-        .flat_map(|dir| NATIVE.iter().map(|name| dir.join(name)))
-        .filter(|file| file.is_file())
-        .collect();
     let folders: Vec<&PathBuf> = [&footprint.data_dir, &footprint.config_dir]
         .into_iter()
         .filter(|folder| folder.is_dir())
+        .collect();
+    let beside_discord =
+        (footprint.discord_dir.iter()).flat_map(|dir| NATIVE.iter().map(|name| dir.join(name)));
+    // Those in the folders go with them.
+    let elsewhere = (footprint.ca_files.iter())
+        .filter(|file| !folders.iter().any(|folder| file.starts_with(folder)))
+        .cloned();
+    let files: Vec<PathBuf> = (beside_discord.chain(elsewhere))
+        .filter(|file| file.is_file())
         .collect();
 
     writeln!(out, "Quit Discord and Dexcord first. This removes:")?;
@@ -124,7 +168,7 @@ pub fn remove_all(
             certificates.len()
         )?;
     }
-    for file in shortcut.iter().chain(&native) {
+    for file in shortcut.iter().chain(&files) {
         writeln!(out, "  {}", file.display())?;
     }
     for folder in &folders {
@@ -144,12 +188,22 @@ pub fn remove_all(
     for certificate in &certificates {
         store.remove(certificate)?;
     }
-    for file in shortcut.iter().chain(&native) {
+    for file in shortcut.iter().chain(&files) {
         remove_file(file)?;
     }
     for folder in folders {
+        // Of a link only the link goes: say where the rest still is.
+        let target = std::fs::read_link(folder).ok();
         std::fs::remove_dir_all(folder)
             .map_err(|e| DexError::config(format!("Cannot remove {}: {e}", folder.display())))?;
+        if let Some(target) = target {
+            writeln!(
+                out,
+                "{} was a link: what is in {} is still there.",
+                folder.display(),
+                target.display()
+            )?;
+        }
     }
     writeln!(
         out,

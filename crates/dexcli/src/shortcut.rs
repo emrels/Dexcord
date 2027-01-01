@@ -1,8 +1,11 @@
-//! The Start menu's shortcut, which starts Dexcord without a terminal.
+//! The Start menu's shortcut, which starts Dexcord without a terminal, and what
+//! is shown when that fails.
 
 use dexcore::{DexError, DexResult};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use windows::core::{w, HSTRING};
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
 
 const NAME: &str = "Dexcord.lnk";
 /// A window that starts minimized, in the words of the Windows shell.
@@ -23,7 +26,7 @@ pub fn add_shortcut(folder: &Path, program: &Path) -> DexResult<PathBuf> {
     let script =
         "$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:DEXCORD_LINK); \
                   $link.TargetPath = $env:DEXCORD_PROGRAM; \
-                  $link.Arguments = 'launch --wait-on-error'; \
+                  $link.Arguments = 'launch --show-errors'; \
                   $link.WorkingDirectory = (Split-Path -Parent $env:DEXCORD_PROGRAM); \
                   $link.WindowStyle = $env:DEXCORD_WINDOW; \
                   $link.Save()";
@@ -41,6 +44,17 @@ pub fn add_shortcut(folder: &Path, program: &Path) -> DexResult<PathBuf> {
         )));
     }
     Ok(link)
+}
+
+/// Say in a window of its own why Dexcord did not start: the shortcut's window
+/// is minimized and closes with the program. Returns once it is dismissed.
+pub fn show_error(error: &DexError) {
+    let text = HSTRING::from(format!("Dexcord did not start:\n\n{error}"));
+    // SAFETY: both are terminated strings that outlive the call, and there is
+    // no owner window.
+    unsafe {
+        MessageBoxW(None, &text, w!("Dexcord"), MB_OK | MB_ICONERROR);
+    }
 }
 
 /// Where the shortcut of `folder` is, if there is one.

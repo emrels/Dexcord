@@ -6,9 +6,11 @@ use windows::core::{w, HSTRING};
 use windows::Win32::Security::Cryptography::{
     CertAddCertificateContextToStore, CertCloseStore, CertCreateCertificateContext,
     CertDeleteCertificateFromStore, CertDuplicateCertificateContext, CertFindCertificateInStore,
-    CertFreeCertificateContext, CertOpenSystemStoreW, CERT_CONTEXT, CERT_FIND_EXISTING,
-    CERT_FIND_FLAGS, CERT_FIND_SUBJECT_STR, CERT_STORE_ADD_REPLACE_EXISTING, HCERTSTORE,
-    X509_ASN_ENCODING,
+    CertFreeCertificateContext, CertOpenStore, CertOpenSystemStoreW, CERT_CONTEXT,
+    CERT_FIND_EXISTING, CERT_FIND_FLAGS, CERT_FIND_SUBJECT_STR, CERT_OPEN_STORE_FLAGS,
+    CERT_QUERY_ENCODING_TYPE, CERT_STORE_ADD_REPLACE_EXISTING, CERT_STORE_OPEN_EXISTING_FLAG,
+    CERT_STORE_PROV_SYSTEM_REGISTRY_W, CERT_STORE_READONLY_FLAG, CERT_SYSTEM_STORE_CURRENT_USER,
+    HCERTSTORE, X509_ASN_ENCODING,
 };
 
 /// The name every certificate authority of Dexcord's is made with.
@@ -19,7 +21,8 @@ const AUTHORITY: &str = "Dexcord Proxy CA";
 pub trait TrustStore {
     /// Whether the certificate `der` is trusted.
     fn trusts(&self, der: &[u8]) -> DexResult<bool>;
-    /// Every trusted certificate authority that Dexcord made.
+    /// Every certificate authority Dexcord made that the user's own store
+    /// trusts: one trusted for the whole computer is not the user's to remove.
     fn ours(&self) -> DexResult<Vec<Vec<u8>>>;
     fn add(&self, der: &[u8]) -> DexResult<()>;
     fn remove(&self, der: &[u8]) -> DexResult<()>;
@@ -36,7 +39,7 @@ impl TrustStore for UserRootStore {
     }
 
     fn ours(&self) -> DexResult<Vec<Vec<u8>>> {
-        let store = Store::open()?;
+        let store = Store::users_own()?;
         let name = HSTRING::from(AUTHORITY);
         let mut found = Vec::new();
         let mut previous: Option<*const CERT_CONTEXT> = None;
@@ -98,6 +101,30 @@ impl Store {
             .map_err(|e| DexError::config(format!("Cannot open the certificate store: {e}")))
     }
 
+    /// The user's own part of that store, without what the computer adds to
+    /// it, to be read.
+    fn users_own() -> DexResult<Self> {
+        let flags = CERT_OPEN_STORE_FLAGS(
+            CERT_SYSTEM_STORE_CURRENT_USER
+                | CERT_STORE_READONLY_FLAG.0
+                | CERT_STORE_OPEN_EXISTING_FLAG.0,
+        );
+        let name = w!("ROOT");
+        // SAFETY: the provider takes the store's name, a terminated string that
+        // outlives the call.
+        unsafe {
+            CertOpenStore(
+                CERT_STORE_PROV_SYSTEM_REGISTRY_W,
+                CERT_QUERY_ENCODING_TYPE(0),
+                None,
+                flags,
+                Some(name.as_ptr() as *const c_void),
+            )
+        }
+        .map(Self)
+        .map_err(|e| DexError::config(format!("Cannot open the certificate store: {e}")))
+    }
+
     /// The next certificate after `previous` that matches, or null.
     fn find(
         &self,
@@ -120,7 +147,7 @@ impl Store {
 
 impl Drop for Store {
     fn drop(&mut self) {
-        // SAFETY: opened by `open`, closed once.
+        // SAFETY: opened by this type, closed once.
         if let Err(e) = unsafe { CertCloseStore(self.0, 0) } {
             tracing::warn!("Failed to close the certificate store: {e}");
         }

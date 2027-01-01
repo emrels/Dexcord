@@ -84,7 +84,7 @@ powershell -ExecutionPolicy Bypass -File dev/build-js.ps1
 To run plugins, Dexcord reads Discord's traffic on your computer, so Windows has to trust a certificate. `setup` makes one for you alone, asks whether to trust it (Windows then asks you too) and offers to add Dexcord to the Start menu.
 
 > [!CAUTION]
-> The certificate can vouch for Discord's domains only, but its key is a plain file in Dexcord's data folder: whoever copies that file can pose as Discord to you. A certificate made by an earlier Dexcord can vouch for **any** website; `setup` offers to replace it. [Remove Dexcord](#removing-dexcord) when you stop using it. If you only want the menu and themes, skip this step and start with `launch --no-proxy`.
+> The certificate can vouch for Discord's servers only, but its key is a plain file in Dexcord's data folder: whoever copies that file can pose as Discord to you. A certificate made by an earlier Dexcord can vouch for **any** website; `setup` offers to replace it. [Remove Dexcord](#removing-dexcord) when you stop using it. If you only want the menu and themes, skip this step and start with `launch --no-proxy`.
 
 ### 4. Add a plugin and start
 
