@@ -1,4 +1,4 @@
-//! The menu's opening chime, synthesized rather than shipped as a file.
+//! The opening chime, synthesized rather than shipped as a file.
 //!
 //! An E flat chord with an added ninth: a faint swell, a warm strike as the
 //! light bursts out of the button, and a soft tail.

@@ -1,7 +1,7 @@
 //! The menu's synthesized chime and when it asks for it.
 
 use dexnative::ui::menu::Menu;
-use dexnative::ui::sound::{wav, RATE};
+use dexnative::ui::wave::chime::{wav, RATE};
 
 /// Left and right samples, as fractions of full scale.
 fn samples() -> Vec<[f32; 2]> {

@@ -1,19 +1,12 @@
 //! How the menu looks in one frame.
 
-use super::aura::Aura;
 use super::layout::{HEADER, PADDING};
-use super::menu::{Menu, BURST, CLOSE, TURN};
-use super::motion::bump;
-use super::palette::{smooth, Palette, Shift};
-use super::quad::{Hsla, Quad, Rect};
+use super::menu::{Menu, BURST, TURN};
+use super::palette::{bump, smooth, Palette, Shift};
+use super::quad::{Quad, Rect};
 use super::style::{PANEL, RAISED, TEXT, TEXT_DIM, WHITE};
 use super::text::TextPainter;
-
-const RADIUS: f32 = 24.0;
-/// How large the panel has to be, of its resting size, for its contents to be
-/// drawn. Squeezed any smaller, thousands of glyph pieces pile onto the same
-/// few pixels, and sorting them holds GPUI up for tens of milliseconds a frame.
-const LEGIBLE: f32 = 0.7;
+use super::wave::flight::{Flight, CLOSE};
 
 impl Menu {
     fn palette(&self) -> Palette {
@@ -40,35 +33,26 @@ impl Menu {
     pub fn paint(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let first = out.len();
         let palette = self.palette();
-        let button = self.button_rect();
+        let flight = self.flight(palette);
         let showing = self.opened || self.folded < CLOSE;
         if showing {
-            Aura {
-                size: self.view,
-                origin: (button.x + button.w / 2.0, button.y + button.h / 2.0),
-                palette,
-                age: self.age,
-                flow: self.flow,
-                strength: smooth(0.0, 0.2, self.age),
-                folding: self.folding(),
-            }
-            .paint(out);
+            flight.aura(self.view).paint(out);
         }
         if showing || self.title_bar {
-            self.paint_button(palette, text, out);
+            self.paint_button(&flight, text, out);
         }
         if showing {
             let (fit, scale) = (self.fit(), text.scale());
             let first = out.len();
             text.set_scale(scale * fit);
-            self.paint_wake(palette, out);
-            self.paint_panel(palette, text, out);
-            self.paint_spark_home(palette, out);
+            flight.paint_wake(out);
+            self.paint_panel(&flight, text, out);
+            flight.paint_spark_home(out);
             text.set_scale(scale);
             for quad in &mut out[first..] {
                 *quad = quad.scaled(fit);
             }
-            self.paint_sparks(palette, out);
+            flight.paint_sparks(out);
         }
         // Last, so that nothing is over it.
         self.consent
@@ -81,30 +65,9 @@ impl Menu {
         });
     }
 
-    fn paint_button(&self, palette: Palette, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let button = self.button_shape();
-        let radius = button.h / 2.0;
-        // Lit while open, and until it has swallowed the closing light.
-        let open = if self.is_open() {
-            1.0
-        } else {
-            1.0 - smooth(0.88, 1.0, self.folding())
-        };
-        let lit = self.button_hover.value.max(open);
-        if lit > 0.0 {
-            let halo = palette.at(self.flow * 0.2, 0.6 * lit);
-            out.push(Quad::glow(button, halo, 10.0).rounded(radius));
-        }
-        out.push(Quad::fill(button, palette.tint(RAISED)).rounded(radius));
-        if lit > 0.0 {
-            let from = palette.at(self.flow * 0.2, lit);
-            let to = palette.at(self.flow * 0.2 + 0.3, lit);
-            out.push(
-                Quad::fill(button, from)
-                    .gradient(90.0, from, to)
-                    .rounded(radius),
-            );
-        }
+    fn paint_button(&self, flight: &Flight, text: &mut TextPainter, out: &mut Vec<Quad>) {
+        let surface = flight.palette.tint(RAISED);
+        flight.paint_button(surface, self.button_hover.value, out);
         let label = "Dexcord";
         let rest = self.button_rect();
         let x = rest.x + (rest.w - text.width(label, 14.0)) / 2.0;
@@ -113,57 +76,22 @@ impl Menu {
 
     /// The panel and its contents, laid out where it rests and then moved to
     /// where it is.
-    fn paint_panel(&self, palette: Palette, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let rest = self.panel_rect();
-        let folding = self.folding();
-        let alpha = smooth(0.04, 0.3, self.age) * (1.0 - smooth(0.46, 0.6, folding));
-        if alpha <= 0.0 {
+    fn paint_panel(&self, flight: &Flight, text: &mut TextPainter, out: &mut Vec<Quad>) {
+        if flight.alpha() <= 0.0 {
             return;
         }
         let first = out.len();
-        // Folding, its corners round off until it is a drop of light.
-        let fold = smooth(0.2, 0.5, folding);
-        let radius = RADIUS + (rest.w.min(rest.h) / 2.0 - RADIUS) * fold;
-
-        let shade = Hsla::new(0.68, 0.5, 0.02, 0.6 * alpha);
-        out.push(Quad::glow(rest, shade, 28.0).rounded(radius));
-        // A thin line of the theme's color, thickening as the panel folds.
-        let lit = palette.at(0.0, 0.7 * alpha);
-        out.push(
-            Quad::fill(rest, palette.tint(PANEL).fade(alpha))
-                .rounded(radius)
-                .bordered(1.0 + 6.0 * fold, lit),
-        );
-        let pose = self.pose();
-        if pose.scale >= LEGIBLE {
-            self.paint_contents(rest, palette, alpha, text, out);
+        flight.paint_glass(flight.palette.tint(PANEL), out);
+        if flight.legible() {
+            self.paint_contents(flight, text, out);
         }
-
-        let from = (rest.x + rest.w / 2.0, rest.y + rest.h / 2.0);
-        for quad in &mut out[first..] {
-            *quad = quad.transformed(from, pose.center, pose.scale);
-        }
+        flight.carry(&mut out[first..]);
     }
 
-    fn paint_contents(
-        &self,
-        rest: Rect,
-        palette: Palette,
-        alpha: f32,
-        text: &mut TextPainter,
-        out: &mut Vec<Quad>,
-    ) {
-        let folding = self.folding();
+    fn paint_contents(&self, flight: &Flight, text: &mut TextPainter, out: &mut Vec<Quad>) {
+        let (rest, palette, alpha) = (flight.panel, flight.palette, flight.alpha());
         let last = self.rows.len() + 1;
-        // Contents rise into place one after another, and leave the other way
-        // round: how much of part `order` shows, and how far below it sits.
-        let enter = |order: usize| {
-            let start = 0.45 + 0.055 * order as f32;
-            let come = smooth(start, start + 0.35, self.age);
-            let start = 0.025 * last.saturating_sub(order) as f32;
-            let go = smooth(start, start + 0.16, folding);
-            (come * (1.0 - go), 20.0 * (1.0 - come) - 14.0 * go)
-        };
+        let enter = |order: usize| flight.entering(order, last);
         // Turning to a settings page and back slides the contents in.
         let turned = smooth(0.0, TURN, self.turned);
         let inner = self.page.is_some() || self.overview;

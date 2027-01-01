@@ -6,22 +6,17 @@ mod input;
 
 use super::about_page::Details;
 use super::consent::{Consent, ConsentRequest};
-use super::palette::{bounce, hue_between, BLURPLE};
+use super::palette::{bounce, hue_between, Palette, BLURPLE};
 use super::settings_page::{Control, Setting, SettingValue};
+use super::wave::flight::{Flight, CLOSE, PACE};
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
 pub const TITLE_BAR: f32 = 34.0;
 /// Seconds without input after which the light comes to rest, so that a menu
 /// left open does not keep Discord redrawing.
 pub const REST_AFTER: f32 = 12.0;
-/// How much faster than written the opening plays: the wave, the edges and the
-/// panel's arrival. Its last light settles 2.1 written seconds in, so it is over
-/// 0.8 s after the press. The colors keep flowing at their own pace.
-const PACE: f32 = 2.1 / 0.8;
 /// How long the flash of a switched plugin lasts.
 pub(super) const BURST: f32 = 0.5;
-/// Seconds the menu takes to fold back into its button.
-pub(super) const CLOSE: f32 = 0.62;
 /// Seconds a settings page takes to slide in.
 pub(super) const TURN: f32 = 0.22;
 /// Seconds the colors take to bounce over to a newly chosen theme.
@@ -335,6 +330,25 @@ impl Menu {
                 bounce(done),
             )),
             None => chosen,
+        }
+    }
+
+    /// How folded it is: `0` while open, `1` once closed.
+    pub(super) fn folding(&self) -> f32 {
+        (self.folded / CLOSE).clamp(0.0, 1.0)
+    }
+
+    /// The animation as it is now, in the colors of `palette`.
+    pub(super) fn flight(&self, palette: Palette) -> Flight {
+        Flight {
+            button: self.button_rect(),
+            panel: self.panel_rect(),
+            fit: self.fit(),
+            open: self.opened,
+            age: self.age,
+            folding: self.folding(),
+            flow: self.flow,
+            palette,
         }
     }
 

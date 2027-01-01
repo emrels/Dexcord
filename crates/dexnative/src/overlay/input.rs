@@ -4,7 +4,7 @@
 use super::scenes::{self, press};
 use super::window::{client_size, scale};
 use super::{request_frame, styles, State, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
-use crate::audio;
+use crate::ui::wave::player;
 use dexcore::scene::UiEvent;
 use parking_lot::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
@@ -355,7 +355,7 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
                 }
             }
             if state.menu.take_chime() {
-                audio::play();
+                player::play();
             }
             if let Some(action) = action {
                 (state.on_action)(&action);

@@ -1,7 +1,6 @@
 //! A plugin's row in the list, and the switch it shares with settings pages.
 
 use super::menu::{Menu, Row};
-use super::motion::inflate;
 use super::palette::Palette;
 use super::quad::{Quad, Rect};
 use super::style::{RAISED, TEXT, TEXT_DIM, TRACK, WHITE};
@@ -25,7 +24,7 @@ impl Menu {
         }
 
         let badge = Rect::new(area.x + 12.0, area.y + (area.h - 34.0) / 2.0, 34.0, 34.0);
-        let badge = inflate(badge, 1.5 * hover);
+        let badge = badge.inflate(1.5 * hover);
         self.paint_badge(row, badge, palette, alpha, text, out);
 
         let left = area.x + 60.0;

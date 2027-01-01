@@ -1,8 +1,7 @@
 //! The tray of theme swatches under the plugin list.
 
 use super::menu::{Menu, TITLE_BAR};
-use super::motion::{bump, inflate};
-use super::palette::Palette;
+use super::palette::{bump, Palette};
 use super::quad::{Hsla, Quad, Rect};
 use super::style::{RAISED, TEXT, TEXT_DIM};
 use super::text::TextPainter;
@@ -46,9 +45,9 @@ impl Menu {
             } else {
                 0.0
             };
-            let shown = inflate(swatch, grown + popped);
+            let shown = swatch.inflate(grown + popped);
             if selected {
-                let ring = inflate(shown, 4.0);
+                let ring = shown.inflate(4.0);
                 out.push(
                     Quad::fill(ring, Hsla::new(0.0, 0.0, 0.0, 0.0))
                         .rounded(ring.h / 2.0)

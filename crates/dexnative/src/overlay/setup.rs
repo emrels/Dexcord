@@ -7,13 +7,13 @@ use super::{
     InsertFn, PushFn, State, DETOURS, DRAW_ROOTS, ENABLE, FORCE_FRAME, INSERT, INVALIDATOR,
     ORIGINAL_PROC, PUSH, SET_DIRTY, STATE, WINDOW, WINDOW_DRAW,
 };
-use crate::audio;
 use crate::builds::Build;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::panels::Panels;
 use crate::ui::popup::Popups;
 use crate::ui::slots::Slots;
 use crate::ui::text::TextPainter;
+use crate::ui::wave::player;
 use dexcore::scene::SlotPlace;
 use dexcore::{DexError, DexResult};
 use parking_lot::Mutex;
@@ -71,7 +71,7 @@ pub fn install(
         }
     }
 
-    audio::prepare();
+    player::prepare();
     STATE
         .set(Mutex::new(State {
             menu,

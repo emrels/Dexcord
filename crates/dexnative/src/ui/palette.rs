@@ -139,6 +139,15 @@ pub fn smooth(from: f32, to: f32, t: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// `0` outside `0..1`, rising to `1` in the middle of it.
+pub fn bump(t: f32) -> f32 {
+    if (0.0..1.0).contains(&t) {
+        (t * std::f32::consts::PI).sin()
+    } else {
+        0.0
+    }
+}
+
 /// Settles on `1` after running a little past it.
 pub fn overshoot(t: f32) -> f32 {
     let x = t.clamp(0.0, 1.0) - 1.0;
