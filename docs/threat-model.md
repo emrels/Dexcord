@@ -50,7 +50,7 @@ What a plugin written to do harm can try after the user has accepted it, what st
 - **Scoped interception**: By default only `discord.com`, `discord.gg`, `discordapp.com`, and `discord.media` suffixes are MITM-intercepted; other `CONNECT` targets are tunneled unchanged.
 - **Trusted upstream validation**: Upstream connections use rustls with the web platform/root store (`UpstreamClient`). Certificate verification is not disabled.
 - **TLS termination**: The proxy generates a local CA and per-host leaf certificates signed with ECDSA P-256 for the SNI/hostname, including IP SAN handling.
-- **CA persistence**: `dexcli proxy` and `launch` keep the CA in the Dexcord data directory (`ca-cert.der`, `ca-key.der`) unless `ca_cert_path`/`ca_key_path` are configured, so that one trusted certificate keeps working. The private key is therefore on disk. Library callers of `dexproxy` that set no paths still get an in-memory CA.
+- **CA persistence**: `dexcli proxy` and `launch` keep the CA in the Dexcord data directory (`ca-cert.der`, `ca-key.der`) unless `ca_cert_path`/`ca_key_path` are configured, so that one trusted certificate keeps working. The private key is therefore on disk. A new CA is limited to the intercepted domains (see [Certificate Authority and System Trust](#certificate-authority-and-system-trust)). Library callers of `dexproxy` that set no paths still get an in-memory CA.
 - **Logging hygiene**: Proxy logs record host/path metadata and error messages, not headers or bodies. At `debug` level, path metadata can still contain channel/guild/user IDs or webhook tokens embedded in path segments; the validation procedure forbids copying raw debug logs or full paths. Plugin log calls are captured by the host and truncated at 8 KiB. The bundled logger logs only gateway direction and byte length; the gateway test fixture logs only direction, opcode/event name, and byte counts.
 - **Real Phoenix validation**: On 2026-12-16 with Phoenix `2.0.101652`, TLS interception with a manually trusted CurrentUser Root CA succeeded for Discord hosts, REST and Gateway traffic was intercepted, and no client-side certificate-pinning block was observed. This does not guarantee future Phoenix versions will not pin certificates.
 - **Connection limits**: The proxy caps concurrent connections (`MAX_CONNECTIONS = 1000`) and bounds HTTP head/body sizes.
@@ -91,8 +91,8 @@ The following controls are planned or assumed in documentation but are **not cur
 
 ### Certificate Authority and System Trust
 
-- **No CA trust-store management**: `dexcli install` and `uninstall` do not add the Dexcord CA to the Windows certificate store or remove it. Trust and removal are manual.
-- **No name constraints**: The generated CA is an unconstrained CA (`IsCa::Ca(BasicConstraints::Unconstrained)`), and leaves are issued for the requested SNI/host without name constraints limiting issuance to Discord domains.
+- **Trust is the user's to give**: `dexcli setup` adds the CA to the current user's root store only after a yes, and Windows asks again itself. `dexcli uninstall --all` removes every certificate named `Dexcord Proxy CA` from that store. Nothing else touches the store.
+- **Name constraints**: a CA made now may vouch only for the intercepted domains and no IP address, so a copied key cannot pose as other websites to a client that checks the constraint on a root (tested with rustls; not with Windows' own checking or a real Phoenix). One made by an earlier version is unconstrained and stays in use until `setup` replaces it; the proxy logs a warning.
 - **Plaintext key storage**: By default the PKCS#8 CA private key is written as DER with `fs::write` and no restrictive ACLs. The `.gitignore` entries `*.key`/`*.pem`/`*.der` reduce accidental commit risk but do not restrict filesystem access.
 - **Hardcoded validity**: CA validity is 2025-01-01 to 2035-01-01; leaf validity is 2025-01-01 to 2028-01-01, independent of the current date.
 - **Leaf signing reconstructs CA parameters**: `get_cert_for_host` rebuilds CA parameters from the stored CA key to sign each leaf rather than retaining the exact CA certificate object. The resulting chain was accepted by Windows and Phoenix during the 2026-12-16 real validation on `2.0.101652`; re-verify after certificate-generation changes.
@@ -126,7 +126,7 @@ The following controls are planned or assumed in documentation but are **not cur
 
 ### CLI, Installer, and Supply Chain
 
-- **Install/uninstall are partial**: `dexcli install --native` copies `dexhost.dll` and a marker file to the Discord directory; `dexcli uninstall` removes them and clears the saved Discord path. CA trust and removal in the CurrentUser Root store remain manual.
+- **Install and uninstall**: `dexcli install --native` copies `dexhost.dll` and a marker file to the Discord directory; `dexcli uninstall` removes them and clears the saved Discord path. `uninstall --all` also removes the certificates, the Start menu shortcut and Dexcord's data and config folders, after one confirmation; it deletes folders only if they sit in a folder named `Dexcord`.
 - **CI supply chain**: CI runs `cargo-deny` across the root, `dev/`, and plugin manifests with `.github/deny.toml`, and a Windows plugin Wasm job builds and validates the logger, gateway test, no-analytics, panel and message editor components. The Wasm job downloads the `wasm-tools` `1.264.0` Windows zip from GitHub releases without checksum verification; plugin binaries are not signed or verified by the loader. To type-check the plugin API draft, the quality-gate job downloads TypeScript `5.9.3` from npm through `npx`.
 - **Third-party references**: `phoenix-sigs` and `rekindle-desktop`/`rekindle-ui-hook` are references only. Verify license compatibility and audit any code before reuse; do not copy code from them without review.
 
@@ -134,7 +134,7 @@ The following controls are planned or assumed in documentation but are **not cur
 
 - Proxy mode runs without `dexhost.dll`; disabling or removing native components leaves the proxy usable. `dexcli launch --no-native` starts the proxy as a separate child process, passes `--proxy-server` to Phoenix, and stops the child when Phoenix exits or on Ctrl+C; `--no-plugins` disables plugin loading for minimal safe mode.
 - A plugin that exceeds fuel, traps, fails manifest compatibility, or fails compilation is rejected/skipped without terminating the proxy process.
-- Starting Discord without Dexcord and uninstalling remain the ultimate recovery paths; because no command manages the CA, recovery also means not launching through Dexcord and removing any manually installed CA certificate. This normal-launch recovery was verified on 2026-12-16 with Phoenix `2.0.101652`.
+- Starting Discord without Dexcord and uninstalling remain the ultimate recovery paths; `dexcli uninstall --all` removes the CA certificate with the rest. This normal-launch recovery was verified on 2026-12-16 with Phoenix `2.0.101652`.
 
 ## Review Triggers
 

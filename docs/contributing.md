@@ -251,7 +251,7 @@ let event = parse_event(data).unwrap();
 ### Unsafe Code
 
 - **Every** `unsafe` block has a `SAFETY:` comment explaining why it is sound
-- Unsafe is confined to `dexnative` (hooks and FFI into Discord), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) `dexcli/src/injector.rs` (DLL injection and the job object holding the proxy child) and `dexjs/src/wasi.rs` (the C library's calls, answered inside the sandbox)
+- Unsafe is confined to `dexnative` (hooks and FFI into Discord), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) `dexcli/src/injector.rs` (DLL injection and the job object holding the proxy child), `dexcli/src/trust.rs` (the Windows certificate store) and `dexjs/src/wasi.rs` (the C library's calls, answered inside the sandbox)
 - Document invariants: pointer validity, lifetimes, concurrency
 
 ```rust
@@ -306,6 +306,10 @@ cargo run --bin dexcli -- launch --no-native
 # Minimal safe mode without proxy plugins (or pass --discord-path <exe>)
 cargo run --bin dexcli -- launch --no-native --no-plugins
 
+# Make and trust the certificate, add a Start menu shortcut; remove everything
+cargo run --bin dexcli -- setup
+cargo run --bin dexcli -- uninstall --all
+
 # Check status and compatibility
 cargo run --bin dexcli -- status
 cargo run --bin dexcli -- check
@@ -327,7 +331,7 @@ cargo run --bin dexcli -- plugin rollback <name>
 cargo run --bin dexcli -- plugin updates
 ```
 
-Plugin commands work on the plugins installed in the data directory; see [Current Status](plugin-api.md#current-status). `install` and `uninstall` change the Discord directory and `config.toml`; see [dexcli](architecture.md#dexcli) for exactly what they do.
+Plugin commands work on the plugins installed in the data directory; see [Current Status](plugin-api.md#current-status). `setup` changes the current user's certificate store after asking, and `uninstall --all` deletes Dexcord's data, your plugins included; `install` and `uninstall` change the Discord directory and `config.toml`; see [dexcli](architecture.md#dexcli) for exactly what they do.
 
 ## Plugin Development
 
