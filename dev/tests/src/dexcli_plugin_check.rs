@@ -2,7 +2,7 @@
 
 use dexcli::{check_plugin, install_plugin, new_plugin, open_plugin_loader, pack_plugin, Checked};
 use dexplugin::permission::Permission;
-use dexplugin::runtime::{PluginRuntime, SendVerdict};
+use dexplugin::runtime::{PluginRuntime, SendChanges, SendDraft, SendVerdict};
 use dexplugin::usage::used_permissions;
 use std::path::Path;
 
@@ -207,6 +207,15 @@ async fn script_the_plugin_of_the_guide_checks_packs_installs_and_swaps() {
         .instantiate(&installed)
         .await
         .unwrap();
-    let sent = running.on_message_send("1", false, "brb").await;
-    assert_eq!(sent.unwrap(), SendVerdict::Changed("be right back".into()));
+    let draft = SendDraft {
+        channel_id: "1".into(),
+        content: "brb".into(),
+        ..SendDraft::default()
+    };
+    let sent = running.on_message_send(&draft).await;
+    let changes = SendChanges {
+        content: Some("be right back".into()),
+        ..SendChanges::default()
+    };
+    assert_eq!(sent.unwrap(), SendVerdict::Changed(changes));
 }

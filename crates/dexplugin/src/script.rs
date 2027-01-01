@@ -22,8 +22,8 @@ use timers::Timers;
 
 pub use events::without_kept;
 pub(crate) use events::GatewayEvent;
-pub use messages::SendVerdict;
 pub(crate) use messages::{keeps, refused_keep, verdict};
+pub use messages::{SendAttachment, SendChanges, SendDraft, SendVerdict};
 
 /// Most style rules of one plugin; past it the oldest goes.
 const MAX_RULES: usize = 256;

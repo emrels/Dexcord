@@ -192,13 +192,11 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                     let Some(draft) = Draft::read(&current_req) else {
                         continue;
                     };
-                    let verdict = plugin
-                        .on_message_send(&draft.channel_id, draft.editing, &draft.content)
-                        .await;
+                    let verdict = plugin.on_message_send(&draft.message).await;
                     match verdict {
                         Ok(SendVerdict::Unchanged) => {}
-                        Ok(SendVerdict::Changed(content)) => {
-                            draft.write(&mut current_req, content);
+                        Ok(SendVerdict::Changed(changes)) => {
+                            draft.write(&mut current_req, changes);
                         }
                         Ok(SendVerdict::Cancelled) => {
                             return RestRequestAction::Respond(outgoing::stopped());
