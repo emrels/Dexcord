@@ -163,7 +163,7 @@ impl Menu {
         let note = if row.plugin.settings.is_empty() && row.plugin.access.is_none() {
             "Nothing to set"
         } else if row.plugin.settings.iter().any(fixed) {
-            "Applies within seconds; grey: set in the file"
+            "Applies within seconds; grey: set with dexcli"
         } else {
             "Applies within seconds"
         };

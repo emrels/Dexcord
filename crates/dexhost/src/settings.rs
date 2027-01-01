@@ -32,6 +32,10 @@ pub fn rows(loader: &PluginLoader, plugin: &str) -> Vec<Setting> {
                     selected,
                 },
                 FieldKind::Number { value, min, max } => Control::Number { value, min, max },
+                FieldKind::List(entries) => Control::Fixed(match entries.len() {
+                    1 => "1 entry".to_string(),
+                    count => format!("{count} entries"),
+                }),
                 FieldKind::Fixed(value) => Control::Fixed(shown(value)),
             },
         })

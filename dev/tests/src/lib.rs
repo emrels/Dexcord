@@ -111,4 +111,6 @@ mod script_timers;
 #[cfg(test)]
 mod setting_fields;
 #[cfg(test)]
+mod setting_kinds;
+#[cfg(test)]
 mod settings;

@@ -73,6 +73,9 @@ const plugin = (dx) => {
 export default plugin;
 ```
 
+A setting can also be a choice, a bounded number or a list of entries, such as
+many words to swap; see [Settings](plugin-api.md#settings).
+
 The default export is called once, when the plugin starts. It registers what to
 react to; handlers then run one at a time. A changed setting starts the plugin
 again, so reading settings once is enough.

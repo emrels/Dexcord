@@ -3,6 +3,7 @@
 
 use crate::{install_lines, permission_lines, state_word};
 use dexcore::DexResult;
+use dexplugin::fields::{plain, FieldKind};
 use dexplugin::loader::PluginLoader;
 use dexplugin::manifest::{printable, PluginManifest};
 use std::path::Path;
@@ -46,7 +47,25 @@ pub fn info_lines(
     for setting in loader.setting_fields(name) {
         let value = values.get(&setting.key).map_or("", String::as_str);
         let (key, label) = (&setting.key, &setting.label);
-        lines.push(field("Setting:", &format!("{key} = {value} ({label})")));
+        match &setting.kind {
+            FieldKind::List(entries) => {
+                let count = entries.len();
+                lines.push(field(
+                    "Setting:",
+                    &format!("{key}: a list of {count} ({label})"),
+                ));
+                for (at, entry) in entries.iter().enumerate() {
+                    lines.push(field("", &format!("{}. {entry}", at + 1)));
+                }
+            }
+            FieldKind::Choice { options, .. } => {
+                let options: Vec<_> = options.iter().map(plain).collect();
+                let options = options.join(", ");
+                let line = format!("{key} = {value} ({label}; one of {options})");
+                lines.push(field("Setting:", &line));
+            }
+            _ => lines.push(field("Setting:", &format!("{key} = {value} ({label})"))),
+        }
     }
     // Every line may hold text of the plugin's author.
     let lines = (lines.into_iter().enumerate())

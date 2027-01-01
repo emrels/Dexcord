@@ -725,13 +725,20 @@ export type PermissionName =
   | "presence"
   | "storage";
 
+/** What a setting holds: a text, a number, a switch or a list of entries. */
+export type SettingValue =
+  | string
+  | number
+  | boolean
+  | Array<object>;
+
 export interface Settings {
   /**
    * The value of a setting declared in the manifest, of its declared type.
    * Asking for one that is not declared throws. The user changes settings, a
    * plugin cannot; a change restarts the plugin.
    */
-  get<T extends string | number | boolean>(key: string): T;
+  get<T extends SettingValue>(key: string): T;
 }
 
 /**
