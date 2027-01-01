@@ -333,3 +333,33 @@ fn an_entry_that_cannot_be_read_costs_only_itself() {
     assert_eq!(channel(&directory, "21")["name"], "Voice");
     assert!(!directory.apply("not a frame"));
 }
+
+#[test]
+fn calls_and_servers_sent_anew_leave_nobody_in_voice_who_left() {
+    let directory = filled();
+    apply(
+        &directory,
+        "CALL_CREATE",
+        json!({ "channel_id": "30", "voice_states": [{ "user_id": "200", "channel_id": "30" }] }),
+    );
+    assert_eq!(voice(&directory, "200")["channelId"], "30");
+    apply(&directory, "CALL_DELETE", json!({ "channel_id": "30" }));
+    assert_eq!(voice(&directory, "200"), Value::Null);
+
+    let server = json!({ "id": "10", "voice_states": [{ "user_id": "200", "channel_id": "21" }] });
+    apply(&directory, "GUILD_CREATE", server);
+    assert_eq!(voice(&directory, "200")["channelId"], "21");
+    apply(
+        &directory,
+        "GUILD_CREATE",
+        json!({ "id": "10", "voice_states": [] }),
+    );
+    assert_eq!(voice(&directory, "200"), Value::Null);
+
+    apply(
+        &directory,
+        "READY_SUPPLEMENTAL",
+        json!({ "lazy_private_channels": [{ "id": "31", "type": 1, "recipient_ids": ["300"] }] }),
+    );
+    assert_eq!(channel(&directory, "31")["recipientIds"], json!(["300"]));
+}

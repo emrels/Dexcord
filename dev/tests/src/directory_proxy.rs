@@ -233,6 +233,44 @@ async fn script_directory_answers_from_what_the_server_sent() {
     assert!(!directory.is_filled());
 }
 
+#[tokio::test]
+#[ignore = "needs the built engine, see dev/build-js.ps1"]
+async fn script_directory_is_held_only_while_a_synced_plugin_may_ask() {
+    use dexproxy::PluginProxyInterceptor;
+    let interceptor = PluginProxyInterceptor::new();
+    let asks = || {
+        let plugin = plugin(r#""directory", "messages""#, ASKS);
+        vec![(plugin, Default::default())]
+    };
+    interceptor.sync(asks()).await.expect("sync");
+    assert_eq!(interceptor.full_state().await, FullState::Unasked);
+    interceptor.asked_full_state();
+    interceptor
+        .observe_server_message(&ready().to_string())
+        .await;
+    // One that keeps running keeps what is held.
+    interceptor.sync(asks()).await.expect("sync");
+    assert_eq!(interceptor.full_state().await, FullState::Asked);
+    assert!(interceptor.directory().is_filled());
+
+    interceptor.sync(Vec::new()).await.expect("sync");
+    assert_eq!(interceptor.full_state().await, FullState::NotWanted);
+    assert!(!interceptor.directory().is_filled());
+    interceptor.sync(asks()).await.expect("sync");
+    assert_eq!(interceptor.full_state().await, FullState::Unasked);
+}
+
+fn plugin(permissions: &str, source: &str) -> dexplugin::LoadedPlugin {
+    dexplugin::LoadedPlugin {
+        manifest: crate::script_plugins::manifest(permissions, "").unwrap(),
+        path: std::env::temp_dir(),
+        code: source.as_bytes().to_vec(),
+        modules: Default::default(),
+        enabled: true,
+        instance_id: uuid::Uuid::new_v4(),
+    }
+}
+
 /// A script plugin whose runtime answers from the interceptor's directory.
 async fn instance(
     interceptor: &dexproxy::PluginProxyInterceptor,
@@ -240,14 +278,7 @@ async fn instance(
     source: &str,
 ) -> dexplugin::runtime::PluginInstance {
     use dexplugin::runtime::{PluginRuntime, RuntimeOptions};
-    let plugin = dexplugin::LoadedPlugin {
-        manifest: crate::script_plugins::manifest(permissions, "").unwrap(),
-        path: std::env::temp_dir(),
-        code: source.as_bytes().to_vec(),
-        modules: Default::default(),
-        enabled: true,
-        instance_id: uuid::Uuid::new_v4(),
-    };
+    let plugin = plugin(permissions, source);
     let runtime = PluginRuntime::with_options(RuntimeOptions {
         directory: interceptor.directory(),
         ..RuntimeOptions::default()

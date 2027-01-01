@@ -597,7 +597,7 @@ export interface Storage {
 
 /**
  * Never pass message content or anything personal. What a plugin with
- * `messages.read` or `outgoing` logs is thrown away for now.
+ * `messages.read`, `outgoing` or `directory` logs is thrown away for now.
  */
 export interface Log {
   info(text: string): void;

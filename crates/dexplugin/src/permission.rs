@@ -95,7 +95,7 @@ pub const PERMISSIONS: &[Entry] = &[
         permission: Permission::Directory,
         name: "directory",
         risk: RiskLevel::Medium,
-        tells: "see your servers, their channels and roles, the people in them, your friends and who is in voice",
+        tells: "see your servers, channels and roles, the people in them, your friends and blocked users, who you message directly and who is in voice",
         capability: Some(Capability::Gateway),
     },
     Entry {
@@ -197,6 +197,12 @@ pub fn take_back(held: &mut Vec<Permission>, taken: Permission) {
 /// Whether what a plugin holds lets it see the text of messages.
 pub fn sees_messages(held: &[Permission]) -> bool {
     allows(held, Permission::MessagesRead) || allows(held, Permission::Outgoing)
+}
+
+/// Whether what a plugin holds lets what it writes out tell of messages or of
+/// people.
+pub fn knows_private(held: &[Permission]) -> bool {
+    sees_messages(held) || allows(held, Permission::Directory)
 }
 
 /// What to warn the user of when permissions add up to more than each one says.

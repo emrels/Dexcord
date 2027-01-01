@@ -134,10 +134,10 @@ pub(super) async fn load_script(
         Err(DexError::plugin(format!(
             "Plugin '{name}' did not start: {why}"
         )))
-    } else if store.data().manifest.may_keep_messages() {
-        // The reason may be made of a stored message.
+    } else if store.data().manifest.may_tell_private() {
+        // The reason may be made of a stored message or of a name.
         Err(DexError::plugin(format!(
-            "Plugin '{name}' did not start; its reason is not shown, as it may hold a message"
+            "Plugin '{name}' did not start; its reason is not shown, as it may hold a message or a name"
         )))
     } else {
         // The script wrote it: keep it short and on one line.
@@ -166,7 +166,7 @@ fn answer_script(state: &mut PluginState, request: &str) -> String {
                     .push(format!("{}: {text}", level.unwrap_or(&"error")));
             }
         }
-        // What a plugin that sees messages writes may hold one.
+        // What it writes may hold a message or a name.
         Effect::Log { private: true, .. } => {}
         Effect::Log { level, text, .. } => log_line(level, &text),
     }

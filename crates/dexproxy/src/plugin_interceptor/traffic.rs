@@ -25,7 +25,14 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
     fn observe_server_message<'a>(&'a self, text: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            if self.directory_wanted.load(Ordering::SeqCst) && self.directory.apply(text) {
+            if !self.directory_wanted.load(Ordering::SeqCst) {
+                return;
+            }
+            let signed_in = self.directory.apply(text);
+            // The last plugin that may ask can have gone meanwhile.
+            if !self.directory_wanted.load(Ordering::SeqCst) {
+                self.directory.clear();
+            } else if signed_in {
                 let counts = self.directory.counts();
                 info!(
                     guilds = counts.guilds,

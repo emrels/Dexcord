@@ -87,6 +87,10 @@ impl Directory {
             self.channels.remove(gone);
         }
         self.members(id, &data["members"]);
+        // A list of them is all of them: who is not on it has left.
+        if data["voice_states"].is_array() {
+            (self.voice).retain(|_, voice| voice.guild_id.as_deref() != Some(id));
+        }
         self.voices(Some(id), &data["voice_states"]);
     }
 

@@ -27,7 +27,8 @@ pub(super) fn apply(shared: &SharedDirectory, payload: &str) -> bool {
 }
 
 fn matters(kind: &str) -> bool {
-    const PREFIXES: [&str; 7] = [
+    const PREFIXES: [&str; 8] = [
+        "CALL_",
         "GUILD_",
         "CHANNEL_",
         "THREAD_",
@@ -58,6 +59,16 @@ impl Directory {
                     };
                     self.members(id, &data["merged_members"][index]);
                     self.voices(Some(id), &entry["voice_states"]);
+                }
+                for channel in each(&data["lazy_private_channels"]) {
+                    self.channel(channel, None);
+                }
+            }
+            // A call in a direct or group conversation.
+            "CALL_CREATE" => self.voices(None, &data["voice_states"]),
+            "CALL_DELETE" => {
+                if let Some(channel) = data["channel_id"].as_str() {
+                    (self.voice).retain(|_, voice| voice.channel_id != channel);
                 }
             }
             "GUILD_CREATE" | "GUILD_UPDATE" | "INITIAL_GUILD" => self.server(data),

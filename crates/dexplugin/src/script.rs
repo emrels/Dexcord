@@ -315,8 +315,8 @@ impl Script {
                 .look(&lookup)
                 .map_or(Effect::None, Effect::Answer)),
             Request::Log { level, text } => {
-                // Whatever a plugin that reads messages writes may hold one.
-                let private = permission::sees_messages(&self.permissions);
+                // Whatever such a plugin writes may hold a message or a name.
+                let private = permission::knows_private(&self.permissions);
                 Ok(Effect::Log {
                     level,
                     text,
