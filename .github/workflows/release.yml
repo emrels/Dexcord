@@ -21,7 +21,7 @@ jobs:
   release:
     name: Create Release
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
@@ -47,7 +47,7 @@ jobs:
           }
 
           # Validate semver
-          if ($version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?(\+[a-zA-Z0-9.-]+)?$') {
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') {
             throw "Invalid version format: $version (must be semver, e.g., 0.1.0, 1.0.0-rc.1)"
           }
 
@@ -103,48 +103,17 @@ jobs:
         shell: pwsh
         run: ./dev/package.ps1 -Version $env:FULL_VERSION
 
-      - name: Get last tag
-        id: get-last-tag
-        run: |
-          $tags = git tag -l "v*" --sort=-v:refname
-          if ($tags.Count -gt 1) {
-            echo "tag=$($tags[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          } else {
-            echo "tag=" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          }
-
-      - name: Generate changelog
-        id: changelog
-        uses: mikepenz/release-changelog-builder-action@v4
-        with:
-          configuration: |
-            {
-              "template": "# Changelog\n\n{{#each commits}}\n- {{message}} ({{author}})\n{{/each}}",
-              "categories": [
-                {"title": "Features", "labels": ["feat", "feature"]},
-                {"title": "Bug Fixes", "labels": ["fix", "bugfix"]},
-                {"title": "Documentation", "labels": ["docs", "documentation"]},
-                {"title": "Refactoring", "labels": ["refactor"]},
-                {"title": "Chore", "labels": ["chore"]},
-                {"title": "Tests", "labels": ["test", "tests"]},
-                {"title": "CI/CD", "labels": ["ci", "cd"]}
-              ],
-              "excludeLabels": ["skip-changelog"]
-            }
-          fromTag: ${{ steps.get-last-tag.outputs.tag }}
-          toTag: v${{ env.FULL_VERSION }}
-
-      - name: Push tags and commits
-        run: |
-          git push origin main --tags
+      # Both or neither: a tag must not be left behind a commit main refused.
+      - name: Push the commit and the tag
+        shell: pwsh
+        run: git push --atomic origin HEAD:main "refs/tags/v$env:FULL_VERSION"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.FULL_VERSION }}
           name: Dexcord v${{ env.FULL_VERSION }}
-          body: ${{ steps.changelog.outputs.changelog }}
           draft: false
-          prerelease: ${{ github.event.inputs.prerelease != '' }}
+          prerelease: ${{ contains(env.FULL_VERSION, '-') }}
           files: target/package/dexcord-v${{ env.FULL_VERSION }}-windows-x64.zip
-          generate_release_notes: false
+          generate_release_notes: true
