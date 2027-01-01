@@ -108,6 +108,11 @@ fn list_files(checked: &mut Checked, folder: &Path, manifest: &PluginManifest) -
     for (name, _) in &files {
         checked.say(format!("  {}", printable(name)));
     }
+    // One that no longer fits is refused by install.
+    if let Some(key) = package::signer(&files)? {
+        let key = package::fingerprint(&key);
+        checked.say(format!("Signed with the key {key}"));
+    }
     if bytes > MAX_ARCHIVE_BYTES {
         return Err(DexError::plugin(format!(
             "the plugin is over {} MiB",

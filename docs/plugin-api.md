@@ -255,10 +255,11 @@ Packing and installing take only these:
 | The script files above, or the component as `plugin.wasm` | 2 MiB of scripts |
 | `README.md`, `LICENSE`, `LICENSE.md`, `LICENSE.txt`, at the top | 256 KiB each |
 | The PNG file the manifest names as `icon`, at the top | 256 KiB |
+| `dexcord-plugin.sig`, at the top (see [Signing](#signing)) | 4 KiB |
 
 A link in the place of one of these files is refused, not followed: it could lead to a file that was never meant to be shared. Any tool may make the `.zip`, Windows PowerShell's `Compress-Archive` included, as long as `dexcord-plugin.toml` is at its top.
 
-An archive is at most 32 MiB, also unpacked, and lists at most 512 files. Other files in it are left out; one that names a place outside its folder, a device or the same file twice is refused whole. An archive is not signed: it is as trustworthy as whoever you got it from, and `install` asks you to accept what it needs like any other.
+An archive is at most 32 MiB, also unpacked, and lists at most 512 files. Other files in it are left out; one that names a place outside its folder, a device or the same file twice is refused whole. It is as trustworthy as whoever you got it from, signed or not, and `install` asks you to accept what it needs like any other.
 
 `pack` prints the SHA-256 of the `.zip`. Publish it beside the file, as on a release page: with it others install straight from the address.
 
@@ -268,6 +269,24 @@ dexcli plugin install https://github.com/me/my-plugin/releases/download/v0.1.0/m
 
 An address is fetched over `https` only, redirects included, no more than 32 MiB of it, and only a file with that hash is taken; `--sha256` with a `.zip` on disk checks it the same way. The address is kept in the record of the installation, so it may not hold a password. The hash says that the file is the one its publisher named, not that the publisher is to be trusted.
 
+#### Signing
+
+A signature is optional. It does not say who you are; it lets Dexcord tell your next version from one somebody else made under the same name.
+
+```bash
+dexcli plugin keygen my-plugins.key                    # once, outside any plugin's folder
+dexcli plugin pack my-plugin --key my-plugins.key      # the .zip holds dexcord-plugin.sig
+```
+
+The signature (Ed25519) covers the name and content of every file of the package. Dexcord shows a key by its fingerprint, 16 hexadecimal digits that `keygen` and `pack --key` print, and `check` for a folder that holds a signature; publish it where people can compare it.
+
+- A signature that does not fit the files is refused by `pack`, `install`, `update` and `check`. To change an unpacked signed plugin, sign it again with your own key or delete `dexcord-plugin.sig`.
+- `install` records the key, and `plugin info` and the menu show its fingerprint.
+- `update` and `rollback` ask you to confirm a version signed with another key, or not signed at all, where the installed one is signed. Saying yes records the new key, or none.
+- A first version is taken with whatever key it has, and a plugin that gains a signature is not warned of.
+
+The key is a file that is not encrypted: anyone who reads it can sign as you. If it is lost, make another and say so to your users, who will be asked once.
+
 #### Updating
 
 ```bash
@@ -275,7 +294,7 @@ dexcli plugin update my-plugin-0.2.0.zip     # a folder or an address too, as fo
 dexcli plugin rollback my-plugin             # back to the version that was replaced
 ```
 
-`update` replaces the files of the installed plugin of that name. What it stored, its settings, its place in the order and whether it is switched on stay. A version that needs more than you accepted is asked about before anything changes, and if you say no the installed version stays; a permission the new version no longer asks for is no longer granted. It asks you to confirm when the new version may not be the same plugin: it comes from another folder, file or address (another release of the same GitHub repository does not count), or names another author or repository; also when its version is lower or you edited the installed files. A plugin is known by its name alone, so read these before agreeing: an update inherits what the plugin stored and was allowed.
+`update` replaces the files of the installed plugin of that name. What it stored, its settings, its place in the order and whether it is switched on stay. A version that needs more than you accepted is asked about before anything changes, and if you say no the installed version stays; a permission the new version no longer asks for is no longer granted. It asks you to confirm when the new version may not be the same plugin: it comes from another folder, file or address (another release of the same GitHub repository does not count), or names another author or repository; also when its version is lower, you edited the installed files, or it is not [signed](#signing) with the key the installed one is. A plugin is known by its name alone, so read these before agreeing: an update inherits what the plugin stored and was allowed.
 
 The replaced version is kept whole, your own files in its folder included, one for each plugin, and `rollback` swaps it with the installed one; twice brings you back. Files are moved, not deleted, so an update that fails, as when another program holds the folder, leaves the installed version as it was. A plugin folder that is a link is neither updated nor rolled back. Stored values are not rolled back, so a version should still read what a later one wrote. `uninstall` removes the kept version too.
 

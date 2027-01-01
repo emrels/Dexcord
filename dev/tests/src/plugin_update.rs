@@ -207,7 +207,7 @@ fn a_packed_version_updates_as_its_folder_would() {
     let new = source("1.1.0", STORAGE, "2;");
     let out = tempfile::tempdir().unwrap();
     let archive = out.path().join("fresh.zip");
-    dexcli::pack_plugin(new.path(), Some(&archive)).unwrap();
+    dexcli::pack_plugin(new.path(), Some(&archive), None).unwrap();
 
     let update = prepare_update(data.path(), &archive).unwrap().unwrap();
     update.apply(None).unwrap();

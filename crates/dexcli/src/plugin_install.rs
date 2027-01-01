@@ -104,14 +104,15 @@ pub(crate) fn copy_files(files: &[(String, PathBuf)], to: &Path) -> DexResult<()
 }
 
 /// Write the plugin in `folder` to a `.zip` at `out`, or in the current folder
-/// under its name and version. Returns where.
-pub fn pack_plugin(folder: &Path, out: Option<&Path>) -> DexResult<PathBuf> {
+/// under its name and version, signed with the key at `key` if one is given.
+/// Returns where.
+pub fn pack_plugin(folder: &Path, out: Option<&Path>, key: Option<&Path>) -> DexResult<PathBuf> {
     let manifest = read(folder)?;
     let out = match out {
         Some(out) => out.to_path_buf(),
         None => PathBuf::from(format!("{}-{}.zip", manifest.name, manifest.version)),
     };
-    package::pack(folder, &manifest, &out)?;
+    package::pack(folder, &manifest, &out, key)?;
     Ok(out)
 }
 

@@ -2,7 +2,7 @@
 //! names must stay inside the folder it is unpacked into, and what it holds
 //! within limits, whatever it says of itself.
 
-use super::{is_file_name, is_packaged, package_files, MAX_DEPTH};
+use super::{is_file_name, is_packaged, package_files, signature, MAX_DEPTH, SIGNATURE_FILE};
 use crate::manifest::{printable, PluginManifest};
 use dexcore::{DexError, DexResult};
 use std::collections::BTreeSet;
@@ -21,9 +21,34 @@ fn unreadable(error: zip::result::ZipError) -> DexError {
     DexError::plugin(format!("Not a plugin archive: {error}"))
 }
 
-/// Write the plugin of `manifest` in `folder` to `out`, which must not exist.
-pub fn pack(folder: &Path, manifest: &PluginManifest, out: &Path) -> DexResult<()> {
-    let files = package_files(folder, manifest)?;
+/// Write the plugin of `manifest` in `folder` to `out`, which must not exist,
+/// signed with the key at `key` if one is given. Without one a signature the
+/// folder holds has to fit its files.
+pub fn pack(
+    folder: &Path,
+    manifest: &PluginManifest,
+    out: &Path,
+    key: Option<&Path>,
+) -> DexResult<()> {
+    let mut files = package_files(folder, manifest)?;
+    let signed = match key {
+        Some(key) => {
+            files.retain(|(name, _)| name != SIGNATURE_FILE);
+            // A key named like a script or a document would be shared with it.
+            let key_file = std::fs::canonicalize(key).ok();
+            let packed = |path: &PathBuf| std::fs::canonicalize(path).ok() == key_file;
+            if key_file.is_some() && files.iter().any(|(_, path)| packed(path)) {
+                return Err(DexError::plugin(
+                    "The signing key is among the files to be packed: keep it out of the plugin's folder",
+                ));
+            }
+            Some(signature::sign(&files, key)?)
+        }
+        None => {
+            signature::signer(&files)?;
+            None
+        }
+    };
     // What could not be unpacked again is not written.
     if let Some((name, _)) = files.iter().find(|(name, _)| !is_packaged(name)) {
         return Err(DexError::plugin(format!(
@@ -31,7 +56,7 @@ pub fn pack(folder: &Path, manifest: &PluginManifest, out: &Path) -> DexResult<(
             printable(name)
         )));
     }
-    let written = write(File::create_new(out)?, &files);
+    let written = write(File::create_new(out)?, &files, signed.as_deref());
     if written.is_err() {
         if let Err(e) = std::fs::remove_file(out) {
             tracing::warn!("Failed to remove {}: {e}", out.display());
@@ -40,8 +65,9 @@ pub fn pack(folder: &Path, manifest: &PluginManifest, out: &Path) -> DexResult<(
     written
 }
 
-/// Zip `files`, each by its name in the archive, into `file`.
-fn write(file: File, files: &[(String, PathBuf)]) -> DexResult<()> {
+/// Zip `files`, each by its name in the archive, into `file`, and a signature
+/// just made with them.
+fn write(file: File, files: &[(String, PathBuf)], signature: Option<&[u8]>) -> DexResult<()> {
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let mut bytes = 0;
@@ -53,6 +79,11 @@ fn write(file: File, files: &[(String, PathBuf)]) -> DexResult<()> {
         }
         zip.start_file(name.as_str(), options).map_err(unreadable)?;
         zip.write_all(&content)?;
+    }
+    if let Some(signature) = signature {
+        zip.start_file(SIGNATURE_FILE, options)
+            .map_err(unreadable)?;
+        zip.write_all(signature)?;
     }
     zip.finish().map_err(unreadable)?;
     Ok(())

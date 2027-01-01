@@ -81,9 +81,9 @@ fn a_packed_plugin_installs_as_its_folder_would() {
     }
     let out = tempfile::tempdir().unwrap();
     let zip = out.path().join("shared.zip");
-    assert_eq!(pack_plugin(source.path(), Some(&zip)).unwrap(), zip);
+    assert_eq!(pack_plugin(source.path(), Some(&zip), None).unwrap(), zip);
     // What is there is not written over.
-    assert!(pack_plugin(source.path(), Some(&zip)).is_err());
+    assert!(pack_plugin(source.path(), Some(&zip), None).is_err());
 
     let data = tempfile::tempdir().unwrap();
     let installed = install_plugin(data.path(), &zip).unwrap();
@@ -267,7 +267,10 @@ fn a_link_is_not_shared() {
         }
         let out = tempfile::tempdir().unwrap();
         let zip = out.path().join("shared.zip");
-        assert!(pack_plugin(folder.path(), Some(&zip)).is_err(), "{name}");
+        assert!(
+            pack_plugin(folder.path(), Some(&zip), None).is_err(),
+            "{name}"
+        );
         assert!(!zip.exists(), "{name}");
     }
 }

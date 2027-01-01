@@ -160,7 +160,18 @@ dexcli plugin pack word-swap
 ```
 
 This writes `word-swap-0.1.0.zip` and prints its SHA-256. Publish both, for
-instance on a release page. Others install it with:
+instance on a release page.
+
+You can also sign it, so that an update somebody else made under your plugin's
+name is pointed out to the people who have yours. Make a key once, keep it to
+yourself, and pack with it:
+
+```powershell
+dexcli plugin keygen my-plugins.key
+dexcli plugin pack word-swap --key my-plugins.key
+```
+
+Others install it with:
 
 ```powershell
 dexcli plugin install https://example.com/word-swap-0.1.0.zip --sha256 <hash>
@@ -168,3 +179,4 @@ dexcli plugin install https://example.com/word-swap-0.1.0.zip --sha256 <hash>
 
 Read [Sharing](plugin-api.md#sharing) for what goes into the `.zip` and
 [About a plugin](plugin-api.md#about-a-plugin) for the fields that describe it.
+[Signing](plugin-api.md#signing) says what a signature does and does not show.

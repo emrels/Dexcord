@@ -19,6 +19,7 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 semver = { workspace = true }
 sha2 = { workspace = true }
+ring = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # The backend `zip` compresses with.
 flate2 = "1.1"

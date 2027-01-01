@@ -174,7 +174,7 @@ Write your own:
 .\target\release\dexcli.exe plugin install my-plugin
 ```
 
-Add `--typescript` for TypeScript. To share it, `plugin pack my-plugin` writes a `.zip` that `plugin install` and `plugin update` take, and prints the SHA-256 to publish beside it. `plugin check my-plugin` says what is wrong or missing before you do. [Writing a Plugin](docs/writing-plugins.md) walks through it; the reference is [docs/plugin-api.md](docs/plugin-api.md), and every type is described in [`dexcord.d.ts`](crates/dexplugin/api/dexcord.d.ts).
+Add `--typescript` for TypeScript. To share it, `plugin pack my-plugin` writes a `.zip` that `plugin install` and `plugin update` take, and prints the SHA-256 to publish beside it; with a key from `plugin keygen` it [signs](docs/plugin-api.md#signing) it too, so an update from someone else is pointed out. `plugin check my-plugin` says what is wrong or missing before you do. [Writing a Plugin](docs/writing-plugins.md) walks through it; the reference is [docs/plugin-api.md](docs/plugin-api.md), and every type is described in [`dexcord.d.ts`](crates/dexplugin/api/dexcord.d.ts).
 
 ## Removing Dexcord
 

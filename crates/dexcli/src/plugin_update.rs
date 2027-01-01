@@ -2,6 +2,7 @@
 //! the one that was replaced. The plugin's folder stays where it is, so what it
 //! stored never moves.
 
+mod differences;
 mod files;
 
 use crate::consent::{accept_plugin, ask_consent};
@@ -13,8 +14,9 @@ use dexplugin::manifest::{is_plugin_name, printable, PluginManifest};
 use dexplugin::package;
 use dexplugin::permission;
 use dexplugin::record::{InstallRecord, InstallRecords};
+pub use differences::same_place;
+use differences::{differences, other_signer, EDITED};
 use files::{installed_files, is_same, Kept, Swap};
-use semver::Version;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
@@ -57,16 +59,18 @@ pub(crate) fn prepare_update_from(
     }
     let installed = PluginManifest::load_from_dir(&target).ok();
     let record = InstallRecords::new(data_dir).load(name)?;
-    let warnings = differences(
+    let mut new = InstallRecord::new(source, &files, &manifest)?;
+    new.source = from.to_string();
+    let mut warnings = differences(
         &target,
         installed.as_ref(),
         record.as_ref(),
         &manifest,
         from,
     );
+    let pinned = record.as_ref().and_then(|record| record.signer.as_deref());
+    warnings.extend(other_signer(pinned, new.signer.as_deref()));
     let replaced = version_of(installed.as_ref(), record.as_ref());
-    let mut new = InstallRecord::new(source, &files, &manifest)?;
-    new.source = from.to_string();
     Ok(Some(PendingUpdate {
         data_dir: data_dir.to_path_buf(),
         staging,
@@ -103,13 +107,20 @@ pub fn prepare_rollback(data_dir: &Path, name: &str) -> DexResult<PendingUpdate>
         .as_ref()
         .zip(record.as_ref())
         .is_some_and(|(installed, record)| record.changed(&target, installed));
+    let kept = InstallRecords::new(&previous).load(name)?;
+    let mut warnings: Vec<String> = edited.then(|| EDITED.to_string()).into_iter().collect();
+    let signer = |record: &Option<InstallRecord>| record.as_ref()?.signer.clone();
+    warnings.extend(other_signer(
+        signer(&record).as_deref(),
+        signer(&kept).as_deref(),
+    ));
     Ok(PendingUpdate {
         data_dir: data_dir.to_path_buf(),
         staging,
         manifest,
-        record: InstallRecords::new(&previous).load(name)?,
+        record: kept,
         replaced: version_of(installed.as_ref(), record.as_ref()),
-        warnings: edited.then(|| EDITED.to_string()).into_iter().collect(),
+        warnings,
     })
 }
 
@@ -259,8 +270,6 @@ fn agreed(question: &str, answers: &mut impl BufRead, out: &mut impl Write) -> D
     Ok(answer == "y" || answer == "yes")
 }
 
-const EDITED: &str = "Its installed files were edited; they are kept as the previous version";
-
 /// The files of the plugin in `source`, copied to where no plugin is loaded
 /// from, and the manifest of that copy.
 fn stage(data_dir: &Path, source: &Path) -> DexResult<(Staging, PluginManifest)> {
@@ -317,85 +326,4 @@ fn version_of(manifest: Option<&PluginManifest>, record: Option<&InstallRecord>)
         .map(|manifest| &manifest.version)
         .or(record.map(|record| &record.version));
     version.map_or_else(|| "?".to_string(), |version| printable(version))
-}
-
-/// Everyone a manifest says wrote the plugin.
-fn authors(manifest: &PluginManifest) -> String {
-    let others = manifest.about.authors.iter().map(|author| &author.name);
-    let names: Vec<String> = manifest
-        .author
-        .iter()
-        .chain(others)
-        .map(|name| printable(name))
-        .collect();
-    if names.is_empty() {
-        "not named".to_string()
-    } else {
-        names.join(", ")
-    }
-}
-
-/// Whether what was installed from `before` may be followed by what comes from
-/// `now` without a word: the same path or address, or another release of the
-/// same GitHub repository.
-pub fn same_place(before: &str, now: &str) -> bool {
-    fn place(source: &str) -> &str {
-        source
-            .strip_prefix("https://github.com/")
-            .and_then(|path| path.split_once("/releases/download/"))
-            .map_or(source, |(repository, _)| repository)
-    }
-    place(before) == place(now)
-}
-
-/// What tells that `new` may not be the plugin that is installed in `target`,
-/// or that replacing it loses something.
-fn differences(
-    target: &Path,
-    installed: Option<&PluginManifest>,
-    record: Option<&InstallRecord>,
-    new: &PluginManifest,
-    source: &str,
-) -> Vec<String> {
-    let mut found = Vec::new();
-    match record {
-        None => found.push("It was not installed by Dexcord".to_string()),
-        Some(record) if !same_place(&record.source, source) => found.push(format!(
-            "It was installed from {}",
-            printable(&record.source)
-        )),
-        Some(_) => {}
-    }
-    let Some(installed) = installed else {
-        found.push("The installed manifest cannot be read".to_string());
-        return found;
-    };
-    if record.is_some_and(|record| record.changed(target, installed)) {
-        found.push(EDITED.to_string());
-    }
-    let (before, now) = (authors(installed), authors(new));
-    if before != now {
-        found.push(format!("Its author was {before}, and is now {now}"));
-    }
-    if installed.repository != new.repository {
-        let named = |repository: &Option<String>| {
-            repository
-                .as_deref()
-                .map_or_else(|| "not named".to_string(), printable)
-        };
-        found.push(format!(
-            "Its repository was {}, and is now {}",
-            named(&installed.repository),
-            named(&new.repository)
-        ));
-    }
-    if let (Ok(installed), Ok(new)) = (
-        Version::parse(&installed.version),
-        Version::parse(&new.version),
-    ) {
-        if new < installed {
-            found.push("This version is older than the installed one".to_string());
-        }
-    }
-    found
 }
