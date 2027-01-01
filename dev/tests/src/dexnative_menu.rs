@@ -81,8 +81,9 @@ fn the_top_of_the_box_over_the_title_bar_is_the_menus() {
     let panel = menu.panel_rect();
 
     assert!(panel.y < TITLE_BAR);
-    assert!(menu.captures(panel.x + 20.0, panel.y + 1.0));
-    assert_eq!(menu.click(panel.x + 20.0, panel.y + 1.0), None);
+    let corner = (panel.x + panel.w - 4.0, panel.y + 1.0);
+    assert!(menu.captures(corner.0, corner.1));
+    assert_eq!(menu.click(corner.0, corner.1), None);
     assert!(menu.is_open());
 }
 

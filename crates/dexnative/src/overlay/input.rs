@@ -337,9 +337,10 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         // Over the draggable part of the title bar, where plugins' texts lie.
         WM_NCMOUSEMOVE => follow_items(&mut state, x, y),
-        // The button sits on the draggable title bar; claim it as client area.
+        // The button, and the panel it grows into, lie on the draggable title
+        // bar; claim them as client area.
         // Nothing else, so the window can still be resized by its edges.
-        WM_NCHITTEST if state.menu.on_button(x, y) || pressable.is_some() => {
+        WM_NCHITTEST if state.menu.holds(x, y) || pressable.is_some() => {
             return Handled::Consumed(HTCLIENT as isize)
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {

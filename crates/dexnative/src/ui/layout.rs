@@ -9,6 +9,9 @@ pub(super) const ROW: f32 = 56.0;
 pub(super) const PADDING: f32 = 16.0;
 /// Least distance between the panel and the window's edges.
 const MARGIN: f32 = 12.0;
+/// Room the window's own buttons take, which the panel, reaching up into the
+/// title bar, must leave alone.
+const WINDOW_BUTTONS: f32 = 108.0;
 /// Room kept between the title bar and what is shrunk to fit below it.
 pub(super) const TITLE_BAR_GAP: f32 = 12.0;
 /// Theme swatches: their size, the step between two and between two lines.
@@ -40,17 +43,11 @@ impl Menu {
         Self::button_in(self.view.0)
     }
 
-    /// Where the panel begins: right under the button.
-    fn under_button(&self) -> f32 {
-        let button = self.button_rect();
-        button.y + button.h
-    }
-
     /// How much the panel is shrunk to fit a window too low for it. The panel
     /// and everything on it is laid out before shrinking: a point of the window
     /// is that point divided by this in the panel's terms.
     pub fn fit(&self) -> f32 {
-        let room = self.view.1 - self.under_button() - MARGIN;
+        let room = self.view.1 - self.button_rect().y - MARGIN;
         (room / self.panel_height()).clamp(0.1, 1.0)
     }
 
@@ -77,19 +74,21 @@ impl Menu {
         height.max(HEADER + self.pages_height() + BOTTOM)
     }
 
-    /// Where the open panel rests: under its button and centred on it, unless
-    /// that would take it closer than [`MARGIN`] to an edge of the window.
+    /// Where the open panel rests. It is the button grown, so it starts at the
+    /// button's top and spreads to both sides of it, as evenly as the window's
+    /// own buttons and [`MARGIN`] allow.
     pub fn panel_rect(&self) -> Rect {
         let fit = self.fit();
         let button = self.button_rect();
-        let width = PANEL_WIDTH.min((self.view.0 - 2.0 * MARGIN) / fit);
+        let right = self.view.0 - WINDOW_BUTTONS - MARGIN;
+        let width = PANEL_WIDTH.min((right - MARGIN) / fit);
         let shown = width * fit;
         let x = (button.x + button.w / 2.0 - shown / 2.0)
-            .min(self.view.0 - MARGIN - shown)
+            .min(right - shown)
             .max(MARGIN);
         Rect::new(
             (x / fit).round(),
-            self.under_button() / fit,
+            button.y / fit,
             width,
             self.panel_height(),
         )

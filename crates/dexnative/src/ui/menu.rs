@@ -8,12 +8,10 @@ use super::about_page::Details;
 use super::consent::{Consent, ConsentRequest};
 use super::palette::{bounce, hue_between, BLURPLE};
 use super::settings_page::{Control, Setting, SettingValue};
+use super::unfold::Bounce;
 
 /// Height of Discord's title bar, which stays usable while the menu is open.
 pub const TITLE_BAR: f32 = 34.0;
-/// Seconds the box takes to come out of the button, and to go back.
-const OPEN: f32 = 0.15;
-const SHUT: f32 = 0.11;
 /// How long the flash of a switched plugin lasts.
 pub(super) const BURST: f32 = 0.5;
 /// Seconds a settings page takes to slide in.
@@ -115,14 +113,18 @@ pub(super) struct Row {
     pub switched: f32,
 }
 
-/// Title bar button plus the panel that drops out of it.
+/// The title bar button, which grows into the panel.
 pub struct Menu {
     pub(super) rows: Vec<Row>,
     /// The questions plugins' permissions wait on.
     pub(super) consent: Consent,
     pub(super) opened: bool,
-    /// How far the box is out of the button: `0` closed, `1` open.
-    pub(super) shown: f32,
+    /// How far the button has grown into the panel, each way: `0` closed, `1`
+    /// open.
+    pub(super) wide: Bounce,
+    pub(super) tall: Bounce,
+    /// Seconds the contents have had to arrive.
+    pub(super) age: f32,
     /// Seconds since the list or a settings page was turned to.
     pub(super) turned: f32,
     /// Seconds since a theme was chosen.
@@ -156,7 +158,9 @@ impl Menu {
             rows: plugins.into_iter().map(row_of).collect(),
             consent: Consent::default(),
             opened: false,
-            shown: 0.0,
+            wide: Bounce::default(),
+            tall: Bounce::default(),
+            age: 0.0,
             turned: TURN,
             themed: CHANGE,
             themed_from: None,
@@ -256,7 +260,7 @@ impl Menu {
     /// Whether nothing but the closed button is painted, which then belongs on
     /// the title bar's layer.
     pub fn is_only_a_button(&self) -> bool {
-        !self.opened && self.shown <= 0.0 && self.consent.asking().is_none()
+        !self.showing() && self.consent.asking().is_none()
     }
 
     /// Whether the menu is open, or opening. A closing one is not: it no
@@ -284,7 +288,7 @@ impl Menu {
 
     fn open(&mut self) {
         // Caught while closing, a settings page turns back to the list.
-        self.turned = if self.shown > 0.0 && self.page.is_some() {
+        self.turned = if self.showing() && self.page.is_some() {
             0.0
         } else {
             TURN
@@ -330,14 +334,7 @@ impl Menu {
         moving |= advance(&mut self.themed, dt, CHANGE);
         // The frame that finishes closing puts the button back into the title
         // bar, so it still counts as moving.
-        let (end, step) = match self.opened {
-            true => (1.0, dt / OPEN),
-            false => (0.0, -dt / SHUT),
-        };
-        if self.shown != end {
-            self.shown = (self.shown + step).clamp(0.0, 1.0);
-            moving = true;
-        }
+        moving |= self.unfold(dt);
         moving | std::mem::take(&mut self.stale)
     }
 }

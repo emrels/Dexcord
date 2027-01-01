@@ -6,7 +6,6 @@ use super::palette::{bump, smooth, Palette, Shift};
 use super::quad::{Quad, Rect};
 use super::style::{CHIP, FAINT, HOVER, TEXT};
 use super::text::TextPainter;
-use super::unfold::BUTTON_RADIUS;
 
 /// Where the title of a page with a way back starts.
 const BESIDE_BACK: f32 = 50.0;
@@ -36,15 +35,15 @@ impl Menu {
     pub fn paint(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
         let first = out.len();
         let palette = self.palette();
-        let showing = self.opened || self.shown > 0.0;
-        if showing {
-            self.paint_shape(out);
-        }
+        let showing = self.showing();
         if showing || self.title_bar {
-            self.paint_button(showing, text, out);
+            self.paint_shape(out);
         }
         if showing {
             self.paint_box(palette, text, out);
+        }
+        if showing || self.title_bar {
+            self.paint_label(text, out);
         }
         // Last, so that nothing is over it.
         self.consent
@@ -57,35 +56,19 @@ impl Menu {
         });
     }
 
-    /// The button's label, and its own face while it is closed.
-    fn paint_button(&self, showing: bool, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let button = self.button_rect();
-        if !showing {
-            let face = HOVER.mix(CHIP, self.button_hover.value);
-            out.push(Quad::fill(button, face).rounded(BUTTON_RADIUS));
-        }
-        let label = "Dexcord";
-        let x = button.x + (button.w - text.width(label, 14.0)) / 2.0;
-        text.draw(label, (x, button.y + 18.0), 14.0, button.w, TEXT, out);
-    }
-
     /// What is in the box: laid out where the panel rests, and seen only as far
     /// as the box has come.
     fn paint_box(&self, palette: Palette, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let out_by = self.unfolded();
-        let alpha = smooth(0.35, 1.0, out_by);
-        if alpha <= 0.0 {
-            return;
-        }
-        let (fit, scale, boxed) = (self.fit(), text.scale(), self.box_rect());
+        let (fit, scale, shape) = (self.fit(), text.scale(), self.box_rect());
+        let resting = shape == self.panel_rect().scaled(fit);
         let first = out.len();
         text.set_scale(scale * fit);
-        self.paint_contents(self.panel_rect(), palette, alpha, text, out);
+        self.paint_contents(self.panel_rect(), palette, text, out);
         text.set_scale(scale);
         for quad in &mut out[first..] {
             *quad = quad.scaled(fit);
-            if out_by < 1.0 {
-                quad.clip = Some(quad.clip.map_or(boxed, |clip| clip.intersect(boxed)));
+            if !resting {
+                quad.clip = Some(quad.clip.map_or(shape, |clip| clip.intersect(shape)));
             }
         }
     }
@@ -94,7 +77,6 @@ impl Menu {
         &self,
         rest: Rect,
         palette: Palette,
-        alpha: f32,
         text: &mut TextPainter,
         out: &mut Vec<Quad>,
     ) {
@@ -102,52 +84,59 @@ impl Menu {
         let turned = smooth(0.0, TURN, self.turned);
         let inner = self.page.is_some() || self.overview;
         let aside = 32.0 * (1.0 - turned) * if inner { 1.0 } else { -1.0 };
-        let alpha = alpha * turned;
-        let shifted = |out: &mut [Quad]| {
+        let shifted = |dy: f32, out: &mut [Quad]| {
             for quad in out {
-                *quad = quad.transformed((0.0, 0.0), (aside, 0.0), 1.0);
+                *quad = quad.transformed((0.0, 0.0), (aside, dy), 1.0);
             }
         };
 
         let first = out.len();
-        if let Some(plugin) = self.page {
-            if self.about {
-                self.paint_about(plugin, rest, alpha, text, out);
-            } else {
-                self.paint_page(plugin, rest, palette, alpha, text, out);
+        if inner {
+            let (come, down) = self.arrived(0);
+            let alpha = come * turned;
+            if self.overview {
+                self.paint_holders(rest, alpha, text, out);
+            } else if let Some(plugin) = self.page {
+                if self.about {
+                    self.paint_about(plugin, rest, alpha, text, out);
+                } else {
+                    self.paint_page(plugin, rest, palette, alpha, text, out);
+                }
             }
-            shifted(&mut out[first..]);
-        } else if self.overview {
-            self.paint_holders(rest, alpha, text, out);
-            shifted(&mut out[first..]);
+            shifted(down, &mut out[first..]);
         } else {
             let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
-            let summary = format!("{enabled} of {} enabled", self.rows.len());
-            self.paint_header("Plugins", &summary, 0.0, rest, alpha, text, out);
+            let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
+            let (come, down) = self.arrived(0);
+            // Its title is the button's label, which travels there.
+            self.paint_header("", &summary, 0.0, rest, come * turned, text, out);
             if self.offers_holders() {
                 let button = Self::holders_button_in(rest);
-                self.paint_chip(button, "Permissions", alpha, text, out);
+                self.paint_chip(button, "Permissions", come * turned, text, out);
             }
-            shifted(&mut out[first..]);
+            shifted(down, &mut out[first..]);
             if self.rows.is_empty() {
+                let (come, _) = self.arrived(1);
                 let at = (rest.x + PADDING, rest.y + HEADER + 32.0);
-                let dim = FAINT.fade(alpha);
+                let dim = FAINT.fade(come * turned);
                 text.draw("No plugins installed", at, 14.0, rest.w, dim, out);
             }
             for (index, row) in self.rows.iter().enumerate() {
+                let (come, down) = self.arrived(index + 1);
                 let area = Self::row_rect(rest, index);
                 let first = out.len();
-                self.paint_row(row, area, palette, alpha, text, out);
+                self.paint_row(row, area, palette, come * turned, text, out);
                 // A row that is pressed gives a little.
                 let pressed = 1.0 - 0.025 * bump(row.switched / (BURST * 0.5));
                 let center = (area.x + area.w / 2.0, area.y + area.h / 2.0);
                 for quad in &mut out[first..] {
-                    *quad = quad.transformed(center, (center.0 + aside, center.1), pressed);
+                    *quad = quad.transformed(center, (center.0 + aside, center.1 + down), pressed);
                 }
             }
+            let (come, down) = self.arrived(self.rows.len() + 1);
             let first = out.len();
-            self.paint_themes(rest, alpha, text, out);
-            shifted(&mut out[first..]);
+            self.paint_themes(rest, come * turned, text, out);
+            shifted(down, &mut out[first..]);
         }
         if aside != 0.0 {
             keep_inside(rest, &mut out[first..]);
