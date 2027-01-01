@@ -59,7 +59,7 @@ impl Menu {
     /// What is in the box: laid out where the panel rests, and seen only as far
     /// as the box has come.
     fn paint_box(&self, palette: Palette, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let (fit, scale, shape) = (self.fit(), text.scale(), self.box_rect());
+        let (fit, scale, shape) = (self.fit(), text.scale(), self.shape().1);
         let resting = shape == self.panel_rect().scaled(fit);
         let first = out.len();
         text.set_scale(scale * fit);
@@ -106,10 +106,9 @@ impl Menu {
             shifted(down, &mut out[first..]);
         } else {
             let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
-            let summary = format!("{enabled} of {} plugins enabled", self.rows.len());
+            let summary = format!("{enabled} of {} enabled", self.rows.len());
             let (come, down) = self.arrived(0);
-            // Its title is the button's label, which travels there.
-            self.paint_header("", &summary, 0.0, rest, come * turned, text, out);
+            self.paint_header("Plugins", &summary, 0.0, rest, come * turned, text, out);
             if self.offers_holders() {
                 let button = Self::holders_button_in(rest);
                 self.paint_chip(button, "Permissions", come * turned, text, out);

@@ -75,19 +75,6 @@ fn open_menu_is_modal_below_the_title_bar() {
 }
 
 #[test]
-fn the_top_of_the_box_over_the_title_bar_is_the_menus() {
-    let mut menu = menu();
-    open(&mut menu);
-    let panel = menu.panel_rect();
-
-    assert!(panel.y < TITLE_BAR);
-    let corner = (panel.x + panel.w - 4.0, panel.y + 1.0);
-    assert!(menu.captures(corner.0, corner.1));
-    assert_eq!(menu.click(corner.0, corner.1), None);
-    assert!(menu.is_open());
-}
-
-#[test]
 fn clicking_a_row_toggles_the_plugin() {
     let mut menu = menu();
     open(&mut menu);

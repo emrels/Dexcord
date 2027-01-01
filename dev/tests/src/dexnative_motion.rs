@@ -1,4 +1,4 @@
-//! How the menu opens: its button grows into it and shrinks back.
+//! How the menu opens: its button stretches downward, and the end swells.
 
 use crate::dexnative_menu::{menu, menu_of, open, paint, painter, plugin, run, HEIGHT, WIDTH};
 use dexnative::ui::menu::Menu;
@@ -37,26 +37,32 @@ fn every_frame_from_opening_to_closed_stays_affordable() {
     assert!(menu.is_only_a_button());
 }
 
+/// The lowest point of the stretched shape.
+fn bottom(menu: &Menu) -> f32 {
+    let (stem, body) = menu.shape();
+    (stem.y + stem.h).max(body.y + body.h)
+}
+
 #[test]
-fn the_button_itself_grows_into_the_menu() {
+fn the_button_stretches_down_before_it_swells() {
     let mut menu = menu();
     let button = menu.button_rect();
-    assert_eq!(menu.box_rect(), button);
+    let (stem, body) = menu.shape();
+    assert_eq!(stem, button);
+    assert_eq!(body.h, 0.0);
     press_button(&mut menu);
 
-    menu.tick(1.0 / 60.0);
-    let leaving = menu.box_rect();
-    run(&mut menu, 1.0);
-    let landed = menu.box_rect();
+    run(&mut menu, 0.05);
+    let (stem, body) = menu.shape();
+    // Longer, and no wider than it was.
+    assert_eq!((stem.x, stem.y, stem.w), (button.x, button.y, button.w));
+    assert!(bottom(&menu) > button.y + button.h + 40.0, "{body:?}");
+    assert_eq!((body.x, body.w), (button.x, button.w));
 
-    // From the button's own shape, not a second one beside it.
-    assert_eq!(leaving.y, button.y);
-    assert!(
-        leaving.w > button.w && leaving.w < button.w * 2.0,
-        "{leaving:?}"
-    );
-    assert!(leaving.h >= button.h && leaving.h < 60.0, "{leaving:?}");
-    assert_eq!(landed, menu.panel_rect());
+    run(&mut menu, 1.0);
+    let (stem, body) = menu.shape();
+    assert_eq!(body, menu.panel_rect());
+    assert_eq!((stem.x, stem.y, stem.w), (button.x, button.y, button.w));
 }
 
 #[test]
@@ -67,11 +73,11 @@ fn it_springs_a_little_past_and_settles_but_closes_straight() {
     let mut sizes = Vec::new();
     for _ in 0..60 {
         menu.tick(1.0 / 60.0);
-        sizes.push(menu.box_rect().h);
+        sizes.push(menu.shape().1.h);
     }
     let most = sizes.iter().copied().fold(0.0, f32::max);
     assert!(
-        most > full.h + 2.0 && most < full.h * 1.06,
+        most > full.h + 2.0 && most < full.h * 1.08,
         "{most} {}",
         full.h
     );
@@ -80,13 +86,14 @@ fn it_springs_a_little_past_and_settles_but_closes_straight() {
     assert!(sizes[9] > full.h * 0.8, "{}", sizes[9]);
 
     menu.close();
-    let mut last = full.h;
+    let mut last = bottom(&menu);
     while !menu.is_only_a_button() {
         menu.tick(1.0 / 60.0);
-        let now = menu.box_rect().h;
-        assert!(now <= last && now >= menu.button_rect().h, "{now} {last}");
+        let now = bottom(&menu);
+        assert!(now <= last, "{now} {last}");
         last = now;
     }
+    assert_eq!(menu.shape().0, menu.button_rect());
 }
 
 #[test]
@@ -94,11 +101,11 @@ fn nothing_in_the_box_shows_past_it_while_it_opens() {
     let mut menu = crowded();
     let mut text = painter();
     press_button(&mut menu);
-    run(&mut menu, 0.07);
-    let boxed = menu.box_rect();
-    assert!(boxed.h > 40.0 && boxed.h < menu.panel_rect().h);
+    run(&mut menu, 0.1);
+    let body = menu.shape().1;
+    assert!(body.h > 40.0 && body.h < menu.panel_rect().h);
 
-    let low = boxed.y + boxed.h;
+    let low = body.y + body.h;
     let past: Vec<Quad> = paint(&menu, &mut text)
         .into_iter()
         .filter(|q| q.blur.is_none() && q.bounds.y > low + 1.5)
@@ -109,7 +116,7 @@ fn nothing_in_the_box_shows_past_it_while_it_opens() {
 }
 
 #[test]
-fn the_menu_covers_its_button_and_leaves_the_edges_and_window_buttons() {
+fn the_panel_hangs_under_the_title_bar_and_keeps_off_the_edges() {
     for (width, height) in [
         (WIDTH, HEIGHT),
         (960.0, 600.0),
@@ -119,44 +126,30 @@ fn the_menu_covers_its_button_and_leaves_the_edges_and_window_buttons() {
         let mut menu = crowded();
         menu.set_viewport(width, height);
         open(&mut menu);
-        let (button, boxed) = (menu.button_rect(), menu.box_rect());
+        let (button, body) = (menu.button_rect(), menu.shape().1);
 
-        assert!((boxed.y - button.y).abs() < 0.5, "{boxed:?}");
-        // The window's own buttons are the last 108 pixels.
+        // Below the title bar, so its buttons and the window's stay in reach.
+        assert!(body.y >= 34.0, "{body:?}");
         assert!(
-            boxed.x >= 11.5 && boxed.x + boxed.w <= width - 119.5,
-            "{boxed:?}"
+            body.x >= 11.5 && body.x + body.w <= width - 11.5,
+            "{body:?}"
         );
-        assert!(boxed.y + boxed.h <= height - 11.5, "{boxed:?}");
-        assert!(boxed.x <= button.x && boxed.x + boxed.w >= button.x + button.w);
+        assert!(body.y + body.h <= height - 11.5, "{body:?}");
+        assert!(body.x <= button.x && body.x + body.w >= button.x + button.w);
     }
 }
 
 #[test]
-fn it_grows_to_both_sides_of_the_button() {
-    let mut menu = crowded();
-    open(&mut menu);
-    let (button, boxed) = (menu.button_rect(), menu.box_rect());
-
-    assert!(button.x - boxed.x > 80.0, "{boxed:?}");
-    assert!(
-        boxed.x + boxed.w - (button.x + button.w) > 60.0,
-        "{boxed:?}"
-    );
-}
-
-#[test]
-fn pressing_the_title_or_where_the_button_was_folds_it_back() {
+fn the_neck_is_the_buttons_and_folds_the_menu_back() {
     let mut menu = menu();
     let button = menu.button_rect();
     open(&mut menu);
-    assert!(menu.holds(button.x + 1.0, button.y + 1.0));
-    menu.click(button.x + 1.0, button.y + 1.0);
-    assert!(!menu.is_open());
+    let neck = (button.x + 5.0, button.y + button.h + 3.0);
+    assert!(menu.holds(neck.0, neck.1));
+    // Beside the neck the title bar stays Discord's.
+    assert!(!menu.holds(button.x - 20.0, button.y + 5.0));
 
-    open(&mut menu);
-    let panel = menu.panel_rect();
-    menu.click(panel.x + 30.0, panel.y + 20.0);
+    assert_eq!(menu.click(neck.0, neck.1), None);
     assert!(!menu.is_open());
 }
 
@@ -164,7 +157,7 @@ fn pressing_the_title_or_where_the_button_was_folds_it_back() {
 fn a_closing_menu_takes_no_input_while_it_draws_back() {
     let mut menu = menu();
     open(&mut menu);
-    let whole = menu.box_rect();
+    let whole = menu.shape().1;
 
     menu.close();
     run(&mut menu, 0.07);
@@ -173,7 +166,7 @@ fn a_closing_menu_takes_no_input_while_it_draws_back() {
     assert!(!menu.takes_key(0x100, 0x41));
     assert!(!menu.captures(10.0, 900.0));
     assert!(!menu.holds(whole.x + 20.0, whole.y + 10.0));
-    assert!(menu.box_rect().h < whole.h);
+    assert!(menu.shape().1.h < whole.h);
 }
 
 #[test]
@@ -183,15 +176,15 @@ fn pressing_the_button_again_catches_a_closing_menu() {
     menu.close();
     run(&mut menu, 0.07);
 
-    let back = menu.box_rect();
+    let back = menu.shape().1;
     press_button(&mut menu);
     assert!(menu.is_open());
     // It goes on from the size it had, with no jump to nothing.
     menu.tick(1.0 / 240.0);
-    assert!((menu.box_rect().h - back.h).abs() < 20.0, "{back:?}");
+    assert!((menu.shape().1.h - back.h).abs() < 20.0, "{back:?}");
     run(&mut menu, 1.0);
 
-    assert_eq!(menu.box_rect(), menu.panel_rect());
+    assert_eq!(menu.shape().1, menu.panel_rect());
 }
 
 #[test]

@@ -1,8 +1,8 @@
-//! How the menu opens: the title bar button itself grows into it. Its shape
-//! springs from the button's to the panel's, and its label travels to where
-//! the panel's title belongs.
+//! How the menu opens: the title bar button stretches downward, and the end
+//! that hangs below the title bar swells into the panel. The button keeps its
+//! width; a neck of it joins the two.
 
-use super::layout::PADDING;
+use super::layout::NECK;
 use super::menu::Menu;
 use super::palette::smooth;
 use super::quad::{Quad, Rect};
@@ -12,16 +12,19 @@ use super::text::TextPainter;
 const BUTTON_RADIUS: f32 = 7.0;
 const BOX_RADIUS: f32 = 14.0;
 /// Stiffness and damping of the springs. Opening runs a little past the panel
-/// and settles, the width ahead of the height; closing goes straight back.
-const WIDEN: (f32, f32) = (26.0, 0.78);
-const LENGTHEN: (f32, f32) = (22.0, 0.74);
-const SHRINK: (f32, f32) = (30.0, 1.0);
+/// and settles; closing goes straight back, the width ahead of the height.
+const STRETCH: (f32, f32) = (24.0, 0.72);
+const SWELL: (f32, f32) = (26.0, 0.74);
+const NARROW: (f32, f32) = (36.0, 1.0);
+const RETRACT: (f32, f32) = (26.0, 1.0);
+/// Seconds the button only stretches before its end begins to swell.
+const STRETCHING: f32 = 0.09;
 /// Seconds the contents take to arrive, and how much faster they leave.
-pub(super) const ARRIVAL: f32 = 0.48;
-const LEAVING: f32 = 4.5;
+pub(super) const ARRIVAL: f32 = 0.54;
+const LEAVING: f32 = 6.0;
 /// When the first part of the contents sets off, how long after it the next
 /// one does, and how long each takes.
-const FIRST: f32 = 0.09;
+const FIRST: f32 = 0.16;
 const NEXT: f32 = 0.026;
 const RISE: f32 = 0.14;
 const LABEL: &str = "Dexcord";
@@ -70,33 +73,49 @@ impl Menu {
 
     /// Advance the opening or closing; returns whether it is still moving.
     pub(super) fn unfold(&mut self, dt: f32) -> bool {
-        let (target, widen, lengthen, pace) = match self.opened {
-            true => (1.0, WIDEN, LENGTHEN, 1.0),
-            false => (0.0, SHRINK, SHRINK, -LEAVING),
-        };
-        let widening = self.wide.step(dt, target, widen);
-        let lengthening = self.tall.step(dt, target, lengthen);
         let before = self.age;
+        let pace = if self.opened { 1.0 } else { -LEAVING };
         self.age = (self.age + dt * pace).clamp(0.0, ARRIVAL);
-        widening || lengthening || self.age != before
+        let (tall, wide) = if self.opened {
+            let swell = f32::from(u8::from(self.age >= STRETCHING));
+            (
+                self.tall.step(dt, 1.0, STRETCH),
+                self.wide.step(dt, swell, SWELL),
+            )
+        } else {
+            (
+                self.tall.step(dt, 0.0, RETRACT),
+                self.wide.step(dt, 0.0, NARROW),
+            )
+        };
+        tall || wide || self.age != before
     }
 
-    /// The button's shape as it is now, in window pixels: the button closed,
-    /// the resting panel open, and a little past it on the way.
-    pub fn box_rect(&self) -> Rect {
-        let full = self.panel_rect().scaled(self.fit());
-        if self.wide.value == 1.0 && self.tall.value == 1.0 {
-            return full;
-        }
+    /// The shape as it is now, in window pixels: the stem, as wide as the
+    /// button and hanging from its place, and the body under the title bar.
+    /// Closed, the stem is the button and the body has no height.
+    pub fn shape(&self) -> (Rect, Rect) {
         let button = self.button_rect();
+        let full = self.panel_rect().scaled(self.fit());
         let (wide, tall) = (self.wide.value.max(0.0), self.tall.value.max(0.0));
-        let between = |from: f32, to: f32, t: f32| from + (to - from) * t;
-        Rect::new(
+        let between = |from: f32, to: f32, t: f32| {
+            if t == 1.0 {
+                to
+            } else {
+                from + (to - from) * t
+            }
+        };
+        let bottom = between(button.y + button.h, full.y + full.h, tall);
+        let body = Rect::new(
             between(button.x, full.x, wide),
-            button.y,
+            full.y,
             between(button.w, full.w, wide),
-            between(button.h, full.h, tall),
-        )
+            (bottom - full.y).max(0.0),
+        );
+        // Far enough into the body to cover its corners beside the neck.
+        let reach = bottom.min(full.y + BOX_RADIUS + 2.0);
+        let stem = Rect::new(button.x, button.y, button.w, reach - button.y);
+        (stem, body)
     }
 
     /// How much of part `order` of the contents shows, and how far below its
@@ -107,41 +126,76 @@ impl Menu {
         (come, 12.0 * (1.0 - come))
     }
 
-    /// The shape: the button's face, which becomes the panel's.
+    /// The button's face and what has stretched and swelled out of it, as one
+    /// piece.
     pub(super) fn paint_shape(&self, out: &mut Vec<Quad>) {
-        let shape = self.box_rect();
-        let out_by = self.tall.value.clamp(0.0, 1.0);
-        let radius = BUTTON_RADIUS + (BOX_RADIUS - BUTTON_RADIUS) * out_by;
+        let (stem, body) = self.shape();
         let face = HOVER.mix(CHIP, self.button_hover.value);
-        if self.showing() {
-            out.push(Quad::glow(shape, SHADOW.fade(out_by), 18.0).rounded(radius));
-            let line = OUTLINE.fade(out_by * 4.0);
-            out.push(Quad::fill(shape.inflate(1.0), line).rounded(radius + 1.0));
-        }
-        let face = face.mix(SURFACE, smooth(0.0, 0.5, out_by));
-        out.push(Quad::fill(shape, face).rounded(radius));
-    }
-
-    /// The button's label. It travels with the shape to where the title of the
-    /// list belongs; a page with its own title leaves it behind.
-    pub(super) fn paint_label(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
-        let button = self.button_rect();
-        let rest = (
-            button.x + (button.w - text.width(LABEL, 14.0)) / 2.0,
-            button.y + 18.0,
-        );
-        let way = smooth(0.0, 1.0, self.tall.value);
-        if self.page.is_some() || self.overview {
-            let color = TEXT.fade(1.0 - way * 2.0);
-            text.draw(LABEL, rest, 14.0, button.w, color, out);
+        if !self.showing() {
+            out.push(Quad::fill(stem, face).rounded(BUTTON_RADIUS));
             return;
         }
-        let (panel, fit) = (self.panel_rect(), self.fit());
-        let title = ((panel.x + PADDING) * fit, (panel.y + 28.0) * fit);
-        let between = |from: f32, to: f32| from + (to - from) * way;
-        // In half pixels, so that few sizes of each glyph are made.
-        let size = (between(14.0, 16.0 * fit) * 2.0).round() / 2.0;
-        let at = (between(rest.0, title.0), between(rest.1, title.1));
-        text.draw(LABEL, at, size, button.w * 2.0, TEXT, out);
+        let stretched = self.tall.value.clamp(0.0, 1.0);
+        let swollen = self.wide.value.clamp(0.0, 1.0);
+        let face = face.mix(SURFACE, smooth(0.0, 0.4, stretched));
+        let line = OUTLINE.fade(stretched * 4.0);
+        let radius = (BUTTON_RADIUS + (BOX_RADIUS - BUTTON_RADIUS) * swollen).min(body.h / 2.0);
+        // The neck flares into the body where there is room beside it.
+        let flare = |room: f32| {
+            if body.h > 0.0 {
+                (room - radius).clamp(0.0, NECK)
+            } else {
+                0.0
+            }
+        };
+        let left = flare(stem.x - body.x);
+        let right = flare(body.x + body.w - (stem.x + stem.w));
+
+        out.push(Quad::glow(body, SHADOW.fade(swollen), 18.0).rounded(radius));
+        out.push(Quad::fill(stem.inflate(1.0), line).rounded(BUTTON_RADIUS + 1.0));
+        if body.h > 0.0 {
+            out.push(Quad::fill(body.inflate(1.0), line).rounded(radius + 1.0));
+        }
+        flared(stem, body.y, (left, right), 1.0, line, out);
+        out.push(Quad::fill(stem, face).rounded(BUTTON_RADIUS));
+        if body.h > 0.0 {
+            out.push(Quad::fill(body, face).rounded(radius));
+        }
+        flared(stem, body.y, (left, right), 0.0, face, out);
+    }
+
+    /// The button's label, which stays where it is.
+    pub(super) fn paint_label(&self, text: &mut TextPainter, out: &mut Vec<Quad>) {
+        let button = self.button_rect();
+        let left = button.x + (button.w - text.width(LABEL, 14.0)) / 2.0;
+        text.draw(LABEL, (left, button.y + 18.0), 14.0, button.w, TEXT, out);
+    }
+}
+
+/// The inward curves where the sides of `stem` meet the body below it at
+/// `top`, as rows one pixel high. `grown` widens them for the outline.
+fn flared(
+    stem: Rect,
+    top: f32,
+    (left, right): (f32, f32),
+    grown: f32,
+    color: super::quad::Hsla,
+    out: &mut Vec<Quad>,
+) {
+    for (size, edge, outward) in [(left, stem.x, -1.0), (right, stem.x + stem.w, 1.0)] {
+        for row in 0..size.ceil() as usize {
+            let y = top - size + row as f32;
+            let down = row as f32 + 0.5;
+            let curve = (size - grown).max(0.0);
+            let reach = size - (curve * curve - down * down).max(0.0).sqrt();
+            // A little under the stem, so no seam shows.
+            let x = if outward < 0.0 {
+                edge - reach
+            } else {
+                edge - 0.5
+            };
+            let height = (size - row as f32).min(1.0);
+            out.push(Quad::fill(Rect::new(x, y, reach + 0.5, height), color));
+        }
     }
 }

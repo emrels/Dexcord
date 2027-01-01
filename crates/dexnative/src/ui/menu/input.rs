@@ -1,7 +1,6 @@
 //! What keys and the pointer do to the menu.
 
 use super::{Menu, MenuAction, TITLE_BAR};
-use crate::ui::layout::HEADER;
 use crate::ui::quad::Rect;
 
 impl Menu {
@@ -44,21 +43,16 @@ impl Menu {
         self.holds(x, y) || (self.is_modal() && y >= TITLE_BAR)
     }
 
-    /// Whether this point is the button's, or the panel's it grew into: there
-    /// the window is Dexcord's even where the title bar was.
+    /// Whether this point is the button's, or the open menu's that stretched
+    /// out of it: there the window is Dexcord's even where the title bar was.
     pub fn holds(&self, x: f32, y: f32) -> bool {
-        let boxed = self.is_open() && self.panel_rect().scaled(self.fit()).contains(x, y);
-        boxed || self.on_button(x, y)
-    }
-
-    /// Whether this point of the open panel is where the button was, or its
-    /// label now is: a press there that nothing else takes folds it back.
-    fn on_handle(&self, x: f32, y: f32) -> bool {
-        let home = self.page.is_none() && !self.overview;
-        let panel = self.panel_rect();
-        let title = Rect::new(panel.x, panel.y, 110.0, HEADER);
-        let fit = self.fit();
-        self.button_rect().contains(x, y) || (home && title.contains(x / fit, y / fit))
+        if self.on_button(x, y) {
+            return true;
+        }
+        let button = self.button_rect();
+        let panel = self.panel_rect().scaled(self.fit());
+        let neck = Rect::new(button.x, button.y, button.w, panel.y - button.y);
+        self.is_open() && (neck.contains(x, y) || panel.contains(x, y))
     }
 
     pub fn pointer_moved(&mut self, x: f32, y: f32) {
@@ -110,26 +104,20 @@ impl Menu {
         if self.consent.asking().is_some() {
             return self.consent.click(x, y, self.view);
         }
-        if !self.is_open() {
-            if self.on_button(x, y) {
+        if self.on_button(x, y) {
+            if self.is_open() {
+                self.close();
+            } else {
                 self.open();
             }
             return None;
         }
-        let panel = self.panel_rect();
-        let handle = self.on_handle(x, y);
-        let (x, y) = (x / self.fit(), y / self.fit());
-        if !panel.contains(x, y) {
-            self.close();
+        if !self.is_open() {
             return None;
         }
-        // Its own controls come first, wherever they lie.
-        let controls = match self.page {
-            Some(plugin) => self.clickable_on_plugin(plugin, x, y),
-            None if self.overview => self.back_rect().contains(x, y),
-            None => self.offers_holders() && self.holders_button_rect().contains(x, y),
-        };
-        if handle && !controls {
+        let panel = self.panel_rect();
+        let (x, y) = (x / self.fit(), y / self.fit());
+        if !panel.contains(x, y) {
             self.close();
             return None;
         }
