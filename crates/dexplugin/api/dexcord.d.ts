@@ -40,6 +40,7 @@
 // | Permission      | What it allows                                           |
 // |-----------------|----------------------------------------------------------|
 // | (none)          | log, settings, timers, its own manifest                  |
+// | `directory`     | See servers, channels, roles, members, friends and voice |
 // | `appearance`    | Change how Discord looks                                 |
 // | `interface`     | Add its own buttons and menus                            |
 // | `messages`      | Both of the next two                                     |
@@ -123,6 +124,13 @@ export interface Dexcord {
    */
   readonly plugin: PluginInfo;
 
+  /** What Discord has told of people and places. Permission: `directory`. */
+  readonly users: Users;
+  readonly guilds: Guilds;
+  readonly channels: Channels;
+  readonly members: Members;
+  readonly voice: Voice;
+
   readonly presence: PresenceControl;
   readonly ui: Interface;
   readonly permissions: Permissions;
@@ -142,6 +150,110 @@ export type Blockable = "typing" | "analytics";
 /** Undoes what created it. Stopping the plugin removes everything anyway. */
 export interface Subscription {
   remove(): void;
+}
+
+// ---------------------------------------------------------------- directory
+
+// What Discord's server has told since the client signed in, with ids as text.
+// `undefined` is what is not known: Discord tells of many members only once
+// the client shows them, and nothing at all before a sign-in.
+
+export interface User {
+  readonly id: string;
+  /** The name Discord shows: the display name, else the username. */
+  readonly name: string;
+  readonly username: string;
+  readonly bot: boolean;
+  /** The avatar's hash, as Discord's image addresses hold it. */
+  readonly avatar?: string;
+  readonly relationship?: "friend" | "blocked" | "incomingRequest" | "outgoingRequest";
+}
+
+export interface Guild {
+  readonly id: string;
+  readonly name: string;
+  readonly ownerId: string;
+  readonly icon?: string;
+  readonly memberCount?: number;
+  /** The highest first. */
+  readonly roles: readonly Role[];
+  readonly channelIds: readonly string[];
+}
+
+export interface Role {
+  readonly id: string;
+  readonly name: string;
+  /** As a number, `0xRRGGBB`; 0 for none. */
+  readonly color: number;
+  readonly position: number;
+  /** Discord's permission bits in decimal: read them with `BigInt`. */
+  readonly permissions: string;
+}
+
+export interface Channel {
+  readonly id: string;
+  /** Discord's number for the kind of channel. */
+  readonly type: number;
+  readonly guildId?: string;
+  readonly name?: string;
+  readonly topic?: string;
+  /** The category, or for a thread the channel it is in. */
+  readonly parentId?: string;
+  readonly position?: number;
+  readonly ownerId?: string;
+  /** The others in a direct or group conversation. */
+  readonly recipientIds?: readonly string[];
+}
+
+export interface Member {
+  readonly guildId: string;
+  readonly userId: string;
+  readonly nick?: string;
+  /** Ids of the guild's roles. */
+  readonly roles: readonly string[];
+  /** ISO 8601. */
+  readonly joinedAt?: string;
+}
+
+export interface VoiceState {
+  readonly userId: string;
+  readonly channelId: string;
+  readonly guildId?: string;
+  /** Muted or deafened by the server. */
+  readonly mute: boolean;
+  readonly deaf: boolean;
+  /** Muted or deafened by themselves. */
+  readonly selfMute: boolean;
+  readonly selfDeaf: boolean;
+  readonly video: boolean;
+  readonly streaming: boolean;
+}
+
+export interface Users {
+  /** Permission: `directory`. */
+  get(id: string): User | undefined;
+  /** The one signed in. Permission: `directory`. */
+  me(): User | undefined;
+}
+
+export interface Guilds {
+  /** A server. Permission: `directory`. */
+  get(id: string): Guild | undefined;
+}
+
+export interface Channels {
+  /** Permission: `directory`. */
+  get(id: string): Channel | undefined;
+}
+
+export interface Members {
+  /** A user as a member of a server. Permission: `directory`. */
+  get(guildId: string, userId: string): Member | undefined;
+}
+
+export interface Voice {
+  /** Where a user is in voice. Permission: `directory`. */
+  get(userId: string): VoiceState | undefined;
 }
 
 // ---------------------------------------------------------------- events
@@ -448,6 +560,7 @@ export interface Permissions {
 }
 
 export type PermissionName =
+  | "directory"
   | "appearance"
   | "interface"
   | "messages"
@@ -484,7 +597,7 @@ export interface Storage {
 
 /**
  * Never pass message content or anything personal. What a plugin with
- * `messages.read` or `outgoing` logs is thrown away for now.
+ * `messages.read`, `outgoing` or `directory` logs is thrown away for now.
  */
 export interface Log {
   info(text: string): void;

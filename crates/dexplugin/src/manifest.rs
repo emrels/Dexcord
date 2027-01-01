@@ -260,11 +260,13 @@ impl PluginManifest {
             .unwrap_or("init")
     }
 
-    /// Whether a script plugin could write what it reads of messages to its
-    /// storage.
-    pub fn may_keep_messages(&self) -> bool {
+    /// Whether what a script plugin fails with could tell of people, or of
+    /// messages it has stored.
+    pub fn may_tell_private(&self) -> bool {
         let held = self.held();
-        permission::sees_messages(&held) && permission::allows(&held, Permission::Storage)
+        let stored =
+            permission::sees_messages(&held) && permission::allows(&held, Permission::Storage);
+        stored || permission::allows(&held, Permission::Directory)
     }
 
     /// Check if plugin is compatible with current API version, and with this

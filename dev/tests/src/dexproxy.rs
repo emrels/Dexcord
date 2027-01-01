@@ -128,7 +128,7 @@ impl TestProxy {
 
 /// Build a self-signed-at-the-root CA plus a leaf for `host`, returning the
 /// upstream TLS acceptor and the CA DER that the proxy must trust.
-fn upstream_tls(host: &str) -> (TlsAcceptor, CertificateDer<'static>) {
+pub(crate) fn upstream_tls(host: &str) -> (TlsAcceptor, CertificateDer<'static>) {
     let ca_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key");
     let mut ca_params =
         CertificateParams::new(vec!["test-upstream-ca".to_string()]).expect("CA params");
@@ -261,7 +261,7 @@ struct RecordingRest {
 }
 
 impl RecordingRest {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             requests: Mutex::new(Vec::new()),
         }
@@ -330,7 +330,7 @@ struct RewritingGateway {
 }
 
 impl RewritingGateway {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             seen: Mutex::new(Vec::new()),
         }
@@ -420,7 +420,7 @@ async fn spawn_gateway_upstream(host: &str) -> (SocketAddr, CertificateDer<'stat
     (addr, root)
 }
 
-fn host_override(host: &str, addr: SocketAddr) -> HashMap<String, SocketAddr> {
+pub(crate) fn host_override(host: &str, addr: SocketAddr) -> HashMap<String, SocketAddr> {
     HashMap::from([(format!("{host}:443"), addr)])
 }
 
@@ -662,13 +662,13 @@ async fn sockets_other_than_the_gateway_are_not_shown_to_interceptors() {
 // -------------------------------------------------- the compressed stream
 
 /// Packs messages as Discord's Gateway does: one stream for the connection.
-enum Packer {
+pub(crate) enum Packer {
     Zstd(zstd::stream::write::Encoder<'static, Vec<u8>>),
     Zlib(flate2::write::ZlibEncoder<Vec<u8>>),
 }
 
 impl Packer {
-    fn new(compression: &str) -> Self {
+    pub(crate) fn new(compression: &str) -> Self {
         match compression {
             "zstd-stream" => {
                 Self::Zstd(zstd::stream::write::Encoder::new(Vec::new(), 0).expect("zstd encoder"))
@@ -680,7 +680,7 @@ impl Packer {
         }
     }
 
-    fn pack(&mut self, message: &str) -> Vec<u8> {
+    pub(crate) fn pack(&mut self, message: &str) -> Vec<u8> {
         let out = match self {
             Self::Zstd(writer) => {
                 writer.write_all(message.as_bytes()).expect("pack");
@@ -698,13 +698,13 @@ impl Packer {
 }
 
 /// The client's side of the same stream.
-enum Unpacker {
+pub(crate) enum Unpacker {
     Zstd(zstd::stream::write::Decoder<'static, Vec<u8>>),
     Zlib(flate2::write::ZlibDecoder<Vec<u8>>),
 }
 
 impl Unpacker {
-    fn new(compression: &str) -> Self {
+    pub(crate) fn new(compression: &str) -> Self {
         match compression {
             "zstd-stream" => {
                 Self::Zstd(zstd::stream::write::Decoder::new(Vec::new()).expect("zstd decoder"))
@@ -713,7 +713,7 @@ impl Unpacker {
         }
     }
 
-    fn unpack(&mut self, frame: &[u8]) -> String {
+    pub(crate) fn unpack(&mut self, frame: &[u8]) -> String {
         let out = match self {
             Self::Zstd(writer) => {
                 writer.write_all(frame).expect("unpack");
@@ -790,7 +790,7 @@ async fn frames_through(
 
 /// A client's Gateway connection to `upstream_addr` through a proxy with
 /// `interceptor`.
-async fn open_gateway(
+pub(crate) async fn open_gateway(
     interceptor: Arc<dyn ProxyInterceptor>,
     upstream_addr: SocketAddr,
     root: CertificateDer<'static>,

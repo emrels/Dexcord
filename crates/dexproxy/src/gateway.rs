@@ -1,9 +1,10 @@
 //! Discord Gateway WebSocket MITM proxy and frame interception.
 
-use crate::compressed::ServerStream;
+use crate::compressed::{relay, ServerStream};
+use crate::full_state::{self, Outbound};
 use crate::intercept::{
-    GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor, ProxyInterceptor,
-    UpstreamClient,
+    FullState, GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor,
+    ProxyInterceptor, UpstreamClient,
 };
 use crate::plugin_view;
 use dexcore::{DexError, DexResult};
@@ -163,12 +164,7 @@ where
             _ = reader_check.tick(), if left_packed => {
                 if interceptor.reads_server_messages().await {
                     info!("A plugin reads messages now: closing the Gateway connection for the client to resume");
-                    let _ = client_tx
-                        .send(Message::Close(Some(CloseFrame {
-                            code: CONNECT_AGAIN.into(),
-                            reason: "".into(),
-                        })))
-                        .await;
+                    let _ = client_tx.send(connect_again()).await;
                     // Upstream is dropped with no close frame, which would end
                     // the session the client is to resume.
                     break;
@@ -177,6 +173,11 @@ where
             _ = own_check.tick(), if signed_in.is_some() => {
                 if signed_in.is_some_and(|at| at.elapsed() < SIGNED_IN) {
                     continue;
+                }
+                if compressed.is_some() && interceptor.full_state().await == FullState::Unasked {
+                    info!("A plugin asks about servers now: closing the Gateway connection for a new session");
+                    let _ = client_tx.send(connect_again()).await;
+                    break;
                 }
                 if let Some(own) = interceptor.due_client_message().await {
                     debug!("Sending a presence that plugins changed");
@@ -194,6 +195,33 @@ where
                             break;
                         }
                         log_frame_metadata(GatewayDirection::ClientToServer, &msg);
+                        // Only on a stream that can be read: on another, a
+                        // new session would tell the plugins nothing.
+                        let outbound = if compressed.is_some() {
+                            full_state::outbound(msg, interceptor.as_ref()).await
+                        } else {
+                            Outbound::Send(msg)
+                        };
+                        let msg = match outbound {
+                            Outbound::Send(msg) => msg,
+                            Outbound::Answer(answer) => {
+                                let Some(stream) = compressed.as_mut() else {
+                                    continue;
+                                };
+                                let sent = match stream.pack(answer) {
+                                    Ok(packed) => client_tx.send(Message::Binary(packed)).await,
+                                    Err(e) => {
+                                        warn!("{e}");
+                                        break;
+                                    }
+                                };
+                                if let Err(e) = sent {
+                                    warn!("Failed forwarding frame to downstream client: {e}");
+                                    break;
+                                }
+                                continue;
+                            }
+                        };
                         if let Message::Text(text) = &msg {
                             if plugin_view::carries_token(GatewayDirection::ClientToServer, text) {
                                 signed_in = Some(tokio::time::Instant::now());
@@ -301,44 +329,12 @@ where
     Ok(())
 }
 
-/// Take a frame of the compressed stream through `interceptor`. Returns what to
-/// send the client, or `None` when there is nothing to.
-async fn relay(
-    stream: &mut ServerStream,
-    frame: &[u8],
-    interceptor: &dyn ProxyInterceptor,
-) -> DexResult<Option<Vec<u8>>> {
-    let Some(text) = stream.unpack(frame)? else {
-        return Ok(None);
-    };
-    let shown = plugin_view::is_message_event(&text);
-    // Everything else is shown as before: that something arrived.
-    let seen = if shown {
-        Message::Text(text.clone())
-    } else {
-        Message::Binary(frame.to_vec())
-    };
-    if shown {
-        log_frame_metadata(GatewayDirection::ServerToClient, &seen);
-    }
-    let action = interceptor
-        .on_gateway_message(GatewayMessage {
-            direction: GatewayDirection::ServerToClient,
-            frame: seen,
-        })
-        .await;
-    match action {
-        InterceptAction::Suppress if shown => {
-            debug!("Suppressed server-to-client Gateway message");
-            Ok(None)
-        }
-        InterceptAction::Modify(Message::Text(changed))
-            if shown && plugin_view::same_dispatch(&text, &changed) =>
-        {
-            stream.pack(&changed).map(Some)
-        }
-        _ => stream.pack(&text).map(Some),
-    }
+/// Have the client connect again, and resume.
+fn connect_again() -> Message {
+    Message::Close(Some(CloseFrame {
+        code: CONNECT_AGAIN.into(),
+        reason: "".into(),
+    }))
 }
 
 fn is_main_gateway(host: &str) -> bool {
@@ -359,7 +355,7 @@ fn split_host_port(authority: &str, default_port: u16) -> (String, u16) {
 }
 
 /// Log only non-sensitive frame metadata (opcode/event name/size; never tokens or message content).
-fn log_frame_metadata(direction: GatewayDirection, msg: &Message) {
+pub(crate) fn log_frame_metadata(direction: GatewayDirection, msg: &Message) {
     let dir = match direction {
         GatewayDirection::ClientToServer => "c2s",
         GatewayDirection::ServerToClient => "s2c",

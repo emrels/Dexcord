@@ -4,8 +4,12 @@
 //! connection, so a message cannot be left out or changed on its own: once one
 //! may be, all of them are unpacked here and packed into a stream of our own.
 
+use crate::intercept::{GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor};
+use crate::plugin_view;
 use dexcore::{DexError, DexResult};
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress};
+use tokio_tungstenite::tungstenite::Message;
+use tracing::debug;
 use zstd::stream::raw::{Decoder, Encoder, InBuffer, Operation, OutBuffer};
 
 /// Most that one message may unpack to.
@@ -166,4 +170,45 @@ fn broken(error: impl std::fmt::Display) -> DexError {
 
 fn too_large() -> DexError {
     DexError::proxy("Gateway message is too large to unpack")
+}
+
+/// Take a frame of the compressed stream through `interceptor`. Returns what to
+/// send the client, or `None` when there is nothing to.
+pub(crate) async fn relay(
+    stream: &mut ServerStream,
+    frame: &[u8],
+    interceptor: &dyn ProxyInterceptor,
+) -> DexResult<Option<Vec<u8>>> {
+    let Some(text) = stream.unpack(frame)? else {
+        return Ok(None);
+    };
+    interceptor.observe_server_message(&text).await;
+    let shown = plugin_view::is_message_event(&text);
+    // Everything else is shown as before: that something arrived.
+    let seen = if shown {
+        Message::Text(text.clone())
+    } else {
+        Message::Binary(frame.to_vec())
+    };
+    if shown {
+        crate::gateway::log_frame_metadata(GatewayDirection::ServerToClient, &seen);
+    }
+    let action = interceptor
+        .on_gateway_message(GatewayMessage {
+            direction: GatewayDirection::ServerToClient,
+            frame: seen,
+        })
+        .await;
+    match action {
+        InterceptAction::Suppress if shown => {
+            debug!("Suppressed server-to-client Gateway message");
+            Ok(None)
+        }
+        InterceptAction::Modify(Message::Text(changed))
+            if shown && plugin_view::same_dispatch(&text, &changed) =>
+        {
+            stream.pack(&changed).map(Some)
+        }
+        _ => stream.pack(&text).map(Some),
+    }
 }

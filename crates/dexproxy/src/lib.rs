@@ -2,6 +2,7 @@
 
 pub mod ca;
 mod compressed;
+mod full_state;
 pub mod gateway;
 pub mod intercept;
 mod outgoing;
@@ -14,7 +15,7 @@ mod stream;
 pub mod ui_bridge;
 
 pub use intercept::{
-    BoxFuture, GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor,
+    BoxFuture, FullState, GatewayDirection, GatewayMessage, InterceptAction, NoopInterceptor,
     ProxyInterceptor, RestRequest, RestRequestAction, RestResponse, RestResponseAction,
 };
 pub use plugin_interceptor::PluginProxyInterceptor;

@@ -8,14 +8,16 @@ mod blocks;
 mod events;
 pub(crate) mod messages;
 pub(crate) mod presence;
+mod request;
 mod timers;
 
 use crate::api::{self, Source};
 use crate::capability::Permission;
+use crate::directory::SharedDirectory;
 use crate::permission::{self, PERMISSIONS};
 use crate::storage::Storage;
-use dexcore::scene::{Popup, PopupNode, Scene, Slot, SlotItem, SlotPlace, StyleRule, Target};
-use serde::Deserialize;
+use dexcore::scene::{Popup, Scene, Slot, StyleRule};
+use request::Request;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use timers::Timers;
@@ -50,6 +52,8 @@ pub(crate) struct Script {
     settings: Map<String, Value>,
     /// What it keeps between runs.
     pub(crate) storage: Storage,
+    /// What the server has told, for the requests that ask about it.
+    directory: SharedDirectory,
     /// Events it has a handler for.
     events: BTreeSet<String>,
     /// Its style rules by the number the engine gave each, oldest first.
@@ -62,77 +66,6 @@ pub(crate) struct Script {
     /// It asked to be asked about the user's presence again.
     pub(crate) refresh_presence: bool,
     pub(crate) timers: Timers,
-}
-
-/// A request from the script.
-#[derive(Deserialize)]
-#[serde(tag = "name")]
-enum Request {
-    #[serde(rename = "subscribe")]
-    Subscribe { event: String },
-    #[serde(rename = "style.add")]
-    StyleAdd {
-        id: u64,
-        target: Target,
-        style: Look,
-    },
-    #[serde(rename = "style.remove")]
-    StyleRemove { id: u64 },
-    #[serde(rename = "ui.slot")]
-    SlotSet {
-        id: u64,
-        #[serde(default)]
-        place: SlotPlace,
-        items: Vec<SlotItem>,
-    },
-    #[serde(rename = "ui.remove")]
-    SlotRemove { id: u64 },
-    #[serde(rename = "ui.menu")]
-    MenuSet {
-        opened: u64,
-        anchor: u64,
-        content: PopupNode,
-    },
-    #[serde(rename = "ui.menu.close")]
-    MenuClose {},
-    #[serde(rename = "block.add")]
-    BlockAdd { id: u64, what: Blockable },
-    #[serde(rename = "block.remove")]
-    BlockRemove { id: u64 },
-    #[serde(rename = "presence.refresh")]
-    PresenceRefresh {},
-    #[serde(rename = "timer.set")]
-    TimerSet {
-        id: u64,
-        #[serde(default)]
-        ms: Option<f64>,
-        repeat: bool,
-    },
-    #[serde(rename = "timer.clear")]
-    TimerClear { id: u64 },
-    #[serde(rename = "permissions.has")]
-    PermissionHeld { permission: String },
-    #[serde(rename = "plugin.info")]
-    PluginInfo {},
-    #[serde(rename = "settings.get")]
-    SettingGet { key: String },
-    #[serde(rename = "storage.get")]
-    StorageGet { key: String },
-    #[serde(rename = "storage.set")]
-    StorageSet { key: String, value: Value },
-    #[serde(rename = "storage.delete")]
-    StorageDelete { key: String },
-    #[serde(rename = "log")]
-    Log { level: u32, text: String },
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Look {
-    #[serde(default)]
-    hidden: bool,
-    #[serde(default)]
-    background: Option<String>,
 }
 
 /// What a request comes to for the host.
@@ -158,6 +91,7 @@ impl Script {
         told: Value,
         settings: Map<String, Value>,
         storage: Storage,
+        directory: SharedDirectory,
     ) -> Self {
         Self {
             main,
@@ -166,6 +100,7 @@ impl Script {
             told,
             settings,
             storage,
+            directory,
             events: BTreeSet::new(),
             rules: BTreeMap::new(),
             slots: BTreeMap::new(),
@@ -185,6 +120,7 @@ impl Script {
             self.told.clone(),
             self.settings.clone(),
             self.storage.clone(),
+            self.directory.clone(),
         );
         fresh.timers = self.timers.fresh();
         fresh.refresh_presence = self.refresh_presence;
@@ -374,9 +310,13 @@ impl Script {
                 self.storage.delete(&key);
                 Ok(Effect::None)
             }
+            Request::Look(lookup) => Ok(self
+                .directory
+                .look(&lookup)
+                .map_or(Effect::None, Effect::Answer)),
             Request::Log { level, text } => {
-                // Whatever a plugin that reads messages writes may hold one.
-                let private = permission::sees_messages(&self.permissions);
+                // Whatever such a plugin writes may hold a message or a name.
+                let private = permission::knows_private(&self.permissions);
                 Ok(Effect::Log {
                     level,
                     text,

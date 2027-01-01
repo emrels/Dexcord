@@ -14,6 +14,7 @@ pub use budget::{Budget, Ceilings};
 pub use script_host::script_engine_path;
 
 use crate::capability::{Capability, CapabilitySet};
+use crate::directory::SharedDirectory;
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::Script;
 pub use crate::script::{
@@ -64,6 +65,8 @@ pub struct RuntimeOptions {
     pub fuel_limit: u64,
     /// Where script plugins keep what they store.
     pub storages: PluginStorages,
+    /// What the server has told, shared with whoever feeds it.
+    pub directory: SharedDirectory,
     /// For the author of a plugin, as `plugin check` is: why a script did not
     /// start is said in full, even where it could hold a stored message, and
     /// what it logs is kept for the caller instead of going to Dexcord's log.
@@ -81,6 +84,7 @@ impl Default for RuntimeOptions {
             native_enabled: false,
             fuel_limit: DEFAULT_FUEL_LIMIT,
             storages: PluginStorages::default(),
+            directory: SharedDirectory::default(),
             for_author: false,
             budget: Budget::default(),
         }
@@ -231,7 +235,15 @@ impl PluginRuntime {
                 .storages
                 .open(&plugin.manifest.name, &plugin.path);
             let told = plugin.manifest.told();
-            let script = Script::new(main.clone(), files, permissions, told, values, storage);
+            let script = Script::new(
+                main.clone(),
+                files,
+                permissions,
+                told,
+                values,
+                storage,
+                self.options.directory.clone(),
+            );
             (
                 script_host::engine_component(&self.engine)?,
                 script_host::linker(&self.engine)?,

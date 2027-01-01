@@ -2,22 +2,63 @@
 
 use super::PluginProxyInterceptor;
 use crate::intercept::{
-    BoxFuture, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor, RestRequest,
-    RestRequestAction, RestResponse, RestResponseAction,
+    BoxFuture, FullState, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor,
+    RestRequest, RestRequestAction, RestResponse, RestResponseAction,
 };
 use crate::outgoing::{self, Draft};
 use crate::plugin_view;
 use crate::presence::{client_op, IDENTIFY, PRESENCE, RESUME};
 use base64::Engine as _;
 use dexplugin::runtime::{without_kept, SendVerdict};
-use tracing::{debug, error};
+use std::sync::atomic::Ordering;
+use tracing::{debug, error, info};
 
 impl ProxyInterceptor for PluginProxyInterceptor {
     fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
         Box::pin(async move {
             let plugins = self.plugins.read().await;
-            plugins.iter().any(|slot| slot.reads_gateway)
+            plugins
+                .iter()
+                .any(|slot| slot.reads_gateway || slot.asks_directory)
         })
+    }
+
+    fn observe_server_message<'a>(&'a self, text: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if !self.directory_wanted.load(Ordering::SeqCst) {
+                return;
+            }
+            let signed_in = self.directory.apply(text);
+            // The last plugin that may ask can have gone meanwhile.
+            if !self.directory_wanted.load(Ordering::SeqCst) {
+                self.directory.clear();
+            } else if signed_in {
+                let counts = self.directory.counts();
+                info!(
+                    guilds = counts.guilds,
+                    channels = counts.channels,
+                    users = counts.users,
+                    members = counts.members,
+                    "Directory filled by a sign-in"
+                );
+            }
+        })
+    }
+
+    fn full_state(&self) -> BoxFuture<'_, FullState> {
+        Box::pin(async move {
+            if !self.directory_wanted.load(Ordering::SeqCst) {
+                FullState::NotWanted
+            } else if self.directory_asked.load(Ordering::SeqCst) {
+                FullState::Asked
+            } else {
+                FullState::Unasked
+            }
+        })
+    }
+
+    fn asked_full_state(&self) {
+        self.directory_asked.store(true, Ordering::SeqCst);
     }
 
     fn due_client_message(&self) -> BoxFuture<'_, Option<tokio_tungstenite::tungstenite::Message>> {

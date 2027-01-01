@@ -73,6 +73,12 @@ fn the_prelude_names_only_listed_events() {
 /// Each request but `subscribe`, with the member that makes it: where the
 /// definition declares it and how the guide's table writes it.
 const MEMBERS: &[(&str, &str, &str, &str)] = &[
+    ("users.get", "Users", "get(", "`dx.users.get("),
+    ("users.me", "Users", "me(", "`dx.users.me("),
+    ("guilds.get", "Guilds", "get(", "`dx.guilds.get("),
+    ("channels.get", "Channels", "get(", "`dx.channels.get("),
+    ("members.get", "Members", "get(", "`dx.members.get("),
+    ("voice.get", "Voice", "get(", "`dx.voice.get("),
     ("style.add", "Dexcord", "style(", "`dx.style("),
     ("style.remove", "Dexcord", "style(", "`dx.style("),
     ("ui.slot", "Interface", "slot(", "`dx.ui.slot("),

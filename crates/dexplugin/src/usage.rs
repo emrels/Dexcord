@@ -6,7 +6,13 @@ use crate::api::EVENTS;
 use crate::permission::{Permission, PERMISSIONS};
 
 /// What calls a member that needs a permission; events are told by their names.
-const CALLS: [(&str, Permission); 9] = [
+const CALLS: [(&str, Permission); 15] = [
+    ("users.get(", Permission::Directory),
+    ("users.me(", Permission::Directory),
+    ("guilds.get(", Permission::Directory),
+    ("channels.get(", Permission::Directory),
+    ("members.get(", Permission::Directory),
+    ("voice.get(", Permission::Directory),
     (".keep(", Permission::MessagesKeep),
     (".style(", Permission::Appearance),
     (".block(", Permission::Block),

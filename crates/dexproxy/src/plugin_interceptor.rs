@@ -1,5 +1,6 @@
 //! Plugin proxy interceptor that bridges proxy hooks to WASM plugin exports.
 
+mod directory;
 mod presence;
 mod timers;
 mod traffic;
@@ -7,14 +8,17 @@ mod traffic;
 use dexcore::scene::{PluginScene, UiEvent};
 use dexcore::DexResult;
 use dexplugin::capability::{Capability, CapabilitySet, Permission};
+use dexplugin::directory::SharedDirectory;
 use dexplugin::manifest::{LoadedPlugin, PluginManifest};
 use dexplugin::permission;
 use dexplugin::runtime::{
     Budget, PluginInstance, PluginRuntime, RuntimeOptions, SharedScene, UI_EVENT_EXPORT,
 };
 use dexplugin::storage::PluginStorages;
+use directory::asks_directory;
 use presence::LastPresence;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 use tracing::{debug, error, warn};
@@ -32,6 +36,11 @@ pub struct PluginProxyInterceptor {
     budget: Budget,
     /// What others see of the user, in which plugins may have a say.
     presence: Mutex<LastPresence>,
+    /// What the server has told of servers and people, while a plugin may ask.
+    directory: SharedDirectory,
+    directory_wanted: AtomicBool,
+    /// Whether a session was signed in to be told everything since that began.
+    directory_asked: AtomicBool,
 }
 
 /// One running plugin.
@@ -46,6 +55,8 @@ struct Slot {
     reads_rest: bool,
     /// Whether it may have a say in what others see of the user.
     changes_presence: bool,
+    /// Whether it may ask about servers and people.
+    asks_directory: bool,
     /// What it was started from; `None` for one handed in as an instance.
     origin: Option<Arc<Origin>>,
     /// What it was last to be replaced by and would not start: that is not
@@ -82,6 +93,9 @@ impl PluginProxyInterceptor {
             storages: PluginStorages::default(),
             budget: Budget::default(),
             presence: Mutex::default(),
+            directory: SharedDirectory::default(),
+            directory_wanted: AtomicBool::new(false),
+            directory_asked: AtomicBool::new(false),
         }
     }
 
@@ -97,6 +111,7 @@ impl PluginProxyInterceptor {
         let slot = Slot {
             reads_gateway: reads_gateway(instance.manifest()),
             changes_presence: changes_presence(instance.manifest()),
+            asks_directory: asks_directory(instance.manifest()),
             reads_rest: instance.has_capability(Capability::Rest),
             name: instance.manifest_name().to_string(),
             scene: instance.scene(),
@@ -104,6 +119,9 @@ impl PluginProxyInterceptor {
             origin: None,
             rejected: None,
         };
+        if slot.asks_directory {
+            *self.directory_wanted.get_mut() = true;
+        }
         self.plugins.get_mut().push(slot);
     }
 
@@ -112,7 +130,10 @@ impl PluginProxyInterceptor {
         let plugins = self.plugins.get_mut();
         let len_before = plugins.len();
         plugins.retain(|slot| slot.name != name);
-        plugins.len() < len_before
+        let removed = plugins.len() < len_before;
+        let wanted = plugins.iter().any(|slot| slot.asks_directory);
+        self.want_directory(wanted);
+        removed
     }
 
     /// Get names of all loaded plugins.
@@ -157,6 +178,7 @@ impl PluginProxyInterceptor {
         let runtime = PluginRuntime::with_options(RuntimeOptions {
             storages: self.storages.clone(),
             budget: self.budget.clone(),
+            directory: self.directory.clone(),
             ..RuntimeOptions::default()
         })?;
         let running = self.plugins.read().await.clone();
@@ -183,6 +205,7 @@ impl PluginProxyInterceptor {
 
             let reads_gateway = reads_gateway(&plugin.manifest);
             let changes_presence = changes_presence(&plugin.manifest);
+            let asks_directory = asks_directory(&plugin.manifest);
             let reads_rest = capabilities.contains(&Capability::Rest);
             let origin = Origin {
                 wasm: plugin.code.clone(),
@@ -229,6 +252,7 @@ impl PluginProxyInterceptor {
                         reads_gateway,
                         reads_rest,
                         changes_presence,
+                        asks_directory,
                         name,
                         origin: Some(Arc::new(origin)),
                         rejected: None,
@@ -265,6 +289,7 @@ impl PluginProxyInterceptor {
             }
         }
 
+        self.want_directory(next.iter().any(|slot| slot.asks_directory));
         *self.plugins.write().await = next;
         self.presence_is_stale().await;
         Ok(())
