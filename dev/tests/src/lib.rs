@@ -61,6 +61,8 @@ mod dexplugin_runtime;
 #[cfg(test)]
 mod dexproxy;
 #[cfg(test)]
+mod dexproxy_ca;
+#[cfg(test)]
 mod error;
 #[cfg(test)]
 mod gateway_test_plugin;

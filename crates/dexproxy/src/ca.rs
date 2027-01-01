@@ -1,10 +1,11 @@
 //! Certificate Authority and SNI leaf certificate resolver for MITM proxy.
 
+use crate::proxy::DEFAULT_INTERCEPT_SUFFIXES;
 use dexcore::{DexError, DexResult, ProxyConfig};
 use parking_lot::RwLock;
 use rcgen::{
-    date_time_ymd, CertificateParams, DistinguishedName, DnType, Issuer, KeyPair, SanType,
-    PKCS_ECDSA_P256_SHA256,
+    date_time_ymd, CertificateParams, CidrSubnet, DistinguishedName, DnType, GeneralSubtree,
+    Issuer, KeyPair, NameConstraints, SanType, PKCS_ECDSA_P256_SHA256,
 };
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -14,6 +15,16 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use tracing::warn;
+
+/// How a certificate says which names it may vouch for (OID 2.5.29.30).
+const NAME_CONSTRAINTS_OID: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x1e];
+
+/// Whether the authority of `der` is limited to some names. Those made before
+/// they were are not, and stay in use until replaced.
+pub fn is_limited(der: &[u8]) -> bool {
+    (der.windows(NAME_CONSTRAINTS_OID.len())).any(|window| window == NAME_CONSTRAINTS_OID)
+}
 
 /// Initialize or load the CA certificate and key.
 pub async fn init_ca(
@@ -37,6 +48,12 @@ async fn load_ca(
     let key_der = fs::read(key_path)?;
 
     ensure_ca_pem(cert_path, &cert_der)?;
+    if !is_limited(&cert_der) {
+        warn!(
+            "The certificate authority in {} can vouch for any website; see \"Removing Dexcord\" to make a new one",
+            cert_path.display()
+        );
+    }
 
     let cert = CertificateDer::from(cert_der);
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der));
@@ -54,7 +71,22 @@ fn ca_certificate_params() -> DexResult<CertificateParams> {
     params
         .distinguished_name
         .push(DnType::OrganizationName, "Dexcord");
-    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Constrained(0));
+    // Whoever copies the key can stand in for Discord, and for nothing else.
+    // No address is excepted: none is read.
+    let every_address = [
+        CidrSubnet::V4([0; 4], [0; 4]),
+        CidrSubnet::V6([0; 16], [0; 16]),
+    ];
+    params.name_constraints = Some(NameConstraints {
+        permitted_subtrees: (DEFAULT_INTERCEPT_SUFFIXES.iter())
+            .map(|domain| GeneralSubtree::DnsName(domain.to_string()))
+            .collect(),
+        excluded_subtrees: every_address
+            .into_iter()
+            .map(GeneralSubtree::IpAddress)
+            .collect(),
+    });
     params.key_usages = vec![
         rcgen::KeyUsagePurpose::KeyCertSign,
         rcgen::KeyUsagePurpose::CrlSign,
