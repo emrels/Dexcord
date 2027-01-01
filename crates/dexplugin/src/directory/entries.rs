@@ -19,12 +19,11 @@ pub(super) fn each(value: &Value) -> impl Iterator<Item = &Value> {
 }
 
 impl Directory {
-    /// A new session: what was known of the one before is gone.
+    /// A new session: what was known of the one before is gone, but for what
+    /// came ahead of this one.
     pub(super) fn sign_in(&mut self, data: &Value) {
-        *self = Directory {
-            filled: true,
-            ..Directory::default()
-        };
+        *self = *self.early.take().unwrap_or_default();
+        self.filled = true;
         if let Some(me) = read::<WireUser>(&data["user"]) {
             self.me = me.id.clone();
             self.person(me);

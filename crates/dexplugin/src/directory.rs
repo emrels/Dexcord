@@ -127,6 +127,8 @@ struct Directory {
     relationships: BTreeMap<String, u64>,
     /// By user.
     voice: BTreeMap<String, Voice>,
+    /// What came ahead of the next sign-in, which starts from it.
+    early: Option<Box<Directory>>,
 }
 
 /// How much is known, which can be logged: it holds nobody's name.
@@ -147,6 +149,12 @@ impl SharedDirectory {
     /// `true` for the one that signs a session in.
     pub fn apply(&self, payload: &str) -> bool {
         frames::apply(self, payload)
+    }
+
+    /// The client is signing in: what came ahead of an earlier sign-in that
+    /// never followed is no part of this one.
+    pub fn signing_in(&self) {
+        self.write().early = None;
     }
 
     /// Forget everything.

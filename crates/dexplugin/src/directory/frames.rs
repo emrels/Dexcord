@@ -71,7 +71,14 @@ impl Directory {
                     (self.voice).retain(|_, voice| voice.channel_id != channel);
                 }
             }
-            "GUILD_CREATE" | "GUILD_UPDATE" | "INITIAL_GUILD" => self.server(data),
+            "GUILD_CREATE" | "GUILD_UPDATE" => self.server(data),
+            // The server that is on screen comes ahead of the sign-in, which
+            // then leaves it out.
+            "INITIAL_GUILD" => {
+                self.server(data);
+                let early = self.early.get_or_insert_with(Default::default);
+                early.server(data);
+            }
             // One that is only out of reach for a while is not gone.
             "GUILD_DELETE" if data["unavailable"] != true => {
                 let Some(id) = data["id"].as_str() else {

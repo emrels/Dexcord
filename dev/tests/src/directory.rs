@@ -157,6 +157,52 @@ fn nothing_but_the_listed_fields_is_kept() {
     }
 }
 
+/// The server on screen, as it comes ahead of a sign-in.
+pub(crate) fn initial_guild() -> Value {
+    json!({ "t": "INITIAL_GUILD", "s": 1, "op": 0, "d": {
+        "id": "50",
+        "properties": { "name": "Open" },
+        "channels": [{ "id": "60", "name": "here", "type": 0 }],
+    }})
+}
+
+fn open_name(directory: &SharedDirectory) -> Value {
+    look(directory, Lookup::Guild { id: "50".into() })["name"].clone()
+}
+
+#[test]
+fn the_server_sent_ahead_of_the_sign_in_is_kept() {
+    // Also over a session that ran before, of which nothing is left.
+    let directory = filled();
+    directory.signing_in();
+    assert!(!directory.apply(&initial_guild().to_string()));
+    let sign_in = json!({ "t": "READY", "d": { "user": { "id": "100" }, "guilds": [] } });
+    assert!(directory.apply(&sign_in.to_string()));
+    assert_eq!(open_name(&directory), "Open");
+    assert_eq!(channel(&directory, "60")["guildId"], "50");
+    assert_eq!(guild(&directory), Value::Null);
+
+    // A later session says again what it has.
+    assert!(directory.apply(&sign_in.to_string()));
+    assert_eq!(open_name(&directory), Value::Null);
+    assert_eq!(channel(&directory, "60"), Value::Null);
+}
+
+#[test]
+fn what_came_ahead_of_a_sign_in_that_never_followed_is_dropped() {
+    let directory = SharedDirectory::default();
+    assert!(!directory.apply(&initial_guild().to_string()));
+    directory.signing_in();
+    assert!(directory.apply(&ready().to_string()));
+    assert_eq!(open_name(&directory), Value::Null);
+
+    // Nor does it last through a time in which no plugin may ask.
+    assert!(!directory.apply(&initial_guild().to_string()));
+    directory.clear();
+    assert!(directory.apply(&ready().to_string()));
+    assert_eq!(open_name(&directory), Value::Null);
+}
+
 #[test]
 fn servers_channels_and_roles_follow_the_updates() {
     let directory = filled();
