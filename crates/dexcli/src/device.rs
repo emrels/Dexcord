@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tracing::warn;
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HWND};
+use windows::Win32::Foundation::{GlobalFree, ERROR_CANCELLED, HANDLE, HWND};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED,
@@ -24,7 +24,7 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOLDERID_Downloads, FileSaveDialog, IFileSaveDialog, IShellItem, SHGetKnownFolderItem,
-    ShellExecuteW, KF_FLAG_DEFAULT, SIGDN_FILESYSPATH,
+    ShellExecuteW, FOS_FORCEFILESYSTEM, KF_FLAG_DEFAULT, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL,
@@ -165,6 +165,8 @@ fn choose(
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let window: IFileSaveDialog =
             CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+        // A place with no path, such as a phone, could not be written to.
+        window.SetOptions(window.GetOptions()? | FOS_FORCEFILESYSTEM)?;
         window.SetTitle(&HSTRING::from(title))?;
         window.SetFileTypes(&types)?;
         window.SetDefaultExtension(&HSTRING::from(kind))?;
@@ -175,9 +177,10 @@ fn choose(
         if let Ok(downloads) = downloads {
             window.SetDefaultFolder(&downloads)?;
         }
-        // It fails when the user closes the window, too.
-        if window.Show(owner).is_err() {
-            return Ok(None);
+        match window.Show(owner) {
+            // The user closed it.
+            Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+            shown => shown?,
         }
         let chosen = window.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
         let path = chosen.to_string().map(PathBuf::from);

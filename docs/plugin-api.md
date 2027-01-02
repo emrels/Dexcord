@@ -382,7 +382,7 @@ export default (dx) => {
 
 - `copy(text)` puts the text on the clipboard. A plugin cannot read the clipboard.
 - `openLink(url)` opens `https://` and `http://` links in your browser, `spotify:<track|album|artist|playlist|episode|show|user>:<id>` in Spotify and `steam://openurl/https://…` in Steam. The link is at most 2048 characters, percent-encoded (no spaces or quotes), with no name before the host. Every other scheme is refused.
-- `saveFile(name, text)` opens Windows' "Save As" window, named after the plugin, with `name` filled in; the window starts in your downloads folder until you have saved elsewhere. The name is plain letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json` or `.log`. Nothing is written unless you press Save, and a file of that name is replaced only if you say so there. A name you type with another ending gets the plugin's ending after it. The file is not opened.
+- `saveFile(name, text)` opens Windows' "Save As" window, named after the plugin, with `name` filled in; the window starts in your downloads folder until you have saved elsewhere. The name is plain letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json` or `.log`. Nothing is written unless you press Save, and a file of that name is replaced only if you say so there. A name you type with an ending other than `.txt`, `.md`, `.json` or `.log` gets the plugin's ending after it. The file is not opened.
 
 A call that Windows refuses throws too, as does `saveFile` while a save window is open. The text of one call is limited by the 64 KiB any call may carry. `openLink` and `saveFile` return before anything has happened: the plugin is not told whether a link opened, whether you saved, or where.
 
