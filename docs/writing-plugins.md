@@ -142,7 +142,8 @@ It installs the plugin if it is not there (asking the same questions), then
 watches the folder. Each save is checked as `plugin check` does it: a script
 that starts replaces the installed copy, which a running Dexcord loads within
 seconds, and one that does not is told apart and changes nothing. A save that
-asks for more permissions asks you first. `Ctrl+C` stops watching; the plugin
+asks for more permissions asks you first; a new optional one stays off until
+`plugin accept`. `Ctrl+C` stops watching; the plugin
 stays installed. It follows only the folder the plugin was installed from.
 
 To hand a new version to a copy installed the ordinary way, raise `version`

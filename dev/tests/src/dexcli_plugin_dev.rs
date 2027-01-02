@@ -1,6 +1,6 @@
 //! `plugin dev`: the installed copy follows the folder it is written in.
 
-use dexcli::{install_plugin, open_plugin_loader, PluginDev, Synced};
+use dexcli::{install_plugin, open_plugin_loader, uninstall_plugin, PluginDev, Synced};
 use std::path::{Path, PathBuf};
 
 struct Author {
@@ -140,6 +140,59 @@ async fn a_folder_that_does_not_check_out_changes_nothing() {
     assert_eq!(synced, Synced::Broken, "{said}");
     assert!(said.contains("Problem: "), "{said}");
     assert!(author.runs());
+}
+
+#[tokio::test]
+async fn what_stays_off_is_said() {
+    let author = Author::new();
+    let mut dev = author.dev();
+    sync(&mut dev, "y\n").await;
+
+    author.manifest("optional_permissions = [\"appearance\"]\n[reasons]\nappearance = \"a\"\n");
+    author.code("export default () => { const optional = 1; };");
+    let (synced, said) = sync(&mut dev, "").await;
+    assert_eq!(synced, Synced::Updated, "{said}");
+    assert!(
+        said.contains("Off until you allow them: appearance"),
+        "{said}"
+    );
+
+    open_plugin_loader(author.data.path())
+        .unwrap()
+        .revoke("demo")
+        .unwrap();
+    author.code("export default () => { const revoked = 1; };");
+    let (synced, said) = sync(&mut dev, "").await;
+    assert_eq!(synced, Synced::Updated, "{said}");
+    assert!(said.contains("plugin accept demo"), "{said}");
+}
+
+#[tokio::test]
+async fn a_warning_is_said_when_a_save_first_brings_it() {
+    let author = Author::new();
+    let mut dev = author.dev();
+    sync(&mut dev, "y\n").await;
+
+    author.code("export default () => {};\nfunction later(dx) { dx.style(1, 2); }");
+    let (_, said) = sync(&mut dev, "").await;
+    assert!(said.contains("seems to use appearance"), "{said}");
+    let (_, said) = sync(&mut dev, "").await;
+    assert!(!said.contains("Warning:"), "{said}");
+}
+
+#[tokio::test]
+async fn settings_of_an_earlier_plugin_are_said_to_be_set_aside() {
+    let author = Author::new();
+    let other = Author::new();
+    install_plugin(author.data.path(), other.folder.path()).unwrap();
+    let settings = author.data.path().join("plugin-settings");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("demo.json"), "{}").unwrap();
+    uninstall_plugin(author.data.path(), "demo").unwrap();
+
+    let (synced, said) = sync(&mut author.dev(), "y\n").await;
+    assert_eq!(synced, Synced::Installed, "{said}");
+    assert!(said.contains("set aside in"), "{said}");
 }
 
 #[tokio::test]

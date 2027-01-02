@@ -3,13 +3,16 @@
 
 use crate::consent::{accept_plugin, ask_consent};
 use crate::plugin_check::check_plugin;
-use crate::plugin_install::{install_plugin, read};
+use crate::plugin_identity::set_aside_folder;
+use crate::plugin_install::{copy_files, install_from, read, Staging};
 use crate::plugin_update::prepare_update_from;
 use crate::plugins::open_plugin_loader;
-use crate::reload::folder_stamp;
+use crate::reload::{folder_stamp, Stamp};
 use dexcore::{DexError, DexResult};
 use dexplugin::grant::Grant;
 use dexplugin::manifest::{printable, PluginManifest};
+use dexplugin::package;
+use dexplugin::permission;
 use dexplugin::record::InstallRecords;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -31,6 +34,9 @@ pub enum Synced {
     Broken,
     /// It asks for more and that was not allowed; what is installed stays.
     Declined,
+    /// It was saved again while being checked: what was checked is not what is
+    /// there, so nothing is taken until the next sync.
+    Saved,
 }
 
 /// A plugin folder being worked in.
@@ -39,6 +45,8 @@ pub struct PluginDev {
     folder: PathBuf,
     /// The plugin's name at the last sync.
     name: Option<String>,
+    /// What was warned of at the last sync that checked out.
+    warned: Vec<String>,
 }
 
 impl PluginDev {
@@ -53,6 +61,7 @@ impl PluginDev {
             data_dir: data_dir.to_path_buf(),
             folder: std::path::absolute(folder)?,
             name: None,
+            warned: Vec::new(),
         })
     }
 
@@ -64,6 +73,7 @@ impl PluginDev {
         answers: &mut impl BufRead,
         out: &mut impl Write,
     ) -> DexResult<Synced> {
+        let seen = folder_stamp(&self.folder);
         let checked = check_plugin(&self.folder).await;
         if checked.problems > 0 {
             for line in &checked.lines {
@@ -80,7 +90,6 @@ impl PluginDev {
         {
             writeln!(out, "{line}")?;
         }
-        let first = self.name.is_none();
         let name = read(&self.folder)?.name;
         if let Some(before) = self.name.replace(name.clone()) {
             if before != name {
@@ -91,27 +100,49 @@ impl PluginDev {
                 )?;
             }
         }
-        // Said once, not at every save.
-        if first {
-            for line in (checked.lines.iter()).filter(|line| line.starts_with("Warning: ")) {
-                writeln!(out, "{line}")?;
-            }
+        // Each is said when it appears, not again at every save.
+        let warnings: Vec<String> = (checked.lines.into_iter())
+            .filter(|line| line.starts_with("Warning: "))
+            .collect();
+        for line in warnings.iter().filter(|line| !self.warned.contains(line)) {
+            writeln!(out, "{line}")?;
         }
+        self.warned = warnings;
         if self.data_dir.join("plugins").join(&name).is_dir() {
-            self.update(&name, answers, out)
+            self.update(&name, &seen, answers, out)
         } else {
-            self.install(answers, out)
+            self.install(&seen, answers, out)
         }
     }
 
-    fn install(&self, answers: &mut impl BufRead, out: &mut impl Write) -> DexResult<Synced> {
-        let manifest = install_plugin(&self.data_dir, &self.folder)?;
+    fn install(
+        &self,
+        seen: &Stamp,
+        answers: &mut impl BufRead,
+        out: &mut impl Write,
+    ) -> DexResult<Synced> {
+        // Copied aside first, so that what is installed is what was checked.
+        let staging = Staging::new(&self.data_dir)?;
+        let files = package::package_files(&self.folder, &read(&self.folder)?)?;
+        copy_files(&files, &staging.files())?;
+        if folder_stamp(&self.folder) != *seen {
+            return Ok(Synced::Saved);
+        }
+        let from = self.folder.display().to_string();
+        let manifest = install_from(&self.data_dir, &staging.files(), &from)?;
         writeln!(
             out,
             "Installed '{}' v{}",
             manifest.name,
             printable(&manifest.version)
         )?;
+        if let Some(aside) = set_aside_folder(&self.data_dir, &manifest.name) {
+            writeln!(
+                out,
+                "Settings or data of another plugin of this name were set aside in {}",
+                aside.display()
+            )?;
+        }
         let loader = open_plugin_loader(&self.data_dir)?;
         accept_plugin(&loader, &manifest, answers, out)?;
         Ok(Synced::Installed)
@@ -120,6 +151,7 @@ impl PluginDev {
     fn update(
         &self,
         name: &str,
+        seen: &Stamp,
         answers: &mut impl BufRead,
         out: &mut impl Write,
     ) -> DexResult<Synced> {
@@ -127,6 +159,10 @@ impl PluginDev {
         let Some(update) = prepare_update_from(&self.data_dir, &self.folder, &source)? else {
             return Ok(Synced::Unchanged);
         };
+        // The update holds a copy of its own: it has to be of what was checked.
+        if folder_stamp(&self.folder) != *seen {
+            return Ok(Synced::Saved);
+        }
         if update.may_be_another() {
             return Err(DexError::plugin(format!(
                 "Nothing shows that this is the installed '{name}': \
@@ -143,14 +179,28 @@ impl PluginDev {
             writeln!(out, "Nothing changed: the installed version stays")?;
             return Ok(Synced::Declined);
         };
+        let asked = answer.is_some();
         update.apply(answer)?;
         writeln!(out, "Updated '{name}' v{}", printable(&manifest.version))?;
-        if held.is_none() {
-            writeln!(out, "It does not run until `dexcli plugin accept {name}`")?;
+        match held.filter(|held| !held.refused) {
+            None => writeln!(out, "It does not run until `dexcli plugin accept {name}`")?,
+            Some(held) if !asked => {
+                let off: Vec<&str> = (manifest.optional_permissions.iter())
+                    .filter(|optional| !permission::allows(&held.permissions, **optional))
+                    .map(|optional| optional.name())
+                    .collect();
+                if !off.is_empty() {
+                    writeln!(
+                        out,
+                        "Off until you allow them: {} (dexcli plugin accept {name})",
+                        off.join(", ")
+                    )?;
+                }
+            }
+            Some(_) => {}
         }
         Ok(Synced::Updated)
     }
-
     /// Where the installed `name` is recorded to be from, which has to be the
     /// folder: a plugin from elsewhere is not to be written over.
     fn installed_source(&self, name: &str) -> DexResult<String> {
@@ -163,7 +213,7 @@ impl PluginDev {
         source.filter(same).ok_or_else(|| {
             DexError::plugin(format!(
                 "'{name}' is installed from elsewhere: `dexcli plugin uninstall {name}` \
-                 first, its settings stay"
+                 first. That deletes what it stored; its settings are kept or set aside"
             ))
         })
     }
