@@ -51,7 +51,7 @@
 // |                 | can seem to say what was never said                      |
 // | `device.clipboard` | Replace what is on your clipboard, on a press         |
 // | `device.open`   | Open links in your browser or their app, on a press      |
-// | `device.save`   | Save text files to your downloads, on a press            |
+// | `device.save`   | Ask where to save a text file, on a press                |
 // | `block`         | Stop Discord from showing others that you are typing,    |
 // |                 | and from uploading usage statistics                      |
 // | `outgoing`      | Read, change or stop messages before you send them. It   |
@@ -687,10 +687,11 @@ export interface Device {
   openLink(url: string): void;
 
   /**
-   * Write a new file to the user's downloads folder. The name is plain
-   * letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json`
-   * or `.log`. A file of that name is not written over: the new one gets a
-   * number. The file is not opened, and the plugin is not told where it is.
+   * Ask the user where to save `text`, in Windows' "Save As" window with
+   * `name` filled in. The name is plain letters, digits, spaces and
+   * `- _ ( ) .`, ending in `.txt`, `.md`, `.json` or `.log`. Returns at once:
+   * the plugin is not told whether the file was saved, or where. While a save
+   * window is open, another call throws.
    * Permission: `device.save`.
    */
   saveFile(name: string, text: string): void;

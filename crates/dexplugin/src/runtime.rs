@@ -20,9 +20,9 @@ use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::device::NoDevice;
 use crate::script::Script;
 pub use crate::script::{
-    told_first, without_kept, Activity, ActivityKind, AttachmentChange, Blockable, Device,
-    DeviceAction, Presence, PresenceChanges, SendAttachment, SendChanges, SendDraft, SendVerdict,
-    SharedDevice, Status, ViewChanges,
+    is_saved_kind, told_first, without_kept, Activity, ActivityKind, AttachmentChange, Blockable,
+    Device, DeviceAction, Presence, PresenceChanges, SendAttachment, SendChanges, SendDraft,
+    SendVerdict, SharedDevice, Status, ViewChanges,
 };
 use crate::settings::typed_settings;
 use crate::storage::PluginStorages;

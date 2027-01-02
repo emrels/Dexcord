@@ -154,7 +154,7 @@ fn answer_script(state: &mut PluginState, request: &str) -> String {
     match effect {
         Effect::None | Effect::Answer(_) => {}
         Effect::Device(action) => {
-            if let Err(why) = state.device.perform(&action) {
+            if let Err(why) = state.device.perform(&state.manifest.name, &action) {
                 return serde_json::json!({ "error": why }).to_string();
             }
         }

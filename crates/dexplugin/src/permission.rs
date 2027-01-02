@@ -138,7 +138,7 @@ pub const PERMISSIONS: &[Entry] = &[
         permission: Permission::DeviceSave,
         name: "device.save",
         risk: RiskLevel::Medium,
-        tells: "save text files to your downloads when you press its button",
+        tells: "ask you where to save a text file when you press its button",
         capability: Some(Capability::Ui),
     },
     Entry {

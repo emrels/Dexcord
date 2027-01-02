@@ -162,7 +162,7 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 | `presence` | Read and change the status and activities others see |
 | `device.clipboard` | Replace what is on your clipboard, when you press its button |
 | `device.open` | Open links in your browser, Spotify or Steam, when you press its button |
-| `device.save` | Save text files to your downloads, when you press its button |
+| `device.save` | Ask you where to save a text file, when you press its button |
 | `storage` | Keep data on your computer |
 
 > [!IMPORTANT]

@@ -66,7 +66,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.voice.get(userId)` | `directory` | Where someone is in voice |
 | `dx.device.copy(text)` | `device.clipboard` | Put text on the clipboard. See [On your computer](#on-your-computer) |
 | `dx.device.openLink(url)` | `device.open` | Open a link in the browser or its app |
-| `dx.device.saveFile(name, text)` | `device.save` | Save a text file to downloads |
+| `dx.device.saveFile(name, text)` | `device.save` | Ask you where to save a text file |
 | `dx.block("typing" \| "analytics")` | `block` | Keep Discord from sending it. See [Blocking](#blocking) |
 | `dx.on("presenceSend", handler)` | `presence` | Change the status and activities others see. See [Presence](#presence) |
 | `dx.presence.refresh()` | `presence` | Have that handler asked again |
@@ -118,7 +118,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `activity.read` | high | see the status and activities of others, and when they type |
 | `directory` | medium | see your servers, channels and roles, the people in them, your friends and blocked users, who you message directly and who is in voice |
 | `device.open` | medium | open links in your browser or their app when you press its button |
-| `device.save` | medium | save text files to your downloads when you press its button |
+| `device.save` | medium | ask you where to save a text file when you press its button |
 | `device.clipboard` | medium | replace what is on your clipboard when you press its button |
 | `appearance` | low | change how Discord looks |
 | `interface` | low | add its own buttons and menus |
@@ -382,9 +382,9 @@ export default (dx) => {
 
 - `copy(text)` puts the text on the clipboard. A plugin cannot read the clipboard.
 - `openLink(url)` opens `https://` and `http://` links in your browser, `spotify:<track|album|artist|playlist|episode|show|user>:<id>` in Spotify and `steam://openurl/https://…` in Steam. The link is at most 2048 characters, percent-encoded (no spaces or quotes), with no name before the host. Every other scheme is refused.
-- `saveFile(name, text)` writes a new file in your downloads folder. The name is plain letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json` or `.log`. A file that is there is not written over: the new one gets a number. It is not opened, and the plugin cannot read it back or learn where it is.
+- `saveFile(name, text)` opens Windows' "Save As" window, named after the plugin, with `name` filled in; the window starts in your downloads folder until you have saved elsewhere. The name is plain letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json` or `.log`. Nothing is written unless you press Save, and a file of that name is replaced only if you say so there. A name you type with another ending gets the plugin's ending after it. The file is not opened.
 
-A call that Windows refuses throws too. The text of one call is limited by the 64 KiB any call may carry. `openLink` returns before the link has opened, and is not told whether it did.
+A call that Windows refuses throws too, as does `saveFile` while a save window is open. The text of one call is limited by the 64 KiB any call may carry. `openLink` and `saveFile` return before anything has happened: the plugin is not told whether a link opened, whether you saved, or where.
 
 ### Not there yet
 

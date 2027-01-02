@@ -27,7 +27,7 @@ use timers::Timers;
 
 pub use blocks::Blockable;
 use blocks::Blocks;
-pub use device::{Device, DeviceAction, SharedDevice};
+pub use device::{is_saved_kind, Device, DeviceAction, SharedDevice};
 pub(crate) use events::GatewayEvent;
 pub use events::{told_first, without_kept};
 pub(crate) use messages::{keeps, refused_keep, verdict};

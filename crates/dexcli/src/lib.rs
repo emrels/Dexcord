@@ -21,7 +21,7 @@ mod updates;
 
 pub use ca::persist_ca;
 pub use consent::{accept_plugin, ask_consent};
-pub use device::{save_new, Desktop};
+pub use device::{write_chosen, Desktop};
 pub use download::{download_client, file_hash, Download, Source};
 pub use injector::{inject_dll, is_dll_loaded, wait_for_process};
 pub use injector::{tie_to_this_process, ChildGuard};

@@ -24,7 +24,8 @@ impl Recorder {
 }
 
 impl Device for Recorder {
-    fn perform(&self, action: &DeviceAction) -> Result<(), String> {
+    fn perform(&self, plugin: &str, action: &DeviceAction) -> Result<(), String> {
+        assert_eq!(plugin, "demo");
         if self.broken {
             return Err("it broke".to_string());
         }
@@ -260,15 +261,22 @@ async fn script_device_is_reached_through_the_proxy() {
 }
 
 #[test]
-fn saving_never_writes_over_a_file() {
+fn a_chosen_name_of_another_kind_gets_the_plugins_ending() {
     let folder = tempfile::tempdir().unwrap();
-    for text in ["first", "second"] {
-        dexcli::save_new(folder.path(), "a.txt", text).unwrap();
-    }
+    let write = |name: &str, text| dexcli::write_chosen(&folder.path().join(name), "txt", text);
     let read = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
-    assert_eq!(read("a.txt"), "first");
-    assert_eq!(read("a (2).txt"), "second");
-    assert!(dexcli::save_new(&folder.path().join("none"), "a.txt", "x").is_err());
+
+    // The window has asked before a file of a saved kind is replaced.
+    write("a.md", "first").unwrap();
+    write("a.md", "second").unwrap();
+    assert_eq!(read("a.md"), "second");
+
+    write("run.bat", "text").unwrap();
+    assert_eq!(read("run.bat.txt"), "text");
+    assert!(!folder.path().join("run.bat").exists());
+    // It did not ask about this one.
+    assert!(write("run.bat", "other").is_err());
+    assert_eq!(read("run.bat.txt"), "text");
 }
 
 #[test]

@@ -25,14 +25,15 @@ pub enum DeviceAction {
     Copy(String),
     /// Open the link with what Windows opens such links with.
     Open(String),
-    /// Write a new file of this name where downloads go.
+    /// Ask the user where to save a file, offering this name.
     Save { name: String, text: String },
 }
 
 /// What carries the actions out.
 pub trait Device: std::fmt::Debug + Send + Sync {
-    /// Why not, in words that name no path or user.
-    fn perform(&self, action: &DeviceAction) -> Result<(), String>;
+    /// Do it for the plugin of this name. Why not, in words that name no path
+    /// or user.
+    fn perform(&self, plugin: &str, action: &DeviceAction) -> Result<(), String>;
 }
 
 pub type SharedDevice = Arc<dyn Device>;
@@ -42,7 +43,7 @@ pub type SharedDevice = Arc<dyn Device>;
 pub(crate) struct NoDevice;
 
 impl Device for NoDevice {
-    fn perform(&self, _: &DeviceAction) -> Result<(), String> {
+    fn perform(&self, _: &str, _: &DeviceAction) -> Result<(), String> {
         Err("this Dexcord cannot do that here".to_string())
     }
 }
@@ -102,10 +103,15 @@ pub(crate) fn check_name(name: &str) -> Result<(), String> {
     if stem.is_empty() || name.starts_with(edges) || name.ends_with(edges) {
         return refused();
     }
-    if !KINDS.contains(&kind.to_ascii_lowercase().as_str()) || reserved(name) {
+    if !is_saved_kind(kind) || reserved(name) {
         return refused();
     }
     Ok(())
+}
+
+/// Whether a file of this extension may be saved.
+pub fn is_saved_kind(kind: &str) -> bool {
+    KINDS.contains(&kind.to_ascii_lowercase().as_str())
 }
 
 /// Whether Windows takes `name` for a device, whatever follows its first dot.
