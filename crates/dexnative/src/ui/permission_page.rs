@@ -93,8 +93,9 @@ impl Menu {
 
     pub(super) fn holders_button_in(panel: Rect) -> Rect {
         let width = 104.0;
+        // Left of the bar's chevron.
         Rect::new(
-            panel.x + panel.w - PADDING - width,
+            panel.x + panel.w - 42.0 - width,
             panel.y + 17.0,
             width,
             26.0,

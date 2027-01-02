@@ -1,8 +1,10 @@
 //! Theme color mapping, theme files and the theme buttons of the menu.
 
+use crate::dexnative_menu::open_at;
 use dexnative::ui::menu::{Menu, MenuAction};
 use dexnative::ui::palette::{bounce, Palette, Shift};
 use dexnative::ui::quad::{Hsla, Quad, Rect};
+use dexnative::ui::sections::Section;
 use dexnative::ui::theme::{load_themes, Theme, Tint, QUAD_SIZE};
 use tempfile::tempdir;
 
@@ -143,8 +145,7 @@ fn clicking_a_theme_button_selects_it() {
     let names = vec!["Default".into(), "Forest".into()];
     let mut menu = Menu::new(Vec::new()).with_themes(names, 0);
     menu.set_viewport(1920.0, 1080.0);
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
+    open_at(&mut menu, Section::Themes);
 
     let chip = menu.theme_rect(1);
     let action = menu.click(chip.x + 1.0, chip.y + 1.0);
@@ -211,8 +212,7 @@ fn discord_bounces_over_to_the_new_theme() {
 fn choosing_a_theme_runs_the_change_once() {
     let mut menu = Menu::new(Vec::new()).with_themes(vec!["One".into(), "Two".into()], 0);
     menu.set_viewport(1920.0, 1080.0);
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
+    open_at(&mut menu, Section::Themes);
     assert_eq!(menu.theme_change(), None);
 
     let chip = menu.theme_rect(1);

@@ -4,10 +4,11 @@ use super::layout::{HEADER, PADDING};
 use super::menu::{Menu, BURST, TURN};
 use super::palette::{bump, smooth, Palette, Shift};
 use super::quad::{Quad, Rect};
+use super::sections::Section;
 use super::text::TextPainter;
 
 /// Where the title of a page with a way back starts.
-const BESIDE_BACK: f32 = 50.0;
+const BESIDE_BACK: f32 = 54.0;
 
 impl Menu {
     fn palette(&self) -> Palette {
@@ -89,55 +90,63 @@ impl Menu {
             }
         };
 
+        self.paint_tiles(rest, text, out);
+        // Nothing is under the tiles, and under the bar only once it is there.
+        if self.section.is_none() && self.morph.value <= 0.0 {
+            return;
+        }
         let first = out.len();
-        if inner {
-            let (come, down) = self.arrived(0);
-            let alpha = come * turned;
-            if self.overview {
-                self.paint_holders(rest, alpha, text, out);
-            } else if let Some(plugin) = self.page {
-                if self.about {
-                    self.paint_about(plugin, rest, alpha, text, out);
-                } else {
-                    self.paint_page(plugin, rest, palette, alpha, text, out);
+        match self.shown {
+            _ if inner => {
+                let (come, down) = self.under_bar(0);
+                let alpha = come * turned;
+                if self.overview {
+                    self.paint_holders(rest, alpha, text, out);
+                } else if let Some(plugin) = self.page {
+                    if self.about {
+                        self.paint_about(plugin, rest, alpha, text, out);
+                    } else {
+                        self.paint_page(plugin, rest, palette, alpha, text, out);
+                    }
                 }
+                shifted(down, &mut out[first..]);
             }
-            shifted(down, &mut out[first..]);
-        } else {
-            let enabled = self.rows.iter().filter(|r| r.plugin.enabled).count();
-            let summary = format!("{enabled} of {} enabled", self.rows.len());
-            let (come, down) = self.arrived(0);
-            self.paint_header("Plugins", &summary, 0.0, rest, come * turned, text, out);
-            if self.offers_holders() {
-                let button = Self::holders_button_in(rest);
-                self.paint_chip(button, "Permissions", come * turned, text, out);
-            }
-            shifted(down, &mut out[first..]);
-            if self.rows.is_empty() {
-                let (come, _) = self.arrived(1);
-                let at = (rest.x + PADDING, rest.y + HEADER + 32.0);
-                let dim = self.tones.faint.fade(come * turned);
-                text.draw("No plugins installed", at, 14.0, rest.w, dim, out);
-            }
-            for (index, row) in self.rows.iter().enumerate() {
-                let (come, down) = self.arrived(index + 1);
-                let area = Self::row_rect(rest, index);
-                let first = out.len();
-                self.paint_row(row, area, palette, come * turned, text, out);
-                // A row that is pressed gives a little.
-                let pressed = 1.0 - 0.025 * bump(row.switched / (BURST * 0.5));
-                let center = (area.x + area.w / 2.0, area.y + area.h / 2.0);
-                for quad in &mut out[first..] {
-                    *quad = quad.transformed(center, (center.0 + aside, center.1 + down), pressed);
-                }
-            }
-            let (come, down) = self.arrived(self.rows.len() + 1);
-            let first = out.len();
-            self.paint_themes(rest, come * turned, text, out);
-            shifted(down, &mut out[first..]);
+            Section::Plugins => self.paint_list(rest, palette, aside, turned, text, out),
+            Section::Themes => self.paint_themes(rest, text, out),
+            Section::Settings => self.paint_preferences(rest, palette, text, out),
         }
         if aside != 0.0 {
             keep_inside(rest, &mut out[first..]);
+        }
+    }
+
+    /// The plugins, each with its switch.
+    fn paint_list(
+        &self,
+        rest: Rect,
+        palette: Palette,
+        aside: f32,
+        turned: f32,
+        text: &mut TextPainter,
+        out: &mut Vec<Quad>,
+    ) {
+        if self.rows.is_empty() {
+            let (come, _) = self.under_bar(0);
+            let at = (rest.x + PADDING, rest.y + HEADER + 32.0);
+            let dim = self.tones.faint.fade(come * turned);
+            text.draw("No plugins installed", at, 14.0, rest.w, dim, out);
+        }
+        for (index, row) in self.rows.iter().enumerate() {
+            let (come, down) = self.under_bar(index);
+            let area = Self::row_rect(rest, index);
+            let first = out.len();
+            self.paint_row(row, area, palette, come * turned, text, out);
+            // A row that is pressed gives a little.
+            let pressed = 1.0 - 0.025 * bump(row.switched / (BURST * 0.5));
+            let center = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+            for quad in &mut out[first..] {
+                *quad = quad.transformed(center, (center.0 + aside, center.1 + down), pressed);
+            }
         }
     }
 
@@ -160,26 +169,23 @@ impl Menu {
         let color = self.tones.text.fade(alpha);
         text.draw(
             heading,
-            (left, panel.y + 28.0),
+            (left, panel.y + 27.0),
             15.0,
             wide - beside,
             color,
             out,
         );
         let dim = self.tones.faint.fade(alpha);
-        text.draw(note, (left, panel.y + 46.0), 12.0, wide, dim, out);
+        text.draw(note, (left, panel.y + 43.0), 12.0, wide, dim, out);
     }
 
     /// The way back from a settings page: a chevron pointing left.
     pub(super) fn paint_back(&self, alpha: f32, out: &mut Vec<Quad>) {
         let area = self.back_rect();
         let (x, y) = self.panel_pointer();
-        let face = if area.contains(x, y) {
-            self.tones.chip
-        } else {
-            self.tones.hover
-        };
-        out.push(Quad::fill(area, face.fade(alpha)).rounded(8.0));
+        if area.contains(x, y) {
+            out.push(Quad::fill(area, self.tones.chip.fade(alpha)).rounded(8.0));
+        }
         let (x, y) = (area.x + 12.0, area.y + area.h / 2.0);
         for step in -5..=5 {
             let at = Rect::new(x + (step as f32).abs(), y + step as f32 - 1.0, 2.0, 2.0);

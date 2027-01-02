@@ -76,7 +76,7 @@ impl Menu {
     /// Where the way back to the plugin list sits, where the list has its mark.
     pub fn back_rect(&self) -> Rect {
         let panel = self.panel_rect();
-        Rect::new(panel.x + 10.0, panel.y + 15.0, 30.0, 30.0)
+        Rect::new(panel.x + 16.0, panel.y + 15.0, 30.0, 30.0)
     }
 
     fn control_in(row: Rect) -> Rect {

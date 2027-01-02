@@ -86,7 +86,7 @@ impl Menu {
 }
 
 /// `line`, ended with dots where it is wider than `most` at `size`.
-fn shortened(line: &str, size: f32, most: f32, text: &TextPainter) -> String {
+pub(super) fn shortened(line: &str, size: f32, most: f32, text: &TextPainter) -> String {
     if text.width(line, size) <= most {
         return line.to_string();
     }

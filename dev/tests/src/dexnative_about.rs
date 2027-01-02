@@ -1,6 +1,6 @@
 //! The menu's page about one plugin.
 
-use crate::dexnative_menu::{menu_of, painter, plugin, run};
+use crate::dexnative_menu::{menu_of, open, painter, plugin, run};
 use dexnative::ui::about_page::Details;
 use dexnative::ui::menu::{Menu, MenuAction};
 use dexnative::ui::quad::Rect;
@@ -50,9 +50,7 @@ fn menu(description: &str) -> Menu {
     let mut row = plugin("keeper", "Keeps messages", true);
     row.details = details(description);
     let mut menu = menu_of(vec![row]);
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
-    run(&mut menu, 2.0);
+    open(&mut menu);
     menu
 }
 

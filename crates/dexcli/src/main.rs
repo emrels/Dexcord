@@ -171,7 +171,7 @@ async fn run(command: Commands, config_path: &Path, config: &DexConfig) -> DexRe
             show_errors: _,
         } => {
             if no_proxy {
-                launch::launch_menu_only(discord_path, config).await
+                launch::launch_menu_only(discord_path, config_path, config).await
             } else {
                 run_launch(discord_path, no_native, no_plugins, config_path, config).await
             }

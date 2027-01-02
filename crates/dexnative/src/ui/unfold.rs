@@ -15,6 +15,10 @@ const BOX_RADIUS: f32 = 14.0;
 const STRETCH: (f32, f32) = (24.0, 0.72);
 const SWELL: (f32, f32) = (26.0, 0.74);
 const SHRINK: (f32, f32) = (30.0, 1.0);
+/// Of the panel following the height of what shows, and of a tile turning
+/// into the bar.
+const GROW: (f32, f32) = (22.0, 0.86);
+const MORPH: (f32, f32) = (24.0, 0.84);
 /// Seconds the contents take to arrive, and how much faster they leave.
 pub(super) const ARRIVAL: f32 = 0.48;
 const LEAVING: f32 = 6.0;
@@ -34,6 +38,11 @@ pub(super) struct Bounce {
 }
 
 impl Bounce {
+    /// At rest at `value`.
+    pub(super) fn at(value: f32) -> Self {
+        Self { value, speed: 0.0 }
+    }
+
     /// Advance by `dt` seconds towards `target`; returns whether it moved.
     fn step(&mut self, dt: f32, target: f32, (stiffness, damping): (f32, f32)) -> bool {
         if self.rests_at(target) {
@@ -78,7 +87,11 @@ impl Menu {
         };
         let tall = self.tall.step(dt, target, stretch);
         let wide = self.wide.step(dt, target, swell);
-        tall || wide || self.age != before
+        let height = self.panel_height();
+        let deep = self.deep.step(dt, height, GROW);
+        let chosen = f32::from(u8::from(self.section.is_some()));
+        let morph = self.morph.step(dt, chosen, MORPH);
+        tall || wide || deep || morph || self.age != before
     }
 
     /// The shape as it is now, in window pixels: the stem, as wide as the
@@ -86,7 +99,11 @@ impl Menu {
     /// Closed, the stem is the button and the body has no height.
     pub fn shape(&self) -> (Rect, Rect) {
         let button = self.button_rect();
-        let full = self.panel_rect().scaled(self.fit());
+        let fit = self.fit();
+        let mut full = self.panel_rect().scaled(fit);
+        if self.deep.value != self.panel_height() {
+            full.h = self.deep.value * fit;
+        }
         let (wide, tall) = (self.wide.value.max(0.0), self.tall.value.max(0.0));
         let between = |from: f32, to: f32, t: f32| {
             if t == 1.0 {

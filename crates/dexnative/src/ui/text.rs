@@ -25,12 +25,17 @@ struct Glyph {
     runs: Vec<Run>,
 }
 
-/// Rasterizes one font and caches the runs of every glyph it has drawn.
+/// Where icon fonts keep their glyphs.
+const ICONS: std::ops::RangeInclusive<char> = '\u{e000}'..='\u{f8ff}';
+
+/// Rasterizes a font, and one of icons beside it, and caches the runs of every
+/// glyph it has drawn.
 ///
 /// Sizes and positions are logical pixels; glyphs are rasterized for the
 /// device pixels they end up on.
 pub struct TextPainter {
     font: Font,
+    icons: Option<Font>,
     cache: HashMap<(char, u32), Glyph>,
     scale: f32,
 }
@@ -41,9 +46,28 @@ impl TextPainter {
             .map_err(|reason| DexError::config(format!("Unusable UI font: {reason}")))?;
         Ok(Self {
             font,
+            icons: None,
             cache: HashMap::new(),
             scale: 1.0,
         })
+    }
+
+    /// Draw the characters of the private use area with this font of icons.
+    /// Without one they are left out.
+    pub fn with_icons(mut self, font_bytes: &[u8]) -> DexResult<Self> {
+        let font = Font::from_bytes(font_bytes, FontSettings::default())
+            .map_err(|reason| DexError::config(format!("Unusable icon font: {reason}")))?;
+        self.icons = Some(font);
+        self.cache.clear();
+        Ok(self)
+    }
+
+    /// The font that has `character`, if any of them does.
+    fn font_of(&self, character: char) -> Option<&Font> {
+        match ICONS.contains(&character) {
+            true => self.icons.as_ref(),
+            false => Some(&self.font),
+        }
     }
 
     pub fn scale(&self) -> f32 {
@@ -58,7 +82,7 @@ impl TextPainter {
     /// Advance width of `text` at `size` pixels.
     pub fn width(&self, text: &str, size: f32) -> f32 {
         text.chars()
-            .map(|c| self.font.metrics(c, size).advance_width)
+            .filter_map(|c| Some(self.font_of(c)?.metrics(c, size).advance_width))
             .sum()
     }
 
@@ -79,7 +103,13 @@ impl TextPainter {
             if self.cache.len() >= CACHED {
                 self.cache.clear();
             }
-            let font = &self.font;
+            let font = match ICONS.contains(&character) {
+                true => self.icons.as_ref(),
+                false => Some(&self.font),
+            };
+            let Some(font) = font else {
+                continue;
+            };
             let glyph = self
                 .cache
                 .entry((character, pixels.to_bits()))

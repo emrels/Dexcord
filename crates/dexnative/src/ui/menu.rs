@@ -7,7 +7,9 @@ mod input;
 use super::about_page::Details;
 use super::consent::{Consent, ConsentRequest};
 use super::palette::{bounce, hue_between, BLURPLE};
+use super::preferences_page::Choice;
 use super::quad::Hsla;
+use super::sections::{Section, ENTERED};
 use super::settings_page::{Control, Setting, SettingValue};
 use super::style::SURFACE;
 use super::tones::Tones;
@@ -79,6 +81,11 @@ pub enum MenuAction {
     Revoke {
         plugin: String,
     },
+    /// One of Dexcord's own settings was switched.
+    SetPreference {
+        key: String,
+        on: bool,
+    },
 }
 
 /// A value easing towards its target.
@@ -89,7 +96,7 @@ pub(super) struct Spring {
 }
 
 impl Spring {
-    fn at(value: f32) -> Self {
+    pub(super) fn at(value: f32) -> Self {
         Self {
             value,
             target: value,
@@ -126,6 +133,20 @@ pub struct Menu {
     /// open.
     pub(super) wide: Bounce,
     pub(super) tall: Bounce,
+    /// The part that is open; none while the three tiles show.
+    pub(super) section: Option<Section>,
+    /// The part that is open, or was last: it still shows while it folds up.
+    pub(super) shown: Section,
+    /// How far its tile has become the bar across the top.
+    pub(super) morph: Bounce,
+    /// How high the panel is on its way to the height of what shows.
+    pub(super) deep: Bounce,
+    /// Seconds what is under the bar has had to arrive.
+    pub(super) entered: f32,
+    pub(super) tile_hover: [Spring; 3],
+    /// Dexcord's own settings, and what runs in which version.
+    pub(super) preferences: Vec<Choice>,
+    pub(super) versions: Vec<(String, String)>,
     /// Seconds the contents have had to arrive.
     pub(super) age: f32,
     /// What the menu is drawn in, from Discord's color under its button.
@@ -165,6 +186,14 @@ impl Menu {
             opened: false,
             wide: Bounce::default(),
             tall: Bounce::default(),
+            section: None,
+            shown: Section::default(),
+            morph: Bounce::default(),
+            deep: Bounce::default(),
+            entered: ENTERED,
+            tile_hover: [Spring::default(); 3],
+            preferences: Vec::new(),
+            versions: Vec::new(),
             age: 0.0,
             tones: Tones::on(SURFACE),
             turned: TURN,
@@ -301,16 +330,18 @@ impl Menu {
     }
 
     fn open(&mut self) {
-        // Caught while closing, a settings page turns back to the list.
-        self.turned = if self.showing() && self.page.is_some() {
-            0.0
-        } else {
-            TURN
-        };
+        // Caught while closing, an open part folds back up into its tile.
+        let caught = self.showing();
         self.opened = true;
+        self.section = None;
         self.page = None;
         self.about = false;
         self.overview = false;
+        self.turned = TURN;
+        if !caught {
+            self.morph = Bounce::at(0.0);
+            self.deep = Bounce::at(self.panel_height());
+        }
         self.stale = true;
     }
 
@@ -335,6 +366,13 @@ impl Menu {
     /// Advance animations; returns whether another frame is needed.
     pub fn tick(&mut self, dt: f32) -> bool {
         let mut moving = self.button_hover.step(dt, 20.0);
+        for tile in &mut self.tile_hover {
+            moving |= tile.step(dt, 18.0);
+        }
+        for choice in &mut self.preferences {
+            moving |= choice.knob.step(dt, 16.0);
+        }
+        moving |= advance(&mut self.entered, dt, ENTERED);
         for row in &mut self.rows {
             moving |= row.knob.step(dt, 16.0);
             moving |= row.hover.step(dt, 18.0);

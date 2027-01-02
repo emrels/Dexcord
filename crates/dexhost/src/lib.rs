@@ -5,6 +5,7 @@ pub mod bootstrap;
 mod consent;
 mod details;
 mod panels;
+mod preferences;
 mod settings;
 use bootstrap::initialize;
 use dexcore::init_logging;
