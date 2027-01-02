@@ -105,7 +105,7 @@ A manifest lists what the plugin cannot do without in `permissions` and the rest
 
 - **On the command line** a critical permission and each optional one are asked on their own, and anything but `y` is a no.
 - **In Discord** the question is drawn over everything, plugins' own items and menus included, and takes all input below the title bar while it shows; no plugin can draw over it or press it. Optional permissions are switches that start off; `messages.keep` switches `messages.read` on with it, being of no use without. Allowing a high or critical permission takes a ticked box and a five-second wait; a no takes neither, but no press counts in the first moment after the question appears. `Esc` puts the question off until Discord starts again, and a no is not asked again.
-- **Afterwards** the `⋯` page of a plugin in the menu switches its optional permissions (a high or critical one is asked about again), takes everything back, or asks about one that is not allowed; **Permissions** on the menu's first page lists each permission and the plugins that hold it.
+- **Afterwards** the `⋯` page of a plugin in the menu switches its optional permissions (a high or critical one is asked about again), takes everything back, or asks about one that is not allowed; **Permissions** above the menu's list of plugins lists each permission and the plugins that hold it.
 
 ```toml
 permissions = ["messages.read"]
@@ -544,7 +544,7 @@ The manifest is parsed as TOML. Supported settings-schema keywords are `type`, `
 
 ### Update Check
 
-`dexcli plugin updates` compares each installed plugin's `version` with the tag of the latest release of its `repository` (`1.2.0` or `v1.2.0`) and prints the release page of a newer one. Only `https://github.com/<owner>/<name>` repositories are asked. Nothing is downloaded or installed. To have the proxy log newer versions when it starts, set in `config.toml`:
+`dexcli plugin updates` compares each installed plugin's `version` with the tag of the latest release of its `repository` (`1.2.0` or `v1.2.0`) and prints the release page of a newer one. Only `https://github.com/<owner>/<name>` repositories are asked. Nothing is downloaded or installed. To have the proxy log newer versions when it starts, switch **Check plugin updates** on in the menu's Settings, or set in `config.toml`:
 
 ```toml
 [plugins]

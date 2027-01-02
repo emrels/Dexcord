@@ -30,14 +30,14 @@ Dexcord adds plugins and themes to Discord's native Windows client, **Phoenix**.
 ## What you get
 
 - **Plugins** that react to messages, change or stop what you send, hide or colour parts of Discord and add their own buttons and menus
-- **A menu inside Discord** to turn plugins on and off and change their settings
+- **A menu inside Discord** to turn plugins on and off, change their settings, pick a theme and set Dexcord itself up
 - **Color themes**, your own included
 - **Safe modes**: run without the native layer, without plugins, or start Discord untouched
 
 <p align="center">
-  <img src="docs/images/menu.png" alt="The Dexcord menu with four plugins and a row of themes, beside the settings page of one plugin" width="100%">
+  <img src="docs/images/menu.png" alt="The Dexcord menu under its title bar button: its three tiles, its list of four plugins and its themes" width="100%">
   <br>
-  <sub>The Dexcord menu and a plugin's settings page, drawn by Dexcord's own code outside Discord. In the client, text and colours can differ slightly.</sub>
+  <sub>The Dexcord menu on its tiles, its plugins and its themes, drawn by Dexcord's own code outside Discord. In the client, text and colours can differ slightly.</sub>
 </p>
 
 ## Status
@@ -108,9 +108,9 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 
 | To do this | Use |
 |------------|-----|
-| Open the menu | The **Dexcord** button in the title bar; `Esc` or a click outside closes it |
+| Open the menu | The **Dexcord** button in the title bar. Three tiles lead to the plugins, the themes and Dexcord's settings; `Esc` goes one level back and closes it from the tiles, as does a click outside |
 | Turn a plugin on or off | Its switch in the menu, or `dexcli plugin enable <name>` / `disable <name>` |
-| Accept what a plugin asks for, or take it back | Dexcord asks in Discord; the `⋯` page of a plugin changes or takes back what it holds, and **Permissions** in the menu lists who holds what. Also `dexcli plugin accept <name>` / `revoke <name>` |
+| Accept what a plugin asks for, or take it back | Dexcord asks in Discord; the `⋯` page of a plugin changes or takes back what it holds, and **Permissions** above the menu's plugins lists who holds what. Also `dexcli plugin accept <name>` / `revoke <name>` |
 | Change a plugin's settings | `dexcli plugin set <name> <key> <value>`, and for a list `dexcli plugin add-entry <name> <key> field=value...` / `remove-entry <name> <key> <number>`; on/off settings, choices and bounded integers also on its `⋯` page in the menu |
 | See what is installed | **About** on a plugin's `⋯` page in the menu; `dexcli plugin list` (add a word to search names, titles and tags) and `dexcli plugin info <name>` |
 | Update a plugin, keeping what it stored | `dexcli plugin update <folder or .zip>`, or an `https` address with `--sha256`. If it asks whether this is the same plugin, say yes only if you know it is |
@@ -118,6 +118,7 @@ In the commands below, `dexcli` stands for `.\target\release\dexcli.exe`.
 | Remove a plugin | `dexcli plugin uninstall <name>` |
 | Choose which plugin goes first | `dexcli plugin order` shows the order, `dexcli plugin order <name>...` puts those first |
 | Look for newer plugin releases | `dexcli plugin updates` (asks GitHub) |
+| Change Dexcord's own settings | **Settings** in the menu blocks Discord's crash reports or lets them through, and turns the plugin update check at start on or off; both are in `config.toml` and apply when Discord next starts |
 | Undo plugins' hiding and colouring | `Ctrl+Alt+Shift+P` |
 | Menu and themes only, no certificate | `dexcli launch --no-proxy` |
 | Plugins only, nothing inside Discord | `dexcli launch --no-native` |
@@ -128,7 +129,7 @@ A running Dexcord applies plugin and setting changes within seconds. The menu fo
 
 ### Themes
 
-The menu offers color themes; choosing one carries Discord and the menu over to its colors. Your own go in `%APPDATA%\dexcord\Dexcord\data\themes\<name>.json`. Hues and saturation run from 0 to 1 (surface saturation is capped at 0.45), `radius` is the corner radius of Discord's rounded boxes in pixels at 100% scaling (up to 32; square corners and circles are left alone), and `surface`, `accent` and `radius` are all optional:
+The menu's **Themes** are color themes; choosing one carries Discord over to its colors. The menu itself takes its color from Discord's title bar under its button, and its switches the theme's accent. Your own go in `%APPDATA%\dexcord\Dexcord\data\themes\<name>.json`. Hues and saturation run from 0 to 1 (surface saturation is capped at 0.45), `radius` is the corner radius of Discord's rounded boxes in pixels at 100% scaling (up to 32; square corners and circles are left alone), and `surface`, `accent` and `radius` are all optional:
 
 ```json
 { "name": "Ocean", "surface": { "hue": 0.55, "saturation": 0.35 }, "accent": 0.5, "radius": 4 }
@@ -190,7 +191,7 @@ Add `--typescript` for TypeScript. To share it, `plugin pack my-plugin` writes a
 - No telemetry. Dexcord does not store or log your token, password or message content, and plugins are never given your token or password ([what they never see](docs/plugin-api.md#what-plugins-never-see)).
 - A plugin cannot send, react, join or click on its own.
 - The proxy opens Discord's encrypted traffic on your computer (`discord.com`, `discord.gg`, `discordapp.com`, `discord.media`); other connections pass through unopened. Its local port asks for no password.
-- `launch` turns Discord's own crash and error reports off, because they record that the client was modified (`privacy.block_crash_reports = false` in the config keeps them). This does not make the modification undetectable.
+- `launch` turns Discord's own crash and error reports off, because they record that the client was modified (`privacy.block_crash_reports = false` in the config, or the switch in the menu's Settings, keeps them). This does not make the modification undetectable.
 
 What is protected and what is not yet: [threat model](docs/threat-model.md#gaps-and-residual-risks-not-yet-implemented).
 
