@@ -1,6 +1,6 @@
-//! Plays the menu's chime through Windows, mixed into Discord's own volume.
+//! Plays the chime through Windows, mixed into Discord's own volume.
 
-use crate::ui::sound::wav;
+use super::chime::wav;
 use once_cell::sync::Lazy;
 use windows::core::PCWSTR;
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};

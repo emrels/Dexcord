@@ -1,9 +1,9 @@
 //! The light around the menu: the wave and the window's edges.
 
 use crate::dexnative_menu::{HEIGHT, WIDTH};
-use dexnative::ui::aura::Aura;
 use dexnative::ui::palette::Palette;
 use dexnative::ui::quad::{Quad, Rect};
+use dexnative::ui::wave::aura::Aura;
 
 #[test]
 fn edges_light_up_only_once_the_wave_reaches_them() {

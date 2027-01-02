@@ -1,5 +1,6 @@
 //! The menu's page of one plugin's settings.
 
+use crate::dexnative_menu::open;
 use dexnative::ui::menu::{Menu, MenuAction, PluginRow};
 use dexnative::ui::quad::Rect;
 use dexnative::ui::settings_page::{Control, Setting, SettingValue};
@@ -50,11 +51,7 @@ fn menu() -> Menu {
         plugin("second", Vec::new()),
     ]);
     menu.set_viewport(1920.0, 1080.0);
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
-    for _ in 0..120 {
-        menu.tick(1.0 / 60.0);
-    }
+    open(&mut menu);
     menu
 }
 
@@ -141,6 +138,9 @@ fn escape_leaves_the_page_before_it_closes_the_menu() {
     menu.escape();
     assert_eq!(menu.page(), None);
     assert!(menu.is_open());
+
+    menu.escape();
+    assert_eq!(menu.section(), None);
 
     menu.escape();
     assert!(!menu.is_open());

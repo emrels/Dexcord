@@ -1,8 +1,8 @@
 //! The light around the menu: a wave that leaves the title bar button, sets
 //! the edges of the window alight, and the glow that keeps flowing there.
 
-use super::palette::{smooth, Palette};
-use super::quad::{Hsla, Quad, Rect};
+use crate::ui::palette::{smooth, Palette};
+use crate::ui::quad::{Hsla, Quad, Rect};
 use std::f32::consts::TAU;
 
 /// Seconds the wave needs to leave the window.

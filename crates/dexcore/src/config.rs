@@ -1,6 +1,6 @@
 //! Configuration types for Dexcord.
 
-use crate::error::DexResult;
+use crate::error::{DexError, DexResult};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -189,6 +189,31 @@ impl DexConfig {
         } else {
             Ok(Self::default())
         }
+    }
+
+    /// Switch one setting of the file at `path`, making it if need be, and
+    /// leave its other settings as they are; comments are not kept.
+    pub fn set_flag(path: &std::path::Path, section: &str, key: &str, on: bool) -> DexResult<()> {
+        let mut file: toml::Table = match std::fs::read_to_string(path) {
+            Ok(content) => toml::from_str(&content)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+            Err(e) => return Err(e.into()),
+        };
+        let table = file
+            .entry(section)
+            .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+        let table = table
+            .as_table_mut()
+            .ok_or_else(|| DexError::config(format!("[{section}] is not a table")))?;
+        table.insert(key.to_string(), toml::Value::Boolean(on));
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        // Beside it first, so that it is never there half written.
+        let beside = path.with_extension("toml.new");
+        std::fs::write(&beside, toml::to_string_pretty(&file)?)?;
+        std::fs::rename(&beside, path)?;
+        Ok(())
     }
 
     /// Save configuration to file.

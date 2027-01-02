@@ -1,8 +1,10 @@
-//! Management menu behavior, its light and the primitive encoding.
+//! Management menu behavior, its look and the primitive encoding.
 
-use dexnative::ui::menu::{Menu, MenuAction, PluginRow, REST_AFTER, TITLE_BAR};
+use dexnative::ui::menu::{Menu, MenuAction, PluginRow, TITLE_BAR};
 use dexnative::ui::palette::Palette;
+use dexnative::ui::preferences_page::Preference;
 use dexnative::ui::quad::{Hsla, Quad, Rect};
+use dexnative::ui::sections::Section;
 use dexnative::ui::settings_page::{Control, Setting};
 use dexnative::ui::text::TextPainter;
 
@@ -41,7 +43,8 @@ pub(crate) fn run(menu: &mut Menu, seconds: f32) -> bool {
 
 pub(crate) fn painter() -> TextPainter {
     let font = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf").unwrap();
-    TextPainter::new(&font).unwrap()
+    let icons = std::fs::read(r"C:\Windows\Fonts\segmdl2.ttf").unwrap();
+    TextPainter::new(&font).unwrap().with_icons(&icons).unwrap()
 }
 
 pub(crate) fn paint(menu: &Menu, text: &mut TextPainter) -> Vec<Quad> {
@@ -50,10 +53,30 @@ pub(crate) fn paint(menu: &Menu, text: &mut TextPainter) -> Vec<Quad> {
     quads
 }
 
-pub(crate) fn open(menu: &mut Menu) {
+/// Open the menu on its three tiles.
+pub(crate) fn open_home(menu: &mut Menu) {
     let button = menu.button_rect();
     menu.click(button.x + 1.0, button.y + 1.0);
     run(menu, 2.0);
+}
+
+/// Open the menu and the part behind the tile of `section`.
+pub(crate) fn open_at(menu: &mut Menu, section: Section) {
+    open_home(menu);
+    let (x, y) = middle(menu, menu.tile_rect(section));
+    menu.click(x, y);
+    run(menu, 2.0);
+}
+
+/// Open the menu on the plugins.
+pub(crate) fn open(menu: &mut Menu) {
+    open_at(menu, Section::Plugins);
+}
+
+/// The middle of part of the panel, where a window too low shrinks it.
+fn middle(menu: &Menu, area: Rect) -> (f32, f32) {
+    let fit = menu.fit();
+    ((area.x + area.w / 2.0) * fit, (area.y + area.h / 2.0) * fit)
 }
 
 #[test]
@@ -75,20 +98,12 @@ fn open_menu_is_modal_below_the_title_bar() {
 }
 
 #[test]
-fn panel_is_centered() {
-    let panel = menu().panel_rect();
-
-    assert!((panel.x + panel.w / 2.0 - WIDTH / 2.0).abs() <= 1.0);
-    assert!((panel.y + panel.h / 2.0 - HEIGHT / 2.0).abs() <= 1.0);
-}
-
-#[test]
 fn clicking_a_row_toggles_the_plugin() {
     let mut menu = menu();
     open(&mut menu);
     let panel = menu.panel_rect();
 
-    let action = menu.click(panel.x + 40.0, panel.y + 130.0);
+    let action = menu.click(panel.x + 40.0, panel.y + 90.0);
 
     assert_eq!(
         action,
@@ -107,7 +122,7 @@ fn a_locked_switch_that_asks_for_nothing_does_nothing() {
     open(&mut menu);
     let panel = menu.panel_rect();
 
-    assert_eq!(menu.click(panel.x + 40.0, panel.y + 130.0), None);
+    assert_eq!(menu.click(panel.x + 40.0, panel.y + 90.0), None);
 }
 
 #[test]
@@ -120,24 +135,12 @@ fn clicking_outside_closes_the_panel() {
 }
 
 #[test]
-fn the_light_flows_while_in_use_then_rests() {
-    let mut menu = menu();
-    open(&mut menu);
-    assert!(run(&mut menu, 1.0));
-
-    assert!(!run(&mut menu, REST_AFTER));
-
-    menu.pointer_moved(10.0, 500.0);
-    assert!(menu.tick(0.0));
-}
-
-#[test]
 fn closing_ends_the_animation_and_leaves_only_the_button() {
     let mut menu = menu();
     let mut text = painter();
     let closed = paint(&menu, &mut text).len();
     open(&mut menu);
-    assert!(paint(&menu, &mut text).len() > closed + 200);
+    assert!(paint(&menu, &mut text).len() > closed + 100);
 
     menu.close();
     assert!(!run(&mut menu, 2.0));
@@ -146,14 +149,139 @@ fn closing_ends_the_animation_and_leaves_only_the_button() {
 }
 
 #[test]
-fn themes_share_a_line() {
+fn the_open_menu_shows_three_tiles_side_by_side() {
+    let mut menu = menu();
+    open_home(&mut menu);
+    let (panel, tiles) = (menu.panel_rect(), Section::ALL.map(|s| menu.tile_rect(s)));
+
+    assert_eq!(menu.section(), None);
+    for pair in tiles.windows(2) {
+        assert_eq!(pair[0].y, pair[1].y);
+        assert!(pair[0].x + pair[0].w < pair[1].x);
+    }
+    assert!(tiles
+        .iter()
+        .all(|t| panel.contains(t.x, t.y) && panel.contains(t.x + t.w - 1.0, t.y + t.h - 1.0)));
+}
+
+#[test]
+fn a_tile_becomes_a_bar_across_all_three_with_its_part_under_it() {
+    let mut menu = menu_of(vec![plugin("one", "", true), plugin("two", "", true)]);
+    open_home(&mut menu);
+    let home = menu.panel_rect();
+    let (first, last) = (
+        menu.tile_rect(Section::Plugins),
+        menu.tile_rect(Section::Settings),
+    );
+
+    let (x, y) = middle(&menu, menu.tile_rect(Section::Themes));
+    menu.click(x, y);
+    assert_eq!(menu.section(), Some(Section::Themes));
+
+    let bar = menu.bar_rect();
+    assert_eq!((bar.x, bar.x + bar.w), (first.x, last.x + last.w));
+
+    // The panel stretches down to what is under the bar, not at once.
+    let (x, y) = middle(&menu, bar);
+    menu.click(x, y);
+    run(&mut menu, 2.0);
+    let (x, y) = middle(&menu, menu.tile_rect(Section::Plugins));
+    menu.click(x, y);
+    menu.tick(1.0 / 60.0);
+    let full = menu.panel_rect();
+    assert!(menu.shape().1.h < full.h);
+    assert!(!run(&mut menu, 2.0));
+    assert_eq!(menu.shape().1, full);
+    assert!(full.h > home.h);
+}
+
+#[test]
+fn the_bar_and_escape_go_one_level_up() {
+    let mut menu = menu();
+    open(&mut menu);
+
+    let (x, y) = middle(&menu, menu.bar_rect());
+    menu.click(x, y);
+    assert_eq!(menu.section(), None);
+    assert!(menu.is_open());
+
+    let (x, y) = middle(&menu, menu.tile_rect(Section::Settings));
+    menu.click(x, y);
+    menu.escape();
+    assert_eq!(menu.section(), None);
+    menu.escape();
+    assert!(!menu.is_open());
+}
+
+#[test]
+fn the_menu_opens_on_its_tiles_again() {
+    let mut menu = menu();
+    open(&mut menu);
+    menu.close();
+    run(&mut menu, 2.0);
+
+    open_home(&mut menu);
+
+    assert_eq!(menu.section(), None);
+    assert_eq!(menu.shape().1, menu.panel_rect());
+}
+
+#[test]
+fn a_card_chooses_its_theme() {
     let names = ["Default", "Midnight", "Forest", "Rose", "Amber"];
     let mut menu = menu().with_themes(names.map(String::from).to_vec(), 0);
-    open(&mut menu);
+    open_at(&mut menu, Section::Themes);
     let panel = menu.panel_rect();
 
-    assert_eq!(menu.theme_rect(0).y, menu.theme_rect(4).y);
-    assert!(panel.contains(menu.theme_rect(4).x, menu.theme_rect(4).y));
+    let last = menu.theme_rect(4);
+    assert!(panel.contains(last.x + last.w - 1.0, last.y + last.h - 1.0));
+    let (x, y) = middle(&menu, last);
+    assert_eq!(menu.click(x, y), Some(MenuAction::SetTheme(4)));
+    assert_eq!(menu.click(x, y), None);
+}
+
+#[test]
+fn a_setting_of_dexcord_is_switched_in_the_settings() {
+    let preference = Preference {
+        key: "block_crash_reports".into(),
+        label: "Block crash reports".into(),
+        note: String::new(),
+        on: true,
+    };
+    let versions = vec![("Dexcord".into(), "1.0".into())];
+    let mut menu = menu().with_preferences(vec![preference], versions);
+    open_at(&mut menu, Section::Settings);
+
+    let (x, y) = middle(&menu, menu.preference_rect(0));
+    assert!(menu.clickable(x, y));
+    let switched = |on| {
+        Some(MenuAction::SetPreference {
+            key: "block_crash_reports".into(),
+            on,
+        })
+    };
+    assert_eq!(menu.click(x, y), switched(false));
+    assert_eq!(menu.click(x, y), switched(true));
+
+    // One the host could not save goes back.
+    let off = menu.click(x, y).unwrap();
+    menu.undo(&off);
+    assert_eq!(menu.click(x, y), switched(false));
+}
+
+#[test]
+fn a_press_on_what_is_still_folding_up_leaves_the_menu_open() {
+    let mut menu = menu_of(vec![plugin("one", "", true), plugin("two", "", true)]);
+    open(&mut menu);
+    let open_at = menu.panel_rect();
+    let (x, y) = middle(&menu, menu.bar_rect());
+    menu.click(x, y);
+    menu.tick(1.0 / 60.0);
+
+    let (x, y) = (open_at.x + 20.0, open_at.y + open_at.h - 10.0);
+    assert!(!menu.panel_rect().contains(x, y) && menu.shape().1.contains(x, y));
+    assert_eq!(menu.click(x, y), None);
+    assert!(menu.is_open());
 }
 
 #[test]
@@ -162,11 +290,11 @@ fn the_menu_itself_has_no_glows_or_gradients() {
     let mut text = painter();
     open(&mut menu);
     let panel = menu.panel_rect();
-    menu.pointer_moved(panel.x + 60.0, panel.y + 100.0);
+    menu.pointer_moved(panel.x + 60.0, panel.y + 90.0);
     run(&mut menu, 0.5);
 
     // The frame and everything inside it; the dark shadow around is as wide
-    // as the panel and is left out.
+    // as the panel and is left out. Nothing dims the window around.
     let fancy: Vec<Quad> = paint(&menu, &mut text)
         .into_iter()
         .filter(|q| q.gradient.is_some() || (q.blur.is_some() && q.bounds.w < panel.w))
@@ -175,6 +303,22 @@ fn the_menu_itself_has_no_glows_or_gradients() {
         .collect();
 
     assert!(fancy.is_empty(), "{fancy:?}");
+    let dim = paint(&menu, &mut text);
+    assert!(dim.iter().all(|q| q.bounds.w < WIDTH));
+}
+
+#[test]
+fn the_menu_is_drawn_without_a_hue_but_for_its_switches() {
+    let mut menu = menu_of(vec![plugin("logger", "Off", false)]);
+    let mut text = painter();
+    open(&mut menu);
+
+    let colored: Vec<Quad> = paint(&menu, &mut text)
+        .into_iter()
+        .filter(|q| q.background.a > 0.0 && q.background.s > 0.0 && q.background.l < 0.9)
+        .collect();
+
+    assert!(colored.is_empty(), "{colored:?}");
 }
 
 #[test]
@@ -228,9 +372,9 @@ fn palette_loops_and_follows_an_accent() {
     }
 }
 
-/// Writes a timeline of the menu as primitives, 30 frames a second: opening,
-/// a row pointed at, a plugin switched, another theme, a settings page and
-/// closing. `dev/tools/preview.py` turns it into an animation.
+/// Writes a timeline of the menu as primitives, 50 frames a second: the button
+/// pointed at and pressed, a plugin switched, another theme, a settings page
+/// and closing. `dev/tools/preview.py` turns it into an animation.
 #[test]
 #[ignore = "manual preview helper"]
 fn dump_menu_frames() {
@@ -269,7 +413,7 @@ fn dump_menu_frames() {
         },
     }];
     let names = ["Default", "Midnight", "Forest", "Rose", "Amber"];
-    let mut menu = menu_of(vec![
+    let menu = menu_of(vec![
         plugin(
             "dexcord-keep-deleted",
             "Deleted messages stay on screen, marked in red",
@@ -281,6 +425,32 @@ fn dump_menu_frames() {
     ])
     .with_themes(names.map(String::from).to_vec(), 0)
     .with_accents(vec![None, Some(0.58), Some(0.40), Some(0.93), Some(0.08)]);
+    let preference = |key: &str, label: &str, note: &str, on| Preference {
+        key: key.into(),
+        label: label.into(),
+        note: note.into(),
+        on,
+    };
+    let mut menu = menu.with_preferences(
+        vec![
+            preference(
+                "block_crash_reports",
+                "Block crash reports",
+                "They tell Discord it was modified",
+                true,
+            ),
+            preference(
+                "check_updates",
+                "Check plugin updates",
+                "Asks GitHub; the log names newer ones",
+                false,
+            ),
+        ],
+        vec![
+            ("Dexcord".into(), "0.1.0".into()),
+            ("Discord".into(), "2.0.102170".into()),
+        ],
+    );
     let size = std::env::var("DEXCORD_MENU_SIZE").unwrap();
     let (w, h) = size.split_once('x').unwrap();
     let (w, h): (f32, f32) = (w.parse().unwrap(), h.parse().unwrap());
@@ -288,45 +458,77 @@ fn dump_menu_frames() {
     let mut text = painter();
 
     let mut bytes = Vec::new();
-    for frame in 0..165u32 {
+    // `r,g,b` of Discord's title bar, to see the menu in its colors.
+    if let Ok(ground) = std::env::var("DEXCORD_MENU_GROUND") {
+        let mut part = ground.split(',').map(|v| v.parse::<f32>().unwrap() / 255.0);
+        let mut next = || part.next().unwrap();
+        menu.set_ground(dexnative::ui::quad::Hsla::from_rgb(next(), next(), next()));
+    }
+    for frame in 0..500u32 {
         let fit = menu.fit();
         let panel = menu.panel_rect();
         let row = |index: f32| {
             (
                 (panel.x + 150.0) * fit,
-                (panel.y + 108.0 + 56.0 * index) * fit,
+                (panel.y + 86.0 + 56.0 * index) * fit,
             )
         };
-        let middle = |area: Rect| ((area.x + area.w / 2.0) * fit, (area.y + area.h / 2.0) * fit);
         let press = |menu: &mut Menu, (x, y): (f32, f32)| {
             menu.pointer_moved(x, y);
             menu.click(x, y);
         };
+        let point = |menu: &mut Menu, (x, y): (f32, f32)| menu.pointer_moved(x, y);
+        let tile = |menu: &Menu, section| middle(menu, menu.tile_rect(section));
         match frame {
-            6 => {
+            12 => {
+                let at = middle_of_button(&menu);
+                point(&mut menu, at);
+            }
+            30 | 460 => {
                 let at = middle_of_button(&menu);
                 press(&mut menu, at);
             }
-            48 => menu.pointer_moved(row(1.0).0, row(1.0).1),
-            60 => press(&mut menu, row(1.0)),
-            78 => {
-                let at = middle(menu.theme_rect(3));
+            60 => {
+                let at = tile(&menu, Section::Plugins);
+                point(&mut menu, at);
+            }
+            80 => {
+                let at = tile(&menu, Section::Plugins);
                 press(&mut menu, at);
             }
-            105 => {
-                let at = middle(menu.options_rect(3));
+            120 => point(&mut menu, row(1.0)),
+            135 => press(&mut menu, row(1.0)),
+            165 => {
+                let at = middle(&menu, menu.options_rect(3));
                 press(&mut menu, at);
             }
-            123 => {
-                let at = middle(menu.back_rect());
+            200 => {
+                let at = middle(&menu, menu.back_rect());
                 press(&mut menu, at);
             }
-            138 => menu.close(),
+            230 | 325 => {
+                let at = middle(&menu, menu.bar_rect());
+                press(&mut menu, at);
+            }
+            260 => {
+                let at = tile(&menu, Section::Themes);
+                press(&mut menu, at);
+            }
+            295 => {
+                let at = middle(&menu, menu.theme_rect(3));
+                press(&mut menu, at);
+            }
+            355 => {
+                let at = tile(&menu, Section::Settings);
+                press(&mut menu, at);
+            }
+            400 => {
+                let at = middle(&menu, menu.preference_rect(1));
+                press(&mut menu, at);
+            }
             _ => {}
         }
-        for _ in 0..2 {
-            menu.tick(1.0 / 60.0);
-        }
+        menu.tick(1.0 / 50.0);
         let quads = paint(&menu, &mut text);
         bytes.extend((quads.len() as u32).to_le_bytes());
         for quad in quads {
@@ -368,7 +570,7 @@ fn only_what_reacts_to_a_press_is_clickable() {
 
     open(&mut menu);
     let panel = menu.panel_rect();
-    assert!(menu.clickable(panel.x + 60.0, panel.y + 100.0));
+    assert!(menu.clickable(panel.x + 60.0, panel.y + 90.0));
     // Outside the panel a press only closes the menu.
     assert!(!menu.clickable(10.0, 500.0));
 }

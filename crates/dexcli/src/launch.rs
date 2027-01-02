@@ -143,7 +143,11 @@ pub fn proxy_command_args(
 
 /// Start Phoenix directly and inject the native layer. Nothing is proxied, so
 /// there is no process to keep running afterwards.
-pub async fn launch_menu_only(discord_path: Option<PathBuf>, config: &DexConfig) -> DexResult<()> {
+pub async fn launch_menu_only(
+    discord_path: Option<PathBuf>,
+    config_path: &Path,
+    config: &DexConfig,
+) -> DexResult<()> {
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let phoenix = resolve_phoenix_executable(
         discord_path.as_deref(),
@@ -158,6 +162,7 @@ pub async fn launch_menu_only(discord_path: Option<PathBuf>, config: &DexConfig)
     }
 
     let mut command = tokio::process::Command::new(&phoenix);
+    command.env(dexcore::CONFIG_PATH_VAR, std::path::absolute(config_path)?);
     command.envs(
         crash_report_env(config.privacy.block_crash_reports)
             .iter()
@@ -232,6 +237,7 @@ pub async fn run_launch(
 
     let mut discord_command = tokio::process::Command::new(&phoenix);
     discord_command.arg(&proxy_arg);
+    discord_command.env(dexcore::CONFIG_PATH_VAR, std::path::absolute(config_path)?);
     discord_command.envs(
         crash_report_env(config.privacy.block_crash_reports)
             .iter()

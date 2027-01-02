@@ -7,7 +7,6 @@ use super::{
     InsertFn, PushFn, State, DETOURS, DRAW_ROOTS, ENABLE, FORCE_FRAME, INSERT, INVALIDATOR,
     ORIGINAL_PROC, PUSH, SET_DIRTY, STATE, WINDOW, WINDOW_DRAW,
 };
-use crate::audio;
 use crate::builds::Build;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::panels::Panels;
@@ -36,7 +35,7 @@ pub fn install(
     build: &'static Build,
     menu: Menu,
     text: TextPainter,
-    on_action: impl Fn(&MenuAction) + Send + 'static,
+    on_action: impl Fn(&MenuAction) -> bool + Send + 'static,
 ) -> DexResult<()> {
     let window = main_window().ok_or_else(|| failed("Discord window not found"))?;
     // SAFETY: a null name asks for the executable of the current process.
@@ -71,7 +70,6 @@ pub fn install(
         }
     }
 
-    audio::prepare();
     STATE
         .set(Mutex::new(State {
             menu,

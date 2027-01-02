@@ -99,7 +99,10 @@ fn settled(accent: Option<f32>, position: f32, alpha: f32) -> Hsla {
         IRIDESCENT[(index + 1) % IRIDESCENT.len()],
     );
     let mix = |channel: usize| from[channel] + (to[channel] - from[channel]) * scaled.fract();
-    from_rgb(mix(0), mix(1), mix(2), alpha)
+    Hsla {
+        a: alpha,
+        ..Hsla::from_rgb(mix(0), mix(1), mix(2))
+    }
 }
 
 /// Between two colors, going the short way round the hues; past `1` it goes on
@@ -114,29 +117,19 @@ fn blend(from: Hsla, to: Hsla, t: f32) -> Hsla {
     )
 }
 
-fn from_rgb(r: f32, g: f32, b: f32, alpha: f32) -> Hsla {
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let lightness = (max + min) / 2.0;
-    let chroma = max - min;
-    if chroma <= f32::EPSILON {
-        return Hsla::new(0.0, 0.0, lightness, alpha);
-    }
-    let sector = if max == r {
-        ((g - b) / chroma).rem_euclid(6.0)
-    } else if max == g {
-        (b - r) / chroma + 2.0
-    } else {
-        (r - g) / chroma + 4.0
-    };
-    let saturation = chroma / (1.0 - (2.0 * lightness - 1.0).abs());
-    Hsla::new(sector / 6.0, saturation.min(1.0), lightness, alpha)
-}
-
 /// `0` before `from`, `1` after `to`, smooth in between.
 pub fn smooth(from: f32, to: f32, t: f32) -> f32 {
     let x = ((t - from) / (to - from)).clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
+}
+
+/// `0` outside `0..1`, rising to `1` in the middle of it.
+pub fn bump(t: f32) -> f32 {
+    if (0.0..1.0).contains(&t) {
+        (t * std::f32::consts::PI).sin()
+    } else {
+        0.0
+    }
 }
 
 /// Settles on `1` after running a little past it.

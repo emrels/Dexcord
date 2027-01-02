@@ -24,6 +24,9 @@ pub fn data_dir() -> PathBuf {
         .unwrap_or_else(|| std::env::current_dir().unwrap().join("data"))
 }
 
+/// Names the configuration file to Discord, for the menu to change.
+pub const CONFIG_PATH_VAR: &str = "DEXCORD_CONFIG";
+
 /// Get the Dexcord config directory (%APPDATA%\Dexcord)
 pub fn config_dir() -> PathBuf {
     directories::ProjectDirs::from("com", "dexcord", "Dexcord")

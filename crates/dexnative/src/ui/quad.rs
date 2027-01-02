@@ -32,6 +32,54 @@ impl Hsla {
         }
     }
 
+    /// Red, green and blue, each in `0.0..=1.0`.
+    pub fn to_rgb(self) -> [f32; 3] {
+        let chroma = (1.0 - (2.0 * self.l - 1.0).abs()) * self.s;
+        let sector = self.h.rem_euclid(1.0) * 6.0;
+        let second = chroma * (1.0 - (sector.rem_euclid(2.0) - 1.0).abs());
+        let (r, g, b) = match sector as u32 {
+            0 => (chroma, second, 0.0),
+            1 => (second, chroma, 0.0),
+            2 => (0.0, chroma, second),
+            3 => (0.0, second, chroma),
+            4 => (second, 0.0, chroma),
+            _ => (chroma, 0.0, second),
+        };
+        let base = self.l - chroma / 2.0;
+        [r + base, g + base, b + base]
+    }
+
+    /// The opaque color of these red, green and blue.
+    pub fn from_rgb(r: f32, g: f32, b: f32) -> Self {
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let lightness = (max + min) / 2.0;
+        let chroma = max - min;
+        if chroma <= f32::EPSILON {
+            return Self::new(0.0, 0.0, lightness, 1.0);
+        }
+        let sector = if max == r {
+            ((g - b) / chroma).rem_euclid(6.0)
+        } else if max == g {
+            (b - r) / chroma + 2.0
+        } else {
+            (r - g) / chroma + 4.0
+        };
+        let saturation = chroma / (1.0 - (2.0 * lightness - 1.0).abs());
+        Self::new(sector / 6.0, saturation.min(1.0), lightness, 1.0)
+    }
+
+    /// Blend towards `other` by `t` through red, green and blue.
+    pub fn mix_rgb(self, other: Self, t: f32) -> Self {
+        let (from, to) = (self.to_rgb(), other.to_rgb());
+        let t = t.clamp(0.0, 1.0);
+        let mix = |i: usize| from[i] + (to[i] - from[i]) * t;
+        Self {
+            a: self.a + (other.a - self.a) * t,
+            ..Self::from_rgb(mix(0), mix(1), mix(2))
+        }
+    }
+
     /// Blend towards `other` by `t`.
     pub fn mix(self, other: Self, t: f32) -> Self {
         let lerp = |a: f32, b: f32| a + (b - a) * t.clamp(0.0, 1.0);
@@ -60,6 +108,24 @@ impl Rect {
 
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
+    }
+
+    /// The area reaching `by` further on every side.
+    pub fn inflate(self, by: f32) -> Self {
+        Self::new(
+            self.x - by,
+            self.y - by,
+            self.w + by * 2.0,
+            self.h + by * 2.0,
+        )
+    }
+
+    /// What both areas cover.
+    pub fn intersect(self, other: Self) -> Self {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let right = (self.x + self.w).min(other.x + other.w);
+        let bottom = (self.y + self.h).min(other.y + other.h);
+        Self::new(x, y, (right - x).max(0.0), (bottom - y).max(0.0))
     }
 
     /// The same area with every length multiplied by `factor`.

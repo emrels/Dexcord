@@ -13,6 +13,7 @@ mod window;
 
 use crate::ui::composer::Composers;
 use crate::ui::frame::FrameExtent;
+use crate::ui::ground::Ground;
 use crate::ui::menu::{Menu, MenuAction};
 use crate::ui::panels::Panels;
 use crate::ui::popup::Popups;
@@ -37,7 +38,8 @@ pub use scenes::{set_scenes, take_presses, wait_for_press};
 pub use setup::install;
 pub use window::has_window;
 
-type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
+/// Carries out what was done in the menu; `false` where it could not.
+type ActionHandler = Box<dyn Fn(&MenuAction) -> bool + Send>;
 type InsertFn = unsafe extern "system-unwind" fn(usize, *const u8) -> usize;
 type PushFn = unsafe extern "system-unwind" fn(usize, *const u8, u32) -> usize;
 type SetDirtyFn = unsafe extern "system-unwind" fn(usize, usize);
@@ -93,6 +95,8 @@ static SCENE: AtomicUsize = AtomicUsize::new(0);
 thread_local! {
     /// How far the frame being painted reaches.
     static EXTENT: Cell<FrameExtent> = Cell::default();
+    /// Discord's color under the button in the frame being painted.
+    static GROUND: Cell<Ground> = Cell::default();
     /// What the frame being painted shows of the title bar.
     static TITLE_BAR: Cell<TitleBar> = Cell::default();
     /// The message boxes with room for plugins' items.
@@ -136,6 +140,13 @@ unsafe extern "system-unwind" fn on_insert(scene: usize, primitive: *const u8) -
         let mut bar = TITLE_BAR.get();
         bar.observe(kind, field);
         TITLE_BAR.set(bar);
+        // What comes after the bar's own buttons lies over them, such as a
+        // dialog's dimming, and is no part of the bar.
+        if !bar.shown() {
+            let mut ground = GROUND.get();
+            ground.observe(kind, field, retheme::shown);
+            GROUND.set(ground);
+        }
         COMPOSERS.with(|composers| {
             if let Ok(mut composers) = composers.try_borrow_mut() {
                 composers.observe(kind, field);
@@ -189,6 +200,8 @@ unsafe extern "system-unwind" fn on_draw_roots(
         let button = Menu::button_in(width / scale).scaled(scale);
         let bar = TitleBar::new(width, button).with_scale(scale);
         TITLE_BAR.set(bar.with_items(ITEMS.get().scaled(scale)));
+        let (x, y) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+        GROUND.set(Ground::at(x, y));
         COMPOSERS.with(|composers| {
             if let Ok(mut composers) = composers.try_borrow_mut() {
                 composers.begin(scale);

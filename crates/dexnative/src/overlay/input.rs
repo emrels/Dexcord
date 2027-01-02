@@ -4,7 +4,6 @@
 use super::scenes::{self, press};
 use super::window::{client_size, scale};
 use super::{request_frame, styles, State, DETOURS, ENABLE, MOVING, ORIGINAL_PROC, STATE, WINDOW};
-use crate::audio;
 use dexcore::scene::UiEvent;
 use parking_lot::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
@@ -338,9 +337,10 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         // Over the draggable part of the title bar, where plugins' texts lie.
         WM_NCMOUSEMOVE => follow_items(&mut state, x, y),
-        // The button sits on the draggable title bar; claim it as client area.
+        // The button, and the panel it grows into, lie on the draggable title
+        // bar; claim them as client area.
         // Nothing else, so the window can still be resized by its edges.
-        WM_NCHITTEST if state.menu.on_button(x, y) || pressable.is_some() => {
+        WM_NCHITTEST if state.menu.holds(x, y) || pressable.is_some() => {
             return Handled::Consumed(HTCLIENT as isize)
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
@@ -354,11 +354,10 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
                     press(closed);
                 }
             }
-            if state.menu.take_chime() {
-                audio::play();
-            }
             if let Some(action) = action {
-                (state.on_action)(&action);
+                if !(state.on_action)(&action) {
+                    state.menu.undo(&action);
+                }
             }
             request_frame();
             state.pressed = captured;

@@ -41,6 +41,39 @@ fn config_load_nonexistent_returns_default() {
 }
 
 #[test]
+fn a_switched_setting_keeps_the_rest_of_the_file() {
+    let temp_dir = tempdir().unwrap();
+    let path = temp_dir.path().join("made").join("config.toml");
+
+    DexConfig::set_flag(&path, "privacy", "block_crash_reports", false).unwrap();
+    let mut written = std::fs::read_to_string(&path).unwrap();
+    written.push_str("\n[proxy]\nport = 9999\n");
+    std::fs::write(&path, written).unwrap();
+    DexConfig::set_flag(&path, "plugins", "check_updates", true).unwrap();
+
+    let loaded = DexConfig::load_or_default(&path).unwrap();
+    assert!(!loaded.privacy.block_crash_reports);
+    assert!(loaded.plugins.check_updates);
+    assert_eq!(loaded.proxy.port, 9999);
+    assert_eq!(
+        std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+        1
+    );
+}
+
+#[test]
+fn a_file_that_cannot_take_a_setting_is_left_as_it_is() {
+    let temp_dir = tempdir().unwrap();
+    let path = temp_dir.path().join("config.toml");
+    for broken in ["privacy = 1\n", "[privacy\n"] {
+        std::fs::write(&path, broken).unwrap();
+
+        assert!(DexConfig::set_flag(&path, "privacy", "block_crash_reports", true).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+    }
+}
+
+#[test]
 fn config_error_constructor_messages() {
     use dexcore::error::DexError;
 

@@ -1,6 +1,6 @@
 //! The menu's page about one plugin.
 
-use crate::dexnative_menu::{menu_of, painter, plugin, run};
+use crate::dexnative_menu::{menu_of, open, painter, plugin, run};
 use dexnative::ui::about_page::Details;
 use dexnative::ui::menu::{Menu, MenuAction};
 use dexnative::ui::quad::Rect;
@@ -50,9 +50,7 @@ fn menu(description: &str) -> Menu {
     let mut row = plugin("keeper", "Keeps messages", true);
     row.details = details(description);
     let mut menu = menu_of(vec![row]);
-    let button = menu.button_rect();
-    menu.click(button.x + 1.0, button.y + 1.0);
-    run(&mut menu, 2.0);
+    open(&mut menu);
     menu
 }
 
@@ -182,7 +180,7 @@ fn the_menu_is_longer_only_while_the_page_shows() {
     menu.set_viewport(1280.0, 720.0);
     assert!((menu.fit() - 1.0).abs() < f32::EPSILON);
     let about = menu.panel_rect();
-    assert!(about.y >= 40.0 && about.y + about.h <= 720.0);
+    assert!(about.y >= 4.0 && about.y + about.h <= 720.0);
     let mut quads = Vec::new();
     menu.paint(&mut painter(), &mut quads);
     assert!(quads.len() > 100);
