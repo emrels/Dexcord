@@ -96,7 +96,7 @@ dx.on("messageView", (view) => {
 - The originals are kept in memory while the proxy runs, also after the plugin is switched off. If `dexcli proxy` is restarted while Discord stays open, an edit sends what is shown. Past 50,000 changed messages or 32 MiB of them, further ones are left as they are.
 - Other events (`messageCreate` and the rest) still tell of the message as it was sent.
 - What Discord already shows stays until it loads the message again, also after the plugin is switched off; restarting Discord clears it.
-- `hide()` takes a new message out. One you sent from this Discord or it may already have, and the oldest of a loaded page (Discord asks for older ones from it), says `*Hidden by a plugin*` with nothing else.
+- `hide()` takes a new message out. One you sent from this Discord or it may already have, and one in a loaded history, says `*Hidden by a plugin*` with nothing else: a loaded page keeps every message, so that Discord cannot take a short one for the channel's beginning.
 - Search results, pinned messages and the text of forwarded messages are not asked about. In a loaded history `guildId` is absent.
 - A plugin over its share of time, or one whose call fails, is passed over: messages are shown as they are. A handler that throws changes nothing of that message.
 

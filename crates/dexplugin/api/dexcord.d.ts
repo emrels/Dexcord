@@ -586,7 +586,11 @@ export interface MessageView {
   content: string;
   /** The files that came with it, in order. */
   readonly attachments: readonly ViewAttachment[];
-  /** Do not show the message. Later handlers are not called for it. */
+  /**
+   * Do not show the message. Later handlers are not called for it. In a loaded
+   * history, and where Discord may already have it, a line saying it was hidden
+   * stays in its place.
+   */
   hide(): void;
   /** Do not show its link previews and other embeds. */
   hideEmbeds(): void;

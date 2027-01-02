@@ -359,12 +359,14 @@ async fn script_hides_messages() {
     reply["referenced_message"] = message("10", "hide me");
     let page = json!([reply, message("20", "hide me"), message("10", "hide me")]);
     let given = history(&running, page).await;
-    // The oldest stays, emptied: the client asks for what is older than it.
-    let ids: Vec<&str> = (given.as_array().unwrap().iter())
-        .map(|message| message["id"].as_str().unwrap())
+    // None is left out: the client asked for this many.
+    let seen: Vec<(&str, &str)> = (given.as_array().unwrap().iter())
+        .map(|message| {
+            let text = |field: &str| message[field].as_str().unwrap();
+            (text("id"), text("content"))
+        })
         .collect();
-    assert_eq!(ids, ["30", "10"]);
-    assert_eq!(given[1]["content"], HIDDEN);
+    assert_eq!(seen, [("30", "reply"), ("20", HIDDEN), ("10", HIDDEN)]);
     assert_eq!(given[0]["referenced_message"]["content"], HIDDEN);
 }
 

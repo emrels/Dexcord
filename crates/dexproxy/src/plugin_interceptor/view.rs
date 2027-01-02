@@ -132,26 +132,18 @@ impl PluginProxyInterceptor {
 
         let mut asked: Vec<&mut Value> = page.iter_mut().filter(|message| whole(message)).collect();
         let fates = self.view(&mut asked).await;
-        let hidden: Vec<Value> = (asked.iter().zip(fates))
-            .filter(|(_, fate)| *fate == Fate::Hidden)
-            .map(|(message, _)| message["id"].clone())
-            .collect();
-        // The client asks for what is older than the oldest it was given, so
-        // that one stays, with nothing in it.
-        let number = |message: &Value| message["id"].as_str()?.parse::<u64>().ok();
-        let oldest = page.iter().filter_map(number).min();
-        for message in &mut page {
-            if hidden.contains(&message["id"]) && number(message) == oldest {
+        // Discord may take a page with fewer messages than it asked for to be
+        // the channel's beginning, so a hidden one stays, with nothing in it.
+        for (message, fate) in asked.into_iter().zip(fates) {
+            if fate == Fate::Hidden {
                 ViewChanges::blank(message);
             }
         }
         for (message, was) in page.iter_mut().zip(&sent) {
-            let taken_out = hidden.contains(&message["id"]) && number(message) != oldest;
-            if !taken_out && whole(was) && !self.originals.record(was, message, true) {
+            if whole(was) && !self.originals.record(was, message, true) {
                 *message = was.clone();
             }
         }
-        page.retain(|message| !hidden.contains(&message["id"]) || number(message) == oldest);
 
         if page == sent {
             return None;
