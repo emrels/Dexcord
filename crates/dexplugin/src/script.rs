@@ -9,6 +9,7 @@ pub(crate) mod device;
 mod events;
 pub(crate) mod messages;
 pub(crate) mod notices;
+pub(crate) mod people;
 pub(crate) mod presence;
 mod request;
 mod timers;
@@ -32,6 +33,7 @@ pub(crate) use events::GatewayEvent;
 pub use events::{told_first, without_kept};
 pub(crate) use messages::{keeps, refused_keep, verdict};
 pub use messages::{SendAttachment, SendChanges, SendDraft, SendVerdict};
+pub use people::{each_name, usable_name, NameChange, Named};
 pub use presence::{Activity, ActivityKind, Presence, PresenceChanges, Status};
 pub use view::{AttachmentChange, ViewChanges};
 

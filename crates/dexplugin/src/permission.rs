@@ -27,6 +27,9 @@ pub enum Permission {
     /// How messages look to this user, which takes reading them.
     #[serde(rename = "view.messages")]
     ViewMessages,
+    /// The names this user sees people by.
+    #[serde(rename = "view.users")]
+    ViewUsers,
     #[serde(rename = "outgoing")]
     Outgoing,
     /// The status and the activities others see of the user.
@@ -83,6 +86,13 @@ pub const PERMISSIONS: &[Entry] = &[
         name: "view.messages",
         risk: RiskLevel::Critical,
         tells: "read your messages and change how they look to you, so they can seem to say what was never said",
+        capability: Some(Capability::Gateway),
+    },
+    Entry {
+        permission: Permission::ViewUsers,
+        name: "view.users",
+        risk: RiskLevel::Critical,
+        tells: "see the names of the people Discord shows you and change them for you, so anyone can seem to be someone else",
         capability: Some(Capability::Gateway),
     },
     Entry {
@@ -255,6 +265,7 @@ pub fn sees_messages(held: &[Permission]) -> bool {
 /// people.
 pub fn knows_private(held: &[Permission]) -> bool {
     sees_messages(held)
+        || allows(held, Permission::ViewUsers)
         || allows(held, Permission::Directory)
         || allows(held, Permission::ActivityRead)
 }

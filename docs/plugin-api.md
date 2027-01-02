@@ -58,6 +58,8 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.on("guildMemberAdd" \| "guildMemberUpdate" \| "guildMemberRemove", handler)` | `directory` | Members |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.on("messageView", handler)` | `view.messages` | Change how messages look to you. See [How messages look](#how-messages-look) |
+| `dx.on("userView", handler)` | `view.users` | Change the name people are shown by. See [How names look](#how-names-look) |
+| `dx.on("memberView", handler)` | `view.users` | Change the nickname people are shown by in a server |
 | `dx.users.get(id)` | `directory` | A person. See [Directory](#directory) |
 | `dx.users.me()` | `directory` | The one signed in |
 | `dx.guilds.get(id)` | `directory` | A server, with its roles and the ids of its channels |
@@ -76,7 +78,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.ui.menu(press, render)` | `interface` | A menu under one of those buttons. See below |
 | `dx.setTimeout(run, ms)` | none | Run once, later. See [Timers](#timers) below |
 | `dx.setInterval(run, ms)` | none | Run again and again until removed |
-| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read`, `view.messages`, `outgoing`, `activity.read` or `directory` writes is thrown away |
+| `dx.log.info` / `warn` / `error` | none | What a plugin with `messages.read`, `view.messages`, `view.users`, `outgoing`, `activity.read` or `directory` writes is thrown away |
 | `dx.plugin` | none | Read only: `name`, `version`, `description`, `authors`, `tags`, `permissions` (what is held) and, if the manifest has them, `title`, `longDescription`, `license`, `homepage`, `repository`, `changelog`; `metadata` is the manifest's `[metadata]` table |
 | `dx.permissions.has(name)` | none | Whether the plugin holds a permission; an optional one may have been refused |
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
@@ -103,6 +105,32 @@ dx.on("messageView", (view) => {
 - Search results, pinned messages and the text of forwarded messages are not asked about. In a loaded history `guildId` is absent.
 - A plugin over its share of time, or one whose call fails, is passed over: messages are shown as they are. A handler that throws changes nothing of that message.
 
+**How names look**
+
+With `view.users`, Discord is given people's names as the plugin has them, your own included: `userView` for the name of an account, `memberView` for a nickname in one server. Only what your Discord shows changes.
+
+```ts
+dx.on("userView", (user) => {
+  if (user.id === dx.settings.get("who")) user.name = "Someone";
+});
+dx.on("memberView", (member) => {
+  // Nickname and username side by side.
+  member.nick = `${member.nick ?? member.name} (${member.username})`;
+});
+```
+
+| Event | Given | To set |
+|-------|-------|--------|
+| `userView` | `id`, `username`, `name` (the display name, or the username), `bot` | `name` |
+| `memberView` | `userId`, `guildId`, `username`, `name`, `nick` (`null` where there is none), `bot` | `nick`; `null` or `""` shows none |
+
+- A name is one line of at most 128 bytes; anything else is not used. The username itself never changes, nor does what others see.
+- **Answers are remembered.** A handler is asked about a name once, and again only when that name changes or the plugin starts again, as after one of its settings changes. What it makes of a name should depend only on what it is given and on its settings.
+- **Taking effect.** When such a plugin is switched on or off, or starts again, Dexcord has Discord connect anew, so that it is given the names again. Where Discord still shows a name from before, restarting it puts it right.
+- **Saving.** Where you save your display name or a nickname without changing what Discord showed, Dexcord sends the real one in its place.
+- Names in a server's own lists that Discord does not send as a member or an account, such as the nicknames a profile lists for shared servers, and the text of messages are not changed.
+- Other events and lookups (`dx.users.get` and the rest) still tell of names as they are.
+
 **Permissions**
 
 A permission is an area or one action in it: `messages` is `messages.read` and `messages.keep` together. `dexcli plugin install` and `plugin info` list what a plugin asks for with its risk, the riskiest first.
@@ -112,6 +140,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `outgoing` | critical | read, change or stop the messages you send, and put what it has seen into them |
 | `presence` | critical | read and change the status and activities others see, and put what it has seen into them |
 | `view.messages` | critical | read your messages and change how they look to you, so they can seem to say what was never said |
+| `view.users` | critical | see the names of the people Discord shows you and change them for you, so anyone can seem to be someone else |
 | `messages` | high | what the next two say |
 | `messages.read` | high | read all your messages, direct ones too |
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
@@ -125,7 +154,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `block` | low | stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `storage` | low | keep data on this computer |
 
-These combinations are warned of: with `messages.read`, `view.messages` or `outgoing`, `storage` or `device.save` (it could keep copies of messages) and `presence` (it could show them to others); with any of those, `directory` or `activity.read`, `device.open` (it could send what it knows to a website in a link you open); and `appearance` with `interface` (it could imitate Discord's warnings).
+These combinations are warned of: with `messages.read`, `view.messages` or `outgoing`, `storage` or `device.save` (it could keep copies of messages) and `presence` (it could show them to others); with any of those, `view.users`, `directory` or `activity.read`, `device.open` (it could send what it knows to a website in a link you open); and `appearance` with `interface` (it could imitate Discord's warnings).
 
 A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions` (which may overlap neither with them nor with each other, as `messages` does with `messages.read`), and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. The user may refuse an optional one, and `dx.permissions.has` tells what the plugin holds.
 

@@ -125,6 +125,12 @@ pub trait ProxyInterceptor: Send + Sync {
         Box::pin(async {})
     }
 
+    /// A message of the server as the client is to be given it, last of all:
+    /// `None` where it stays as it is. The client alone sees the answer.
+    fn view_server_message<'a>(&'a self, _text: &'a str) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
+
     fn full_state(&self) -> BoxFuture<'_, FullState> {
         Box::pin(async { FullState::NotWanted })
     }

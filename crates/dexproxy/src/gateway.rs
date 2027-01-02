@@ -294,6 +294,7 @@ where
                                 frame: msg.clone(),
                             })
                             .await;
+                        let action = as_shown(interceptor.as_ref(), &msg, action).await;
                         match action {
                             InterceptAction::Pass => {
                                 if let Err(e) = client_tx.send(msg).await {
@@ -327,6 +328,25 @@ where
     }
 
     Ok(())
+}
+
+/// `action` on the server's `frame`, with what the client is to be given of it
+/// having had a last look.
+async fn as_shown(
+    interceptor: &dyn ProxyInterceptor,
+    frame: &Message,
+    action: InterceptAction<Message>,
+) -> InterceptAction<Message> {
+    let given = match &action {
+        InterceptAction::Pass => Some(frame),
+        InterceptAction::Modify(changed) => Some(changed),
+        InterceptAction::Suppress => None,
+    };
+    let changed = match given {
+        Some(Message::Text(text)) => interceptor.view_server_message(text).await,
+        _ => None,
+    };
+    changed.map_or(action, |text| InterceptAction::Modify(Message::Text(text)))
 }
 
 /// Have the client connect again, and resume.

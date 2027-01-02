@@ -4,7 +4,7 @@ use dexplugin::capability::RiskLevel;
 use dexplugin::permission::{allows, sees_messages, warnings, Permission, PERMISSIONS};
 use std::collections::HashSet;
 
-fn all() -> [Permission; 16] {
+fn all() -> [Permission; 17] {
     use Permission::*;
     let all = [
         Appearance,
@@ -20,6 +20,7 @@ fn all() -> [Permission; 16] {
         Directory,
         ActivityRead,
         ViewMessages,
+        ViewUsers,
         DeviceClipboard,
         DeviceOpen,
         DeviceSave,
@@ -29,7 +30,7 @@ fn all() -> [Permission; 16] {
         match permission {
             Appearance | Interface | Messages | MessagesRead | MessagesKeep => {}
             Outgoing | Block | Presence | Storage | Network | Directory | ActivityRead
-            | ViewMessages | DeviceClipboard | DeviceOpen | DeviceSave => {}
+            | ViewMessages | ViewUsers | DeviceClipboard | DeviceOpen | DeviceSave => {}
         }
     }
     all
@@ -200,4 +201,18 @@ fn refusing_any_of_an_optional_permission_takes_all_it_lets() {
 fn a_reason_says_something() {
     let rest = "permissions = [\"storage\"]\n[reasons]\nstorage = \"  \"\n";
     assert!(validated(rest).is_err());
+}
+
+#[test]
+fn the_type_file_names_every_permission_a_plugin_can_ask_for() {
+    let types = include_str!("../../../crates/dexplugin/api/dexcord.d.ts").replace('\r', "");
+    let (_, names) = types.split_once("export type PermissionName =").unwrap();
+    let (names, _) = names.split_once(';').unwrap();
+    for entry in PERMISSIONS
+        .iter()
+        .filter(|entry| entry.capability.is_some())
+    {
+        let listed = format!("\"{}\"", entry.name);
+        assert!(names.contains(&listed), "{} is missing", entry.name);
+    }
 }
