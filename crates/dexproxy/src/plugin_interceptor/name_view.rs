@@ -19,6 +19,12 @@ use tracing::{error, warn};
 
 /// Most names a plugin is asked about in one call.
 const ASKED_AT_ONCE: usize = 200;
+/// Where a profile says a second time what the banner of the account, and of
+/// the member, is.
+const PROFILE_BANNERS: [(&str, &str); 2] = [
+    ("user", "user_profile"),
+    ("guild_member", "guild_member_profile"),
+];
 
 /// The id of a plugin's picture that `path` asks Discord's image server for:
 /// as an avatar or a banner, and nowhere else, so that a file someone named
@@ -275,8 +281,20 @@ impl PluginProxyInterceptor {
             ["", "api", _, "guilds", guild, ..] => Some(guild),
             _ => (query.split('&')).find_map(|pair| pair.strip_prefix("guild_id=")),
         };
-        self.view_names(&mut answer, guild)
-            .await
-            .then(|| answer.to_string().into_bytes())
+        let profile = matches!(segments[..], ["", "api", _, "users", _, "profile"]);
+        let real = PROFILE_BANNERS.map(|(named, _)| answer[named]["banner"].clone());
+        if !self.view_names(&mut answer, guild).await {
+            return None;
+        }
+        if profile {
+            for ((named, again), real) in PROFILE_BANNERS.into_iter().zip(real) {
+                let shown = answer[named]["banner"].clone();
+                let again = answer.get_mut(again).and_then(Value::as_object_mut);
+                if let Some(again) = again.filter(|_| shown != real) {
+                    again.insert("banner".to_string(), shown);
+                }
+            }
+        }
+        Some(answer.to_string().into_bytes())
     }
 }

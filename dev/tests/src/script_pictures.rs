@@ -8,6 +8,7 @@ use dexplugin::record::content_hash;
 use dexplugin::{package, LoadedPlugin};
 use dexproxy::{
     PluginProxyInterceptor, ProxyInterceptor, RestRequest, RestRequestAction, RestResponse,
+    RestResponseAction,
 };
 use serde_json::{json, Value};
 use std::path::Path;
@@ -222,4 +223,37 @@ async fn script_pictures_are_given_to_the_client_and_served_by_the_proxy() {
     }
     let elsewhere = format!("/avatars/2/{cat}.webp");
     assert!(answer(&running, "discord.com", &elsewhere).await.is_none());
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_pictures_reach_both_places_a_profile_says_the_banner() {
+    let folder = tempfile::tempdir().unwrap();
+    let running =
+        PluginProxyInterceptor::from_plugins(vec![(plugin(folder.path()), Default::default())])
+            .await
+            .unwrap();
+
+    let profile = json!({
+        "user": { "id": "3", "username": "eve", "global_name": null, "avatar": null,
+                  "banner": "real" },
+        "user_profile": { "bio": "", "banner": "real" },
+    });
+    let answer = RestResponse {
+        status: 200,
+        reason: "OK".to_string(),
+        headers: Default::default(),
+        body: profile.to_string().into_bytes(),
+    };
+    let request = asked("discord.com", "/api/v9/users/3/profile");
+    let RestResponseAction::Modify(changed) = running.on_rest_response(&request, answer).await
+    else {
+        panic!("the profile was left as it was");
+    };
+    let shown: Value = serde_json::from_slice(&changed.body).unwrap();
+    let banner = shown["user"]["banner"].as_str().unwrap();
+    assert!(banner.starts_with("dec0dec0"), "{banner}");
+    assert_eq!(shown["user_profile"]["banner"], banner);
+    // What a profile does not hold is not made up.
+    assert!(shown.get("guild_member_profile").is_none());
 }
