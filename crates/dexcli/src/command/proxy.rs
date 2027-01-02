@@ -41,7 +41,9 @@ pub(crate) async fn run(
         let loaded_plugins = configured_plugins(&loader);
         info!("Loading {} enabled plugin(s)", loaded_plugins.len());
 
-        let interceptor = PluginProxyInterceptor::new().with_storage_on_disk();
+        let interceptor = PluginProxyInterceptor::new()
+            .with_storage_on_disk()
+            .noting_changes_in(dexcore::data_dir().join("changed-messages"));
         interceptor.sync(loaded_plugins).await?;
         let interceptor = std::sync::Arc::new(interceptor);
         tokio::spawn(watch_plugins(

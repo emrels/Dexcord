@@ -39,9 +39,10 @@ fn quoted(message: &mut Value) -> Option<&mut Value> {
 
 impl PluginProxyInterceptor {
     /// Whether messages are to be looked at: a plugin may change them, or the
-    /// client shows changed ones and may now be given them as they are.
+    /// client shows or keeps changed ones and may now be given them as they are.
     async fn views(&self) -> bool {
         !self.originals.is_empty()
+            || self.originals.any_marked()
             || self
                 .plugins
                 .read()
@@ -82,6 +83,7 @@ impl PluginProxyInterceptor {
                 *data = sent.clone();
             }
         }
+        self.originals.save();
         if *data == sent {
             Shown::AsItIs
         } else {
@@ -105,6 +107,7 @@ impl PluginProxyInterceptor {
                 data = sent.clone();
             }
         }
+        self.originals.save();
         (data != sent).then(|| data.to_string().into_bytes())
     }
 
@@ -144,6 +147,8 @@ impl PluginProxyInterceptor {
                 *message = was.clone();
             }
         }
+
+        self.originals.save();
 
         if page == sent {
             return None;

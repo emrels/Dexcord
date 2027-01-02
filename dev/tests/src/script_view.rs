@@ -393,3 +393,45 @@ async fn script_view_is_of_what_is_shown_and_not_of_what_plugins_are_told() {
     let delete = frame("MESSAGE_DELETE", json!({ "id": "5", "channel_id": "1" }));
     assert_eq!(from_server(&running, delete).await, None);
 }
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_view_change_kept_by_the_client_is_not_saved_after_a_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("changed-messages");
+    let start = |code: &'static str| {
+        let file = file.clone();
+        async move {
+            let running = PluginProxyInterceptor::new().noting_changes_in(file);
+            let wanted = vec![(plugin(r#""view.messages""#, code), Default::default())];
+            running.sync(wanted).await.unwrap();
+            running
+        }
+    };
+    let quiet = "export default () => {};";
+
+    let running = start(ASKED).await;
+    history(
+        &running,
+        json!([message("5", "shout"), message("6", "as is")]),
+    )
+    .await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "5\n");
+
+    // Started again: the client may show what it was given from its own disk.
+    let running = start(quiet).await;
+    for typed in [json!({ "content": "SHOUT" }), json!({ "attachments": [] })] {
+        assert_eq!(saved(&running, "5", typed).await, None);
+    }
+    // What cannot carry the change goes through, as do other messages.
+    assert!(saved(&running, "5", json!({ "flags": 4 })).await.is_some());
+    assert!(saved(&running, "6", json!({ "content": "new" }))
+        .await
+        .is_some());
+
+    // Loaded again, it is shown as it is and saved as typed.
+    history(&running, json!([message("5", "shout")])).await;
+    let sent = saved(&running, "5", json!({ "content": "new" })).await;
+    assert_eq!(sent.unwrap()["content"], "new");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+}

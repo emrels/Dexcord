@@ -570,7 +570,8 @@ export interface PresenceControl {
  * was.
  *
  * What Discord already shows stays as it is until it loads the message again,
- * also after the plugin is switched off. While a plugin is over its share of
+ * also after the plugin is switched off and, as it keeps messages on disk,
+ * after a restart; until then an edit of such a message cannot be saved. While a plugin is over its share of
  * time it is not asked, and messages are shown as they are. Search results,
  * pins and forwarded text are not asked about.
  */

@@ -6,12 +6,18 @@
 //! each changed message keeps its last few. Kept in memory for as long as the
 //! proxy runs, whatever becomes of the plugin that made the change. Nothing is
 //! dropped to make room; once full, further messages are left unchanged.
+//!
+//! The text is gone with the proxy, but the client's copy may not be: which
+//! messages were changed is noted on disk (see [`marked`](super::marked)), and
+//! one of them is not saved until the client has been given it again.
 
+use super::marked::Marked;
 use super::merge;
 use crate::intercept::RestRequest;
 use crate::plugin_view;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Most changed messages remembered, and most text of theirs.
@@ -94,14 +100,35 @@ struct Kept {
     bytes: usize,
     /// The marks this client gave the messages it lately sent.
     sends: VecDeque<String>,
+    /// The messages the client may hold as changed.
+    marked: Marked,
 }
 
 #[derive(Default)]
 pub(super) struct Originals(Mutex<Kept>);
 
 impl Originals {
+    /// Note in `file` which messages were changed, for the next run.
+    pub(super) fn noting_in(file: PathBuf) -> Self {
+        Self(Mutex::new(Kept {
+            marked: Marked::kept_in(file),
+            ..Kept::default()
+        }))
+    }
+
+    /// Whether no message has been changed since this began.
     pub(super) fn is_empty(&self) -> bool {
         self.lock().messages.is_empty()
+    }
+
+    /// Whether the client may hold a changed message from before.
+    pub(super) fn any_marked(&self) -> bool {
+        !self.lock().marked.is_empty()
+    }
+
+    /// Write down what has changed of the note on disk.
+    pub(super) fn save(&self) {
+        self.lock().marked.save();
     }
 
     /// The client is to be given `shown` for `real`. With `whole`, this is the
@@ -116,6 +143,10 @@ impl Originals {
         let mut kept = self.lock();
         let known = kept.messages.get(id);
         if known.is_none() && !changed {
+            // Given whole and as it is, the client holds no change of it.
+            if whole {
+                kept.marked.remove(id);
+            }
             return true;
         }
         let mut versions = known.cloned().unwrap_or_default();
@@ -136,7 +167,7 @@ impl Originals {
         }
         let bytes = kept.bytes - before + versions.iter().map(Version::size).sum::<usize>();
         let full = !kept.messages.contains_key(id) && kept.messages.len() >= MAX_MESSAGES;
-        if full || bytes > MAX_BYTES {
+        if full || bytes > MAX_BYTES || (changed && !kept.marked.add(id)) {
             return !changed;
         }
         kept.bytes = bytes;
@@ -169,13 +200,24 @@ impl Originals {
 
     /// Put back into an edit what the message really says, where the user left
     /// what they were shown. False for an edit of a changed message that
-    /// cannot be read, which must not be saved.
+    /// cannot be read, or whose original is not known: it must not be saved.
     pub(super) fn restore(&self, req: &mut RestRequest) -> bool {
         let Some(id) = plugin_view::edited_message(req) else {
             return true;
         };
-        let Some(versions) = self.lock().messages.get(id).cloned() else {
-            return true;
+        let known = {
+            let kept = self.lock();
+            (kept.messages.get(id).cloned(), kept.marked.contains(id))
+        };
+        let versions = match known {
+            (Some(versions), _) => versions,
+            (None, false) => return true,
+            // The client may still show it as changed by an earlier run.
+            (None, true) => {
+                return serde_json::from_slice::<Value>(&req.body).is_ok_and(|body| {
+                    body.get("content").is_none() && body.get("attachments").is_none()
+                });
+            }
         };
         let Ok(mut body) = serde_json::from_slice::<Value>(&req.body) else {
             return false;

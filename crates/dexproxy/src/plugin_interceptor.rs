@@ -1,6 +1,7 @@
 //! Plugin proxy interceptor that bridges proxy hooks to script plugins.
 
 mod directory;
+mod marked;
 mod merge;
 mod originals;
 mod presence;
@@ -20,6 +21,7 @@ use dexplugin::storage::PluginStorages;
 use directory::asks_directory;
 use presence::LastPresence;
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
@@ -114,6 +116,13 @@ impl PluginProxyInterceptor {
     /// only. Call before [`Self::sync`].
     pub fn with_storage_on_disk(mut self) -> Self {
         self.storages = PluginStorages::on_disk();
+        self
+    }
+
+    /// Note in `file` which messages plugins changed: the client keeps them on
+    /// disk, and after a restart one is not saved until it was loaded again.
+    pub fn noting_changes_in(mut self, file: PathBuf) -> Self {
+        self.originals = originals::Originals::noting_in(file);
         self
     }
 
