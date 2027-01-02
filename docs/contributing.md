@@ -53,7 +53,7 @@
 
 This runs:
 
-1. `cargo fmt --check --all` - formatting
+1. `cargo fmt --check --all` - formatting, and the same for `crates/dexjs`, which is not a workspace member
 2. `cargo clippy --all-targets -- -D warnings` - linting
 3. `cargo build --workspace` - build product
 4. `cargo test --manifest-path dev/Cargo.toml` - tests
@@ -94,7 +94,7 @@ powershell -ExecutionPolicy Bypass -File dev/build-js.ps1
 powershell -ExecutionPolicy Bypass -File dev/package.ps1 -Version 0.1.0
 ```
 
-`dev/check.ps1` omits the dependency audit, the script engine, the plugin API type check and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`, Node.js) not in the default toolchain. Run equivalent checks locally when changing dependencies, the engine or the API. The type check is `npx -p typescript@5.9.3 tsc -p crates/dexplugin/api`.
+`dev/check.ps1` omits the dependency audit, the script engine's build and Clippy, the plugin API type check and coverage because they require extra tools (`cargo-deny`, `wasm-tools`, `cargo-llvm-cov`, Node.js) not in the default toolchain. Run equivalent checks locally when changing dependencies, the engine or the API. The type check is `npx -p typescript@5.9.3 tsc -p crates/dexplugin/api`.
 
 ```powershell
 cargo deny --manifest-path Cargo.toml --config .github/deny.toml check
