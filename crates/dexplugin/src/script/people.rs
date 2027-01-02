@@ -115,7 +115,8 @@ pub struct NameChange {
 
 /// Whether `name` can be shown as someone's name.
 pub fn usable_name(name: &str) -> bool {
-    !name.trim().is_empty() && name.len() <= MAX_NAME && !name.chars().any(char::is_control)
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    !name.trim().is_empty() && name.len() <= MAX_NAME && !name.chars().any(breaks)
 }
 
 /// Read a script's answer to `userView` or `memberView`: one entry for each of

@@ -1,50 +1,47 @@
-//! The names the client is shown people by, as plugins have them. Only what is
-//! given to this client changes: what Discord says is what plugins are told
-//! and what the client sends back.
+//! Who the server has named, what plugins make of those names, and which the
+//! client was given in place of the real ones: see [`name_view`].
+//!
+//! [`name_view`]: super::name_view
 
-use super::PluginProxyInterceptor;
 use crate::intercept::RestRequest;
 use crate::plugin_view;
-use dexplugin::runtime::{each_name, usable_name, Named};
+use dexplugin::runtime::{each_name, Named};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
-use tracing::error;
 
 /// Most people, and most answers, that are remembered. Past it names are shown
 /// as they are.
 const MAX_PEOPLE: usize = 200_000;
 /// Most names shown otherwise that are remembered, for when one is sent back.
 const MAX_SHOWN: usize = 50_000;
-/// Most names a plugin is asked about in one call.
-const ASKED_AT_ONCE: usize = 200;
 
 /// One name: an account's, or a member's in one server.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Spot {
+pub(super) enum Spot {
     User(String),
     Member(String, String),
 }
 
 /// An account as the server names it.
 #[derive(Debug, Clone, PartialEq)]
-struct Person {
-    username: String,
-    name: Option<String>,
-    bot: bool,
+pub(super) struct Person {
+    pub(super) username: String,
+    pub(super) name: Option<String>,
+    pub(super) bot: bool,
 }
 
 /// What a plugin is asked about: the account, and the nickname where `spot` is
 /// a member.
 #[derive(Debug, Clone, PartialEq)]
-struct Was {
-    person: Person,
-    nick: Option<String>,
+pub(super) struct Was {
+    pub(super) person: Person,
+    pub(super) nick: Option<String>,
 }
 
 impl Was {
     /// The name at `spot` as it is; `None` for no nickname.
-    fn name(&self, spot: &Spot) -> Option<&str> {
+    pub(super) fn name(&self, spot: &Spot) -> Option<&str> {
         match spot {
             Spot::User(_) => {
                 let name = self.person.name.as_deref();
@@ -56,15 +53,20 @@ impl Was {
 }
 
 /// What is shown in place of a name; `None` for no nickname.
-type Instead = Option<String>;
+pub(super) type Instead = Option<String>;
+
+/// Each name with what it was and what is to be shown for it.
+pub(super) type Answers = HashMap<Spot, (Was, Instead)>;
 
 #[derive(Default)]
 struct State {
     people: HashMap<String, Person>,
     /// What the running plugins made of a name, and of which one.
-    answers: HashMap<Spot, (Was, Instead)>,
-    /// What the client was given in place of what, kept after the plugins go:
-    /// it may still show it, and send it back.
+    answers: Answers,
+    /// Which plugins the answers are of: it moves when they change.
+    generation: u64,
+    /// What the client was given in place of what, until it is given the real
+    /// one again: it may still show it, and send it back.
     shown: HashMap<Spot, (Instead, Option<String>)>,
     me: Option<String>,
 }
@@ -74,6 +76,30 @@ pub(super) struct Names {
     state: Mutex<State>,
 }
 
+/// The names found in one value, each once.
+#[derive(Default)]
+struct Found {
+    users: Vec<String>,
+    members: Vec<(String, String, Option<String>)>,
+}
+
+/// What of one value is still to be asked about.
+pub(super) struct Unanswered {
+    pub(super) names: Vec<(Spot, Was)>,
+    /// To be given to [`Names::give`] with the answers.
+    pub(super) generation: u64,
+}
+
+/// Whether `text` can hold a name: nothing else does, and most of what the
+/// server says holds none.
+pub(super) fn holds_names(text: &str) -> bool {
+    text.contains("\"username\"") || text.contains("\"joined_at\"")
+}
+
+fn text(entry: &Map<String, Value>, key: &str) -> Option<String> {
+    entry.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
 impl Names {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
@@ -81,7 +107,56 @@ impl Names {
 
     /// Ask anew from now on: other plugins run, or the same ones anew.
     pub(super) fn forget_answers(&self) {
-        self.lock().answers.clear();
+        let mut state = self.lock();
+        state.answers.clear();
+        state.generation += 1;
+    }
+
+    /// Whether the client may still show a name that is not the real one.
+    pub(super) fn showing(&self) -> bool {
+        !self.lock().shown.is_empty()
+    }
+
+    /// The account the client is signed in as.
+    pub(super) fn signed_in_as(&self, me: Option<String>) {
+        self.lock().me = me;
+    }
+
+    /// Note who `value`, of the server `guild`, names, and what of it there is
+    /// no answer for. `None` where it names nobody.
+    pub(super) fn unanswered(&self, value: &mut Value, guild: Option<&str>) -> Option<Unanswered> {
+        let mut state = self.lock();
+        let found = state.find(value, guild);
+        if found.users.is_empty() && found.members.is_empty() {
+            return None;
+        }
+        Some(Unanswered {
+            names: state.unanswered(&found),
+            generation: state.generation,
+        })
+    }
+
+    /// Put `answers`, and what was answered before, into `value`, and keep
+    /// them where `complete` and the plugins are still those of `generation`.
+    /// True if `value` changed.
+    pub(super) fn give(
+        &self,
+        value: &mut Value,
+        guild: Option<&str>,
+        answers: Answers,
+        complete: bool,
+        generation: u64,
+    ) -> bool {
+        let mut state = self.lock();
+        let changed = state.apply(value, guild, &answers);
+        // An answer that a plugin had no part in is asked for again.
+        if complete
+            && state.generation == generation
+            && state.answers.len() + answers.len() <= MAX_PEOPLE
+        {
+            state.answers.extend(answers);
+        }
+        changed
     }
 
     /// Put back, in what the client saves, each name it was shown in place of
@@ -115,7 +190,7 @@ impl Names {
             return false;
         };
         // No nickname is sent as an empty one or as `null`.
-        if sent.as_str().unwrap_or_default() != shown.as_deref().unwrap_or_default() {
+        if sent.as_str().unwrap_or_default().trim() != shown.as_deref().unwrap_or_default() {
             return false;
         }
         *sent = json!(real);
@@ -124,49 +199,44 @@ impl Names {
     }
 }
 
-/// The names found in one value, each once.
-#[derive(Default)]
-struct Found {
-    users: Vec<String>,
-    members: Vec<(String, String, Option<String>)>,
-}
-
-fn text(entry: &Map<String, Value>, key: &str) -> Option<String> {
-    entry.get(key).and_then(Value::as_str).map(str::to_string)
-}
-
-/// Note who `value` names, and return the names it holds.
-fn find(state: &mut State, value: &mut Value, guild: Option<&str>) -> Found {
-    let mut found = Found::default();
-    each_name(value, guild, &mut |named| match named {
-        Named::User(entry) => {
-            let (Some(id), Some(username)) = (text(entry, "id"), text(entry, "username")) else {
-                return;
-            };
-            if state.people.len() >= MAX_PEOPLE && !state.people.contains_key(&id) {
-                return;
-            }
-            let person = Person {
-                username,
-                name: text(entry, "global_name"),
-                bot: entry.get("bot") == Some(&Value::Bool(true)),
-            };
-            state.people.insert(id.clone(), person);
-            found.users.push(id);
-        }
-        Named::Member { entry, guild, user } => {
-            let nick = text(entry, "nick");
-            (found.members).push((guild.to_string(), user.to_string(), nick));
-        }
-    });
-    found.users.sort_unstable();
-    found.users.dedup();
-    found.members.sort_unstable();
-    found.members.dedup();
-    found
-}
-
 impl State {
+    /// Note who `value` names, and return the names it holds.
+    fn find(&mut self, value: &mut Value, guild: Option<&str>) -> Found {
+        let mut found = Found::default();
+        each_name(value, guild, &mut |named| match named {
+            Named::User(entry) => {
+                // A part of a user, without the display name, does not say
+                // what that is.
+                let (Some(id), Some(username), true) = (
+                    text(entry, "id"),
+                    text(entry, "username"),
+                    entry.contains_key("global_name"),
+                ) else {
+                    return;
+                };
+                if self.people.len() >= MAX_PEOPLE && !self.people.contains_key(&id) {
+                    return;
+                }
+                let person = Person {
+                    username,
+                    name: text(entry, "global_name"),
+                    bot: entry.get("bot") == Some(&Value::Bool(true)),
+                };
+                self.people.insert(id.clone(), person);
+                found.users.push(id);
+            }
+            Named::Member { entry, guild, user } => {
+                let nick = text(entry, "nick");
+                (found.members).push((guild.to_string(), user.to_string(), nick));
+            }
+        });
+        found.users.sort_unstable();
+        found.users.dedup();
+        found.members.sort_unstable();
+        found.members.dedup();
+        found
+    }
+
     /// What `found` has that no answer is held for.
     fn unanswered(&self, found: &Found) -> Vec<(Spot, Was)> {
         let users = (found.users.iter()).map(|user| (Spot::User(user.clone()), user, None));
@@ -189,28 +259,17 @@ impl State {
             .collect()
     }
 
-    /// The name to show at `spot` in place of `real`, noted as shown.
-    fn instead(&mut self, spot: Spot, real: Option<String>, now: &Instead) -> bool {
-        // One that cannot be noted is not changed: it could not be put back.
-        if self.shown.len() >= MAX_SHOWN && !self.shown.contains_key(&spot) {
-            return false;
-        }
-        self.shown.insert(spot, (now.clone(), real));
-        true
-    }
-
-    /// Put the answers into `value`. True if it changed.
-    fn apply(
-        &mut self,
-        value: &mut Value,
-        guild: Option<&str>,
-        answers: &HashMap<Spot, (Was, Instead)>,
-    ) -> bool {
+    /// Put the answers into `value`, noting what is shown in place of what.
+    /// True if it changed.
+    fn apply(&mut self, value: &mut Value, guild: Option<&str>, answers: &Answers) -> bool {
         let mut changed = false;
         each_name(value, guild, &mut |named| {
             let (spot, entry, field) = match named {
                 Named::User(entry) => {
                     let Some(id) = text(entry, "id") else { return };
+                    if !entry.contains_key("global_name") {
+                        return;
+                    }
                     (Spot::User(id), entry, "global_name")
                 }
                 Named::Member { entry, guild, user } => (
@@ -219,186 +278,28 @@ impl State {
                     "nick",
                 ),
             };
-            let Some((was, now)) = answers.get(&spot).or_else(|| self.answers.get(&spot)) else {
-                return;
-            };
             let real = text(entry, field);
-            let of_this = match spot {
-                Spot::User(_) => was.person.name == real,
-                Spot::Member(..) => was.nick == real,
+            let answer = answers.get(&spot).or_else(|| self.answers.get(&spot));
+            let instead = answer.and_then(|(was, now)| {
+                let of_this = match spot {
+                    Spot::User(_) => was.person.name == real,
+                    Spot::Member(..) => was.nick == real,
+                };
+                (of_this && now.as_deref() != was.name(&spot)).then(|| now.clone())
+            });
+            let Some(now) = instead else {
+                // Given as it is: what is saved of it from now on is meant.
+                self.shown.remove(&spot);
+                return;
             };
-            if !of_this || now.as_deref() == was.name(&spot) {
+            // One that cannot be noted is not changed: it could not be put back.
+            if self.shown.len() >= MAX_SHOWN && !self.shown.contains_key(&spot) {
                 return;
             }
-            let now = now.clone();
-            if self.instead(spot, real, &now) {
-                entry.insert(field.to_string(), json!(now));
-                changed = true;
-            }
+            self.shown.insert(spot, (now.clone(), real));
+            entry.insert(field.to_string(), json!(now));
+            changed = true;
         });
         changed
-    }
-}
-
-/// What a plugin is shown of one name, with what is made of it so far.
-fn asked(spot: &Spot, was: &Was, now: &Instead) -> Value {
-    let person = &was.person;
-    let name = person.name.as_deref().unwrap_or(&person.username);
-    match spot {
-        Spot::User(id) => json!({
-            "id": id,
-            "username": person.username,
-            "name": now.as_deref().unwrap_or(name),
-            "bot": person.bot,
-        }),
-        Spot::Member(guild, user) => json!({
-            "userId": user,
-            "guildId": guild,
-            "username": person.username,
-            "name": name,
-            "nick": now,
-            "bot": person.bot,
-        }),
-    }
-}
-
-impl PluginProxyInterceptor {
-    /// Whether a plugin has a say in the names shown.
-    async fn views_names(&self) -> bool {
-        (self.plugins.read().await.iter()).any(|slot| slot.views_names)
-    }
-
-    /// `value`, which belongs to the server `guild` where nothing in it says
-    /// otherwise, with names as plugins have them. True if it changed.
-    async fn view_names(&self, value: &mut Value, guild: Option<&str>) -> bool {
-        let (found, unanswered) = {
-            let mut state = self.names.lock();
-            let found = find(&mut state, value, guild);
-            let unanswered = state.unanswered(&found);
-            (found, unanswered)
-        };
-        if found.users.is_empty() && found.members.is_empty() {
-            return false;
-        }
-        let (answers, complete) = self.ask_names(unanswered).await;
-        let mut state = self.names.lock();
-        let changed = state.apply(value, guild, &answers);
-        // An answer that a plugin had no part in is asked for again.
-        if complete && state.answers.len() + answers.len() <= MAX_PEOPLE {
-            state.answers.extend(answers);
-        }
-        changed
-    }
-
-    /// Ask each plugin about `names`, each seeing what the ones before it made
-    /// of them. False if one could not be asked.
-    async fn ask_names(&self, names: Vec<(Spot, Was)>) -> (HashMap<Spot, (Was, Instead)>, bool) {
-        let mut complete = true;
-        let mut names: Vec<(Spot, Was, Instead)> = (names.into_iter())
-            .map(|(spot, was)| {
-                let now = was.name(&spot).map(str::to_string);
-                (spot, was, now)
-            })
-            .collect();
-        for plugin in self.instances(|slot| slot.views_names).await {
-            let mut plugin = plugin.lock().await;
-            for event in ["userView", "memberView"] {
-                let of_event = |spot: &Spot| matches!(spot, Spot::User(_)) == (event == "userView");
-                let theirs: Vec<usize> = (0..names.len())
-                    .filter(|&at| of_event(&names[at].0))
-                    .collect();
-                for part in theirs.chunks(ASKED_AT_ONCE) {
-                    if !plugin.takes_name_view(event) {
-                        // It listens, but waits for its share of time.
-                        complete &= !plugin.listens_for(event);
-                        break;
-                    }
-                    let shown: Vec<Value> = (part.iter())
-                        .map(|&at| asked(&names[at].0, &names[at].1, &names[at].2))
-                        .collect();
-                    let answered = match plugin.on_name_view(event, &shown).await {
-                        Ok(answered) => answered,
-                        Err(e) => {
-                            error!(
-                                plugin = %plugin.manifest_name(),
-                                "Plugin failed on names being shown: {e}"
-                            );
-                            complete = false;
-                            break;
-                        }
-                    };
-                    for (&at, change) in part.iter().zip(answered) {
-                        let Some(change) = change else { continue };
-                        let (spot, _, now) = &mut names[at];
-                        match spot {
-                            Spot::User(_) => {
-                                if let Some(name) = change.name.filter(|name| usable_name(name)) {
-                                    *now = Some(name);
-                                }
-                            }
-                            Spot::Member(..) => match change.nick {
-                                Some(nick) if nick.is_empty() => *now = None,
-                                Some(nick) if usable_name(&nick) => *now = Some(nick),
-                                _ => {}
-                            },
-                        }
-                    }
-                }
-            }
-        }
-        let answers = (names.into_iter())
-            .map(|(spot, was, now)| (spot, (was, now)))
-            .collect();
-        (answers, complete)
-    }
-
-    /// A message of the server with names as plugins have them; `None` where
-    /// it stays as it is.
-    pub(super) async fn view_frame_names(&self, text: &str) -> Option<String> {
-        // Nothing else holds a name; most frames hold none.
-        if !(text.contains("\"username\"") || text.contains("\"joined_at\""))
-            || !self.views_names().await
-        {
-            return None;
-        }
-        let mut frame: Value = serde_json::from_str(text).ok()?;
-        let kind = frame["t"].as_str()?.to_string();
-        let data = frame.get_mut("d")?;
-        if kind == "READY" {
-            let me = data["user"]["id"].as_str().map(str::to_string);
-            self.names.lock().me = me;
-        }
-        // These name their server by `id` only.
-        let guild = matches!(
-            kind.as_str(),
-            "INITIAL_GUILD" | "GUILD_CREATE" | "GUILD_UPDATE"
-        )
-        .then(|| data["id"].as_str().map(str::to_string))
-        .flatten();
-        self.view_names(data, guild.as_deref())
-            .await
-            .then(|| frame.to_string())
-    }
-
-    /// An answer to the client's request with names as plugins have them;
-    /// `None` where it stays as it is.
-    pub(super) async fn view_answer_names(
-        &self,
-        req: &RestRequest,
-        body: &[u8],
-    ) -> Option<Vec<u8>> {
-        if plugin_view::is_private(req) || !self.views_names().await {
-            return None;
-        }
-        let mut answer: Value = serde_json::from_slice(body).ok()?;
-        let (path, query) = req.uri.split_once('?').unwrap_or((&req.uri, ""));
-        let segments: Vec<&str> = path.split('/').collect();
-        let guild = match segments[..] {
-            ["", "api", _, "guilds", guild, ..] => Some(guild),
-            _ => (query.split('&')).find_map(|pair| pair.strip_prefix("guild_id=")),
-        };
-        self.view_names(&mut answer, guild)
-            .await
-            .then(|| answer.to_string().into_bytes())
     }
 }

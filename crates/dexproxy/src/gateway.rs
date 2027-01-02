@@ -174,8 +174,9 @@ where
                 if signed_in.is_some_and(|at| at.elapsed() < SIGNED_IN) {
                     continue;
                 }
-                if compressed.is_some() && interceptor.full_state().await == FullState::Unasked {
-                    info!("A plugin asks about servers now: closing the Gateway connection for a new session");
+                let state = interceptor.full_state().await;
+                if compressed.is_some() && matches!(state, FullState::Unasked | FullState::Renew) {
+                    info!("What plugins ask for changed: closing the Gateway connection for a new session");
                     let _ = client_tx.send(connect_again()).await;
                     break;
                 }

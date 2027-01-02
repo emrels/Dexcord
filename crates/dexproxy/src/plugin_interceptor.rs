@@ -3,6 +3,7 @@
 mod directory;
 mod marked;
 mod merge;
+mod name_view;
 mod names;
 mod originals;
 mod presence;

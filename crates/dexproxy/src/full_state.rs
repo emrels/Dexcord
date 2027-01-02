@@ -2,6 +2,9 @@
 //! versions of those it has cached, and the server then leaves out what they
 //! hold: names, roles, channels. A sign-in that names none is told everything,
 //! as the client is on its first start.
+//!
+//! A new session can also be wanted for its own sake, to have the client given
+//! everything again: then its sign-in goes as it is.
 
 use crate::intercept::{FullState, ProxyInterceptor};
 use crate::presence::{client_op, IDENTIFY, RESUME};
@@ -33,9 +36,13 @@ pub(crate) async fn outbound(msg: Message, interceptor: &dyn ProxyInterceptor) -
         (_, FullState::NotWanted) => Outbound::Send(msg),
         // Marked before the sign-in that follows: a client that resumes again
         // instead is let through.
-        (Some(RESUME), FullState::Unasked) => {
+        (Some(RESUME), FullState::Unasked | FullState::Renew) => {
             interceptor.asked_full_state();
             Outbound::Answer(INVALID_SESSION)
+        }
+        (Some(IDENTIFY), FullState::Renew) => {
+            interceptor.asked_full_state();
+            Outbound::Send(msg)
         }
         (Some(IDENTIFY), _) => {
             interceptor.asked_full_state();

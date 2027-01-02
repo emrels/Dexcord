@@ -46,21 +46,26 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
     fn full_state(&self) -> BoxFuture<'_, FullState> {
         Box::pin(async move {
-            if self.renew_session.load(Ordering::SeqCst) {
+            let wanted = self.directory_wanted.load(Ordering::SeqCst);
+            let asked = self.directory_asked.load(Ordering::SeqCst);
+            if wanted && !asked {
                 FullState::Unasked
-            } else if !self.directory_wanted.load(Ordering::SeqCst) {
-                FullState::NotWanted
-            } else if self.directory_asked.load(Ordering::SeqCst) {
+            } else if self.renew_session.load(Ordering::SeqCst) {
+                FullState::Renew
+            } else if wanted {
                 FullState::Asked
             } else {
-                FullState::Unasked
+                FullState::NotWanted
             }
         })
     }
 
     fn asked_full_state(&self) {
         self.renew_session.store(false, Ordering::SeqCst);
-        self.directory_asked.store(true, Ordering::SeqCst);
+        // One signed in for other reasons was not asked to tell everything.
+        if self.directory_wanted.load(Ordering::SeqCst) {
+            self.directory_asked.store(true, Ordering::SeqCst);
+        }
     }
 
     fn view_server_message<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Option<String>> {

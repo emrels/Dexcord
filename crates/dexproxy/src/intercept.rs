@@ -104,6 +104,9 @@ pub enum FullState {
     /// Wanted, and no session has been asked for it yet.
     Unasked,
     Asked,
+    /// A new session is wanted, signed in as the client would: what it is
+    /// given changed, not what it is to be told.
+    Renew,
 }
 
 /// Hook interface for observing, modifying, or suppressing Gateway and REST traffic.

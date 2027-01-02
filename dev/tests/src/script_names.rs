@@ -374,7 +374,7 @@ async fn script_names_are_changed_by_one_plugin_after_the_other() {
 async fn script_names_changing_hands_renews_the_session_once() {
     let running = running_with(MARKS).await;
     assert!(running.reads_server_messages().await);
-    assert_eq!(running.full_state().await, FullState::Unasked);
+    assert_eq!(running.full_state().await, FullState::Renew);
     running.asked_full_state();
     assert_eq!(running.full_state().await, FullState::NotWanted);
 
@@ -383,11 +383,82 @@ async fn script_names_changing_hands_renews_the_session_once() {
     assert_eq!(running.full_state().await, FullState::NotWanted);
 
     running.sync(Vec::new()).await.unwrap();
-    assert_eq!(running.full_state().await, FullState::Unasked);
+    assert_eq!(running.full_state().await, FullState::Renew);
     // The stream is read until the client has been answered on it.
     assert!(running.reads_server_messages().await);
     running.asked_full_state();
     assert!(!running.reads_server_messages().await);
     let data = user("2", "ada", json!("Ada"));
     assert_eq!(given(&running, "USER_UPDATE", data.clone()).await, data);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_names_renewal_does_not_stand_for_the_sign_in_a_directory_plugin_needs() {
+    let running = running_with(MARKS).await;
+    running.asked_full_state();
+
+    let mut plugins = wanted(&[("names", MARKS)]);
+    let asks = plugin("asks", r#""directory""#, "export default () => {};");
+    plugins.push((asks, Default::default()));
+    running.sync(plugins).await.unwrap();
+    assert_eq!(running.full_state().await, FullState::Unasked);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_names_given_as_they_are_are_saved_as_typed() {
+    let running = running_with(MARKS).await;
+    given(&running, "READY", ready()).await;
+    running.sync(Vec::new()).await.unwrap();
+
+    // Discord is given the members again, and then the user clears a nickname.
+    assert_eq!(given(&running, "READY", ready()).await, ready());
+    for uri in ["/api/v9/guilds/9/members/4", "/api/v9/guilds/9/members/@me"] {
+        let reset = json!({ "nick": "" });
+        assert_eq!(saved(&running, uri, reset.clone()).await, reset);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_names_leave_a_part_of_a_user_alone() {
+    let running = running_with(MARKS).await;
+    let whole = user("1", "me", json!("Me"));
+    given(&running, "READY", json!({ "user": whole })).await;
+    let part = json!({ "user": { "id": "1", "username": "me" }, "status": "idle" });
+    let shown = given(&running, "PRESENCE_UPDATE", part.clone()).await;
+    assert_eq!(shown, part);
+    let own = "/api/v9/users/@me";
+    let sent = saved(&running, own, json!({ "global_name": "DX Me" })).await;
+    assert_eq!(sent, json!({ "global_name": "Me" }));
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_name_is_shown_trimmed_and_only_a_text_sets_one() {
+    let code = r#"export default (dx) => {
+        dx.on("userView", (user) => {
+            user.name = user.id === "2" ? `  ${user.name} !  ` : undefined;
+        });
+        dx.on("memberView", (member) => { member.nick = undefined; });
+    };"#;
+    let running = running_with(code).await;
+    let data = json!({
+        "guild_id": "9",
+        "users": [user("2", "ada", json!("Ada")), user("3", "eve", json!("Eve"))],
+        "updated_members": [member("3", json!("Lady"))],
+    });
+    let shown = given(&running, "PASSIVE_UPDATE_V2", data).await;
+    assert_eq!(shown["users"][0]["global_name"], "Ada !");
+    assert_eq!(shown["users"][1]["global_name"], "Eve");
+    assert_eq!(shown["updated_members"][0]["nick"], "Lady");
+}
+
+#[test]
+fn a_name_plugin_that_stores_could_tell_of_people_when_it_fails() {
+    let stores = plugin("names", r#""view.users", "storage""#, "");
+    assert!(stores.manifest.may_tell_private());
+    let shows = plugin("names", r#""view.users""#, "");
+    assert!(!shows.manifest.may_tell_private());
 }

@@ -10,9 +10,12 @@
   // The one thing of each that a handler may set.
   const member = event === "memberView";
   const field = member ? "nick" : "name";
-  const read = member
-    ? (value) => (value == null || value === "" ? null : text(value))
-    : (value) => text(value);
+  // `undefined` is what a lookup that found nothing gives: it sets nothing, as
+  // does anything else that is no name.
+  const read = (value, before) => {
+    if (typeof value === "string") return member && value === "" ? null : text(value);
+    return member && value === null ? null : before;
+  };
 
   // One report for a call: a handler that fails would fail on every name.
   let failed = false;
@@ -28,7 +31,7 @@
         enumerable: true,
         get: () => next,
         set(wanted) {
-          if (open) next = read(wanted);
+          if (open) next = read(wanted, next);
         },
       });
       try {

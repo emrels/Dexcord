@@ -124,10 +124,10 @@ dx.on("memberView", (member) => {
 | `userView` | `id`, `username`, `name` (the display name, or the username), `bot` | `name` |
 | `memberView` | `userId`, `guildId`, `username`, `name`, `nick` (`null` where there is none), `bot` | `nick`; `null` or `""` shows none |
 
-- A name is one line of at most 128 bytes; anything else is not used. The username itself never changes, nor does what others see.
+- A name is one line of at most 128 bytes, without the spaces around it; anything else, `undefined` included, is not used. The username itself never changes, nor does what others see.
 - **Answers are remembered.** A handler is asked about a name once, and again only when that name changes or the plugin starts again, as after one of its settings changes. What it makes of a name should depend only on what it is given and on its settings.
-- **Taking effect.** When such a plugin is switched on or off, or starts again, Dexcord has Discord connect anew, so that it is given the names again. Where Discord still shows a name from before, restarting it puts it right.
-- **Saving.** Where you save your display name or a nickname without changing what Discord showed, Dexcord sends the real one in its place.
+- **Taking effect.** When such a plugin is switched on or off, or starts again, Dexcord has Discord connect anew, so that it is given the names again. Where Discord still shows a name from before, it changes once Discord is given that person again; restarting Discord helps.
+- **Saving.** Where you save your display name or a nickname without changing what Discord showed, Dexcord sends the real one in its place. A name you edit in part is sent as you typed it, the plugin's words included.
 - Names in a server's own lists that Discord does not send as a member or an account, such as the nicknames a profile lists for shared servers, and the text of messages are not changed.
 - Other events and lookups (`dx.users.get` and the rest) still tell of names as they are.
 
