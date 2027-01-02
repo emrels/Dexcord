@@ -72,6 +72,19 @@ impl Menu {
         })
     }
 
+    /// Put back the switch of what the host could not carry out, so that the
+    /// menu does not show what is not so.
+    pub fn undo(&mut self, action: &MenuAction) {
+        let MenuAction::SetPreference { key, on } = action else {
+            return;
+        };
+        let mut choices = self.preferences.iter_mut();
+        if let Some(choice) = choices.find(|choice| choice.preference.key == *key) {
+            choice.preference.on = !on;
+            choice.knob.target = f32::from(u8::from(!on));
+        }
+    }
+
     pub(super) fn paint_preferences(
         &self,
         panel: Rect,

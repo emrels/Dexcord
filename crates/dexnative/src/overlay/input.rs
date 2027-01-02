@@ -355,7 +355,9 @@ fn handle_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) ->
                 }
             }
             if let Some(action) = action {
-                (state.on_action)(&action);
+                if !(state.on_action)(&action) {
+                    state.menu.undo(&action);
+                }
             }
             request_frame();
             state.pressed = captured;

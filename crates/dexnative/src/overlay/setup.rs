@@ -35,7 +35,7 @@ pub fn install(
     build: &'static Build,
     menu: Menu,
     text: TextPainter,
-    on_action: impl Fn(&MenuAction) + Send + 'static,
+    on_action: impl Fn(&MenuAction) -> bool + Send + 'static,
 ) -> DexResult<()> {
     let window = main_window().ok_or_else(|| failed("Discord window not found"))?;
     // SAFETY: a null name asks for the executable of the current process.

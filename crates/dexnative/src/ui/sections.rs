@@ -8,6 +8,7 @@ use super::menu::{Menu, TURN};
 use super::palette::smooth;
 use super::quad::{Quad, Rect};
 use super::text::TextPainter;
+use super::unfold::Bounce;
 
 /// Seconds after which everything under a newly opened bar has arrived.
 pub(super) const ENTERED: f32 = 0.5;
@@ -85,6 +86,10 @@ impl Menu {
     }
 
     pub(super) fn enter(&mut self, section: Section) {
+        // Another part that is still folding up is not taken over half way.
+        if section != self.shown {
+            self.morph = Bounce::at(0.0);
+        }
         self.section = Some(section);
         self.shown = section;
         self.entered = 0.0;

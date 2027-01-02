@@ -133,9 +133,13 @@ impl Menu {
             return None;
         }
         let panel = self.panel_rect();
+        let shown = self.shape().1.contains(x, y);
         let (x, y) = (x / self.fit(), y / self.fit());
         if !panel.contains(x, y) {
-            self.close();
+            // What is still on its way up is the menu's all the same.
+            if !shown {
+                self.close();
+            }
             return None;
         }
         let Some(section) = self.section else {

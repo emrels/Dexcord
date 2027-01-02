@@ -209,7 +209,10 @@ impl DexConfig {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, toml::to_string_pretty(&file)?)?;
+        // Beside it first, so that it is never there half written.
+        let beside = path.with_extension("toml.new");
+        std::fs::write(&beside, toml::to_string_pretty(&file)?)?;
+        std::fs::rename(&beside, path)?;
         Ok(())
     }
 

@@ -133,46 +133,49 @@ fn install(
     while !dexnative::overlay::has_window() {
         std::thread::sleep(Duration::from_millis(500));
     }
-    dexnative::overlay::install(layer.build, menu, text, move |action| match action {
-        MenuAction::Allow { plugin, granted } => answer(&current, plugin, |loader| {
-            loader.get(plugin).ok_or("no such plugin")?;
-            Ok(loader.allow(plugin, consent::grant(granted))?)
-        }),
-        MenuAction::Refuse { plugin } | MenuAction::Revoke { plugin } => {
-            answer(&current, plugin, |loader| {
-                loader.revoke(plugin)?;
-                Ok(())
-            })
-        }
-        MenuAction::SetPermission {
-            plugin,
-            permission,
-            held,
-        } => answer(&current, plugin, |loader| {
-            Ok(consent::set_permission(loader, plugin, permission, *held)?)
-        }),
-        MenuAction::SetEnabled { name, enabled } => answer(&current, name, |loader| {
-            if *enabled {
-                Ok(loader.enable(name)?)
-            } else {
-                Ok(loader.disable(name)?)
+    dexnative::overlay::install(layer.build, menu, text, move |action| {
+        match action {
+            MenuAction::Allow { plugin, granted } => answer(&current, plugin, |loader| {
+                loader.get(plugin).ok_or("no such plugin")?;
+                Ok(loader.allow(plugin, consent::grant(granted))?)
+            }),
+            MenuAction::Refuse { plugin } | MenuAction::Revoke { plugin } => {
+                answer(&current, plugin, |loader| {
+                    loader.revoke(plugin)?;
+                    Ok(())
+                })
             }
-        }),
-        MenuAction::SetSetting { plugin, key, value } => answer(&current, plugin, |loader| {
-            Ok(settings::save(loader, plugin, key, value)?)
-        }),
-        MenuAction::SetPreference { key, on } => {
-            if let Err(e) = preferences::save(key, *on) {
-                warn!("Could not save the setting '{key}': {e}");
+            MenuAction::SetPermission {
+                plugin,
+                permission,
+                held,
+            } => answer(&current, plugin, |loader| {
+                Ok(consent::set_permission(loader, plugin, permission, *held)?)
+            }),
+            MenuAction::SetEnabled { name, enabled } => answer(&current, name, |loader| {
+                if *enabled {
+                    Ok(loader.enable(name)?)
+                } else {
+                    Ok(loader.disable(name)?)
+                }
+            }),
+            MenuAction::SetSetting { plugin, key, value } => answer(&current, plugin, |loader| {
+                Ok(settings::save(loader, plugin, key, value)?)
+            }),
+            MenuAction::SetPreference { key, on } => {
+                return preferences::save(key, *on)
+                    .inspect_err(|e| warn!("Could not save the setting '{key}': {e}"))
+                    .is_ok();
             }
-        }
-        MenuAction::SetTheme(index) => {
-            if let Some(theme) = themes.get(*index) {
-                dexnative::overlay::set_theme(theme.clone());
-                if let Err(e) = std::fs::write(&chosen, &theme.name) {
-                    warn!("Could not save the theme choice: {e}");
+            MenuAction::SetTheme(index) => {
+                if let Some(theme) = themes.get(*index) {
+                    dexnative::overlay::set_theme(theme.clone());
+                    if let Err(e) = std::fs::write(&chosen, &theme.name) {
+                        warn!("Could not save the theme choice: {e}");
+                    }
                 }
             }
         }
+        true
     })
 }

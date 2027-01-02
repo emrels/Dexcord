@@ -38,7 +38,8 @@ pub use scenes::{set_scenes, take_presses, wait_for_press};
 pub use setup::install;
 pub use window::has_window;
 
-type ActionHandler = Box<dyn Fn(&MenuAction) + Send>;
+/// Carries out what was done in the menu; `false` where it could not.
+type ActionHandler = Box<dyn Fn(&MenuAction) -> bool + Send>;
 type InsertFn = unsafe extern "system-unwind" fn(usize, *const u8) -> usize;
 type PushFn = unsafe extern "system-unwind" fn(usize, *const u8, u32) -> usize;
 type SetDirtyFn = unsafe extern "system-unwind" fn(usize, usize);

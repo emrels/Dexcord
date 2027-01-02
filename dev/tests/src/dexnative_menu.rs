@@ -262,6 +262,26 @@ fn a_setting_of_dexcord_is_switched_in_the_settings() {
     };
     assert_eq!(menu.click(x, y), switched(false));
     assert_eq!(menu.click(x, y), switched(true));
+
+    // One the host could not save goes back.
+    let off = menu.click(x, y).unwrap();
+    menu.undo(&off);
+    assert_eq!(menu.click(x, y), switched(false));
+}
+
+#[test]
+fn a_press_on_what_is_still_folding_up_leaves_the_menu_open() {
+    let mut menu = menu_of(vec![plugin("one", "", true), plugin("two", "", true)]);
+    open(&mut menu);
+    let open_at = menu.panel_rect();
+    let (x, y) = middle(&menu, menu.bar_rect());
+    menu.click(x, y);
+    menu.tick(1.0 / 60.0);
+
+    let (x, y) = (open_at.x + 20.0, open_at.y + open_at.h - 10.0);
+    assert!(!menu.panel_rect().contains(x, y) && menu.shape().1.contains(x, y));
+    assert_eq!(menu.click(x, y), None);
+    assert!(menu.is_open());
 }
 
 #[test]
