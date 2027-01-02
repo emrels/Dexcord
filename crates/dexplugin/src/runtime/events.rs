@@ -2,13 +2,14 @@
 
 use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
-use crate::script::presence;
 use crate::script::{
-    keeps, refused_keep, verdict, Blockable, GatewayEvent, SendDraft, SendVerdict,
+    keeps, refused_keep, verdict, Blockable, GatewayEvent, SendDraft, SendVerdict, ViewChanges,
 };
+use crate::script::{presence, view};
 use crate::script::{Presence, PresenceChanges};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
+use serde_json::Value;
 use tokio::time::Instant;
 use tracing::{error, warn};
 
@@ -99,6 +100,40 @@ impl PluginInstance {
             let plugin = self.manifest_name();
             warn!(%plugin, "Unreadable answer; the message goes out as it was");
             SendVerdict::Unchanged
+        }))
+    }
+
+    /// Whether it has a say in how messages look. One that waits for its share
+    /// of time is not asked, and they are shown as they are.
+    pub fn takes_message_view(&self) -> bool {
+        self.takes_events() && self.store.data().script.subscribes("messageView")
+    }
+
+    /// Ask how `messages`, each as Discord sends it, are to look. One entry
+    /// for each, `None` where it stays as it is.
+    pub async fn on_message_view(
+        &mut self,
+        messages: &[&Value],
+    ) -> DexResult<Vec<Option<ViewChanges>>> {
+        let shown: Vec<Value> = (messages.iter().copied()).filter_map(view::shown).collect();
+        if shown.len() != messages.len() {
+            return Err(DexError::plugin(
+                "a message to be shown has no id".to_string(),
+            ));
+        }
+        let data = Value::Array(shown).to_string();
+        let bytes = data.len();
+        let (answer,) = self
+            .call_sized::<(String, String), (String,)>(
+                "dispatch",
+                ("messageView".to_string(), data),
+                bytes,
+            )
+            .await?;
+        Ok(view::changes(&answer, messages.len()).unwrap_or_else(|| {
+            let plugin = self.manifest_name();
+            warn!(%plugin, "Unreadable answer; the messages are shown as they are");
+            vec![None; messages.len()]
         }))
     }
 

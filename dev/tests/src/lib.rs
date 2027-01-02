@@ -119,6 +119,8 @@ mod script_stop;
 #[cfg(test)]
 mod script_timers;
 #[cfg(test)]
+mod script_view;
+#[cfg(test)]
 mod setting_fields;
 #[cfg(test)]
 mod setting_kinds;

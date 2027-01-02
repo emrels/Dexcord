@@ -1,5 +1,6 @@
 //! What the running plugins make of the traffic.
 
+use super::view::Shown;
 use super::PluginProxyInterceptor;
 use crate::intercept::{
     BoxFuture, FullState, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor,
@@ -25,6 +26,7 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
     fn observe_server_message<'a>(&'a self, text: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {
+            self.own.note(text);
             // Message events are told as the frame goes through.
             let tells = !plugin_view::is_message_event(text)
                 && !plugin_view::carries_token(GatewayDirection::ServerToClient, text);
@@ -55,6 +57,10 @@ impl ProxyInterceptor for PluginProxyInterceptor {
         self.directory_asked.store(true, Ordering::SeqCst);
     }
 
+    fn take_sign_in_request(&self) -> bool {
+        self.own.take_sign_in_request()
+    }
+
     fn due_client_message(&self) -> BoxFuture<'_, Option<Message>> {
         Box::pin(async move {
             let due = self.presence_due().await?;
@@ -73,6 +79,7 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                     Some(IDENTIFY) => {
                         // Before the server can answer it.
                         self.directory.signing_in();
+                        self.own.signing_in();
                         self.forget_presence().await;
                     }
                     Some(RESUME) => self.presence_may_be_lost().await,
@@ -84,6 +91,7 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 return InterceptAction::Modify(current_frame);
             }
             if plugin_view::carries_token(msg.direction, text) {
+                self.own.note(text);
                 return InterceptAction::Modify(current_frame);
             }
 
@@ -120,6 +128,16 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 current_frame = Message::Text(rest);
             }
 
+            // Last, so that the plugins and what is remembered have what was
+            // sent, and only the client what is shown instead.
+            if let Message::Text(text) = &current_frame {
+                match self.view_frame(text).await {
+                    Shown::AsItIs => {}
+                    Shown::Instead(changed) => current_frame = Message::Text(changed),
+                    Shown::Nothing => return InterceptAction::Suppress,
+                }
+            }
+
             InterceptAction::Modify(current_frame)
         })
     }
@@ -130,10 +148,13 @@ impl ProxyInterceptor for PluginProxyInterceptor {
         resp: RestResponse,
     ) -> BoxFuture<'a, RestResponseAction> {
         Box::pin(async move {
-            // Read, never changed: a channel's history says what its messages
-            // are, for when one is deleted or edited.
             if resp.status == 200 && plugin_view::is_history(req) {
+                // Read as it was sent: it says what the messages are, for when
+                // one is deleted or edited.
                 self.history.take_history(&resp.body);
+                if let Some(body) = self.view_history(&resp.body).await {
+                    return RestResponseAction::Modify(RestResponse { body, ..resp });
+                }
             }
             RestResponseAction::Pass
         })

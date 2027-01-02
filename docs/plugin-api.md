@@ -57,6 +57,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.on("channelCreate" \| "channelUpdate" \| "channelDelete", handler)` | `directory` | Channels and threads |
 | `dx.on("guildMemberAdd" \| "guildMemberUpdate" \| "guildMemberRemove", handler)` | `directory` | Members |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
+| `dx.on("messageView", handler)` | `view.messages` | Change how others' messages look to you. See [How messages look](#how-messages-look) |
 | `dx.users.get(id)` | `directory` | A person. See [Directory](#directory) |
 | `dx.users.me()` | `directory` | The one signed in |
 | `dx.guilds.get(id)` | `directory` | A server, with its roles and the ids of its channels |
@@ -78,6 +79,26 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.settings.get(key)` | none | A setting the manifest declares, of its declared type. See below |
 | `dx.storage.get` / `set` / `delete` | `storage` | Values kept between runs. See below |
 
+**How messages look**
+
+With `view.messages`, `dx.on("messageView", handler)` is asked about each message of someone else before Discord is given it: one that arrives or changes, one a channel's history is loaded with, and one another message quotes. Only what your Discord shows changes; nothing is sent anywhere.
+
+```ts
+dx.on("messageView", (view) => {
+  if (view.content.includes("spoiler")) view.content = `||${view.content}||`;
+  if (view.author.id === dx.settings.get("muted")) view.hide();
+  for (const file of view.attachments) file.spoiler = true;
+  view.hideEmbeds();
+});
+```
+
+- **Your own messages are never asked about.** Discord starts an edit from what it shows, so a change to one would be sent when you save it. Until Dexcord knows who is signed in, nothing is changed.
+- Other events (`messageCreate` and the rest) still tell of the message as it was sent.
+- What Discord already shows stays until it loads the message again, also after the plugin is switched off; restarting Discord clears it.
+- `hide()` takes a new message out. One Discord may already have, and the oldest of a loaded page (Discord asks for older ones from it), says `*Hidden by a plugin*` with nothing else.
+- Search results, pinned messages and the text of forwarded messages are not asked about. In a loaded history `guildId` is absent.
+- A plugin over its share of time, or one whose call fails, is passed over: messages are shown as they are. A handler that throws changes nothing of that message.
+
 **Permissions**
 
 A permission is an area or one action in it: `messages` is `messages.read` and `messages.keep` together. `dexcli plugin install` and `plugin info` list what a plugin asks for with its risk, the riskiest first.
@@ -86,6 +107,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 |------------|------|----------------|
 | `outgoing` | critical | read, change or stop the messages you send, and put what it has seen into them |
 | `presence` | critical | read and change the status and activities others see, and put what it has seen into them |
+| `view.messages` | critical | read your messages and change how others' look to you, so they can seem to say what was never said |
 | `messages` | high | what the next two say |
 | `messages.read` | high | read all your messages, direct ones too |
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
@@ -96,7 +118,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `block` | low | stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `storage` | low | keep data on this computer |
 
-Three combinations are warned of: with `messages.read` or `outgoing`, `storage` (it could keep copies of messages) and `presence` (it could show them to others), and `appearance` with `interface` (it could imitate Discord's warnings).
+Three combinations are warned of: with `messages.read`, `view.messages` or `outgoing`, `storage` (it could keep copies of messages) and `presence` (it could show them to others), and `appearance` with `interface` (it could imitate Discord's warnings).
 
 A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions` (which may overlap neither with them nor with each other, as `messages` does with `messages.read`), and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. The user may refuse an optional one, and `dx.permissions.has` tells what the plugin holds.
 

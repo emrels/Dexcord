@@ -24,6 +24,9 @@ pub enum Permission {
     MessagesRead,
     #[serde(rename = "messages.keep")]
     MessagesKeep,
+    /// How messages look to this user, which takes reading them.
+    #[serde(rename = "view.messages")]
+    ViewMessages,
     #[serde(rename = "outgoing")]
     Outgoing,
     /// The status and the activities others see of the user.
@@ -64,6 +67,13 @@ pub const PERMISSIONS: &[Entry] = &[
         name: "presence",
         risk: RiskLevel::Critical,
         tells: "read and change the status and activities others see, and put what it has seen into them",
+        capability: Some(Capability::Gateway),
+    },
+    Entry {
+        permission: Permission::ViewMessages,
+        name: "view.messages",
+        risk: RiskLevel::Critical,
+        tells: "read your messages and change how others' look to you, so they can seem to say what was never said",
         capability: Some(Capability::Gateway),
     },
     Entry {
@@ -206,7 +216,9 @@ pub fn take_back(held: &mut Vec<Permission>, taken: Permission) {
 
 /// Whether what a plugin holds lets it see the text of messages.
 pub fn sees_messages(held: &[Permission]) -> bool {
-    allows(held, Permission::MessagesRead) || allows(held, Permission::Outgoing)
+    allows(held, Permission::MessagesRead)
+        || allows(held, Permission::ViewMessages)
+        || allows(held, Permission::Outgoing)
 }
 
 /// Whether what a plugin holds lets what it writes out tell of messages or of

@@ -1,6 +1,7 @@
 //! The engine a script plugin runs in: QuickJS, with nothing but what
 //! `prelude.js` gives the plugin;
-//! `send.js` does its part for `messageSend`, `presence.js` for `presenceSend`.
+//! `send.js` does its part for `messageSend`, `presence.js` for `presenceSend`,
+//! `view.js` for `messageView`.
 
 use rquickjs::{Context, Ctx, Function, Module, Object, Persistent, Runtime, Value};
 use std::cell::RefCell;
@@ -95,7 +96,8 @@ fn run<'js>(
     let ask = Function::new(ctx.clone(), |request: String| host(&request))?;
     let send_message: Function = ctx.eval(include_str!("send.js"))?;
     let send_presence: Function = ctx.eval(include_str!("presence.js"))?;
-    let parts: Object = prepare.call((ask, send_message, send_presence))?;
+    let view_messages: Function = ctx.eval(include_str!("view.js"))?;
+    let parts: Object = prepare.call((ask, send_message, send_presence, view_messages))?;
 
     let (module, evaluated) = Module::declare(ctx.clone(), main, source)?.eval()?;
     evaluated.finish::<()>()?;

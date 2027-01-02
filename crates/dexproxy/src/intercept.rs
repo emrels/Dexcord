@@ -129,6 +129,12 @@ pub trait ProxyInterceptor: Send + Sync {
         Box::pin(async { FullState::NotWanted })
     }
 
+    /// Whether a resumed session is to be refused, so that the client signs in
+    /// anew: something needed of it is said only then. True once for each time.
+    fn take_sign_in_request(&self) -> bool {
+        false
+    }
+
     /// A session is being signed in for it.
     fn asked_full_state(&self) {}
 
