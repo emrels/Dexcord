@@ -130,7 +130,7 @@ fn place(data: &Value, id: &str) -> Value {
     fields
 }
 
-fn message(data: &Value) -> Option<(String, Value)> {
+pub(crate) fn message(data: &Value) -> Option<(String, Value)> {
     let id = data["id"].as_str()?;
     let author = &data["author"];
     let mut message = place(data, id);

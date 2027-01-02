@@ -184,6 +184,7 @@ impl PluginInstance {
             manifest: old.manifest.clone(),
             scene: old.scene.clone(),
             script: old.script.fresh(),
+            history: old.history.clone(),
             limits: Limits::new(old.budget.clone()),
             budget: old.budget.clone(),
         };

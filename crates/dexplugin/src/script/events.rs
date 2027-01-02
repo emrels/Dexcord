@@ -1,6 +1,7 @@
 //! A Gateway frame as the events the table in [`crate::api`] makes of it.
 
 use crate::api::{self, Event, Source};
+use crate::history::SharedHistory;
 use serde_json::Value;
 
 /// A frame that tells of something a script wants to hear.
@@ -34,6 +35,24 @@ impl GatewayEvent {
             Source::Gateway { read, .. } => read(&self.frame["d"]),
             Source::Outgoing | Source::Dexcord => Vec::new(),
         }
+    }
+
+    /// Add to what handlers are given of the message `id` what it was before
+    /// this frame, where that is known.
+    pub(crate) fn recall(&self, id: &str, told: &mut Value, history: &SharedHistory) {
+        let (field, guild) = match self.event.name {
+            "messageDelete" => ("message", told.get("guildId")),
+            "messageUpdate" => ("before", told.pointer("/message/guildId")),
+            _ => return,
+        };
+        let Some(mut was) = history.get(id) else {
+            return;
+        };
+        // A channel's history does not name the server; the frame does.
+        if let Some(guild) = guild {
+            was["guildId"] = guild.clone();
+        }
+        told[field] = was;
     }
 
     /// Whether a handler may answer that what it is told of is to stay.

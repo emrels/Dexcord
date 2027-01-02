@@ -48,7 +48,7 @@ With a build from source, build the engine once first (**Running one**, below). 
 
 | Member | Permission | Notes |
 |--------|------------|-------|
-| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep` (without it, it throws and Dexcord logs that); it works except one the user makes in this Discord, which takes the message off the screen itself. A deletion names the message by id only |
+| `dx.on("messageCreate" \| "messageUpdate" \| "messageDelete", handler)` | `messages.read` | `keep()` on a deletion also needs `messages.keep` (without it, it throws and Dexcord logs that); it works except one the user makes in this Discord, which takes the message off the screen itself. See [What a message said before](#what-a-message-said-before) |
 | `dx.on("messageReactionAdd" \| "messageReactionRemove", handler)` | `messages.read` | Who reacted to which message, by ids. See [Notices](#notices) |
 | `dx.on("typingStart" \| "presenceUpdate", handler)` | `activity.read` | Who is typing, and others' status and activities |
 | `dx.on("voiceStateUpdate", handler)` | `directory` | Someone joined, left or moved in voice |
@@ -214,6 +214,20 @@ export default (dx) => {
 
 These events tell what the server says happened, with ids and the fields of `dexcord.d.ts`; none can be answered or held back. They are what Discord tells this client: of members, typing and presence it tells mostly for what is open, and of reactions in large servers only for some. While a handler of a `...Delete` or `...Remove` event or of `voiceStateUpdate` runs, [lookups](#directory) still give what was there before; in every other handler they give what is new. A plugin that wants both takes `directory` too. Where Discord sends the same change twice, the event comes twice.
 
+#### What a message said before
+
+A `messageDelete` handler is given `event.message`, and a `messageUpdate` handler `event.before`, where Dexcord saw the message earlier: it arrived, or was in a channel history Discord loaded, while a running plugin with `messages.read` listened for deletions or edits. Both are absent otherwise, so write for that. Dexcord remembers the latest 5000 messages, and at most 4 MiB of them, in memory alone: nothing is written to disk, and all of it is dropped when no running plugin listens for them or Dexcord stops.
+
+```js
+export default (dx) => {
+  dx.on("messageDelete", (event) => {
+    if (event.message) dx.storage.set("last", event.message.author.name);
+  });
+};
+```
+
+Keeping what a message said takes `storage` as well, and then it is on disk, where any program of yours can read it.
+
 #### Blocking
 
 ```js
@@ -327,13 +341,12 @@ A menu opens from the press of a slot button and hangs under it, or above it at 
 
 `dexcord.d.ts` declares only what works, so your editor marks the rest. These are planned:
 
-- The text of a deleted message, and of a message before its edit (the fields are absent).
 - `dx.icons.replace`: one of Discord's icons in place of another.
 - `dx.fetch`, with the `network` permission (a manifest that asks for it is refused): HTTPS to hosts listed in the manifest, without Discord's credentials, never to Discord's own hosts or webhooks, and not together with `messages.read` or `outgoing`.
 - A `userPanel` slot, in the panel with the user's name.
 - In menus: a text input and submenus. In slots and menus: icons, tooltips, text sizes and colours, and row backgrounds.
 
-Apart from the message fields, using one throws an error.
+Using one throws an error.
 
 **How it behaves**
 
@@ -453,7 +466,7 @@ Credentials stay in the proxy. This holds for every plugin, whatever its permiss
 - **Changing what is sent**: of a message, a plugin with `outgoing` changes only the fields of [a message on its way out](#script-plugins), never where it goes; `block` can only stop the [named requests](#blocking).
 - **Other sockets**: only the main Gateway (`gateway*.discord.gg`) is read, not voice or QR sign-in sockets.
 
-Message content is personal: a plugin with `messages.read` or `outgoing` sees it, and what such a plugin logs is thrown away.
+Message content is personal: a plugin with `messages.read` or `outgoing` sees it, and what such a plugin logs is thrown away. While one listens for deletions or edits, the proxy holds the latest messages [in memory](#what-a-message-said-before).
 
 ## Manifest
 

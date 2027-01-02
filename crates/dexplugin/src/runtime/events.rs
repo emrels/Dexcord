@@ -27,6 +27,7 @@ impl PluginInstance {
         let mut kept = Vec::new();
         let name = event.event.name;
         for (id, mut data) in event.told() {
+            event.recall(&id, &mut data, &self.store.data().history);
             // The engine refuses `keep()` without it; only this decides.
             if event.keeps() {
                 data["mayKeep"] = may_keep.into();
@@ -59,6 +60,13 @@ impl PluginInstance {
             }
         }
         Ok(kept)
+    }
+
+    /// Whether it listens for what is done to a message, and so is to be told
+    /// what the message said before.
+    pub fn hears_past_messages(&self) -> bool {
+        let script = &self.store.data().script;
+        script.subscribes("messageDelete") || script.subscribes("messageUpdate")
     }
 
     /// Whether it keeps Discord from sending `what`. That

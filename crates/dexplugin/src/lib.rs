@@ -5,6 +5,7 @@ pub mod capability;
 pub mod directory;
 pub mod fields;
 pub mod grant;
+pub mod history;
 pub mod loader;
 pub mod manifest;
 pub mod order;

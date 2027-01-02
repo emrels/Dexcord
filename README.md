@@ -188,7 +188,7 @@ Add `--typescript` for TypeScript. While you write it, `plugin dev my-plugin` in
 
 ## Safety and privacy
 
-- No telemetry. Dexcord does not store or log your token, password or message content, and plugins are never given your token or password ([what they never see](docs/plugin-api.md#what-plugins-never-see)).
+- No telemetry. Dexcord does not store or log your token, password or message content; while a plugin that may read messages listens for deleted or edited ones, the latest are held in memory so it can be told what a deleted one said. Plugins are never given your token or password ([what they never see](docs/plugin-api.md#what-plugins-never-see)).
 - A plugin cannot send, react, join or click on its own.
 - The proxy opens Discord's encrypted traffic on your computer (`discord.com`, `discord.gg`, `discordapp.com`, `discord.media`); other connections pass through unopened. Its local port asks for no password.
 - `launch` turns Discord's own crash and error reports off, because they record that the client was modified (`privacy.block_crash_reports = false` in the config, or the switch in the menu's Settings, keeps them). This does not make the modification undetectable.
