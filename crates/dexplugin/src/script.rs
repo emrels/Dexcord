@@ -11,6 +11,7 @@ pub(crate) mod notices;
 pub(crate) mod presence;
 mod request;
 mod timers;
+pub(crate) mod view;
 
 use crate::api::{self, Source};
 use crate::capability::Permission;
@@ -30,6 +31,7 @@ pub use events::{told_first, without_kept};
 pub(crate) use messages::{keeps, refused_keep, verdict};
 pub use messages::{SendAttachment, SendChanges, SendDraft, SendVerdict};
 pub use presence::{Activity, ActivityKind, Presence, PresenceChanges, Status};
+pub use view::{AttachmentChange, ViewChanges};
 
 /// Most style rules of one plugin; past it the oldest goes.
 const MAX_RULES: usize = 256;

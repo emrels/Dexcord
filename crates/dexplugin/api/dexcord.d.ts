@@ -47,6 +47,8 @@
 // | `messages`      | Both of the next two                                     |
 // | `messages.read` | Read all your messages, direct ones too                  |
 // | `messages.keep` | Keep deleted messages on screen; with `messages.read`    |
+// | `view.messages` | Read your messages and change how they look to you. They    |
+// |                 | can seem to say what was never said                      |
 // | `block`         | Stop Discord from showing others that you are typing,    |
 // |                 | and from uploading usage statistics                      |
 // | `outgoing`      | Read, change or stop messages before you send them. It   |
@@ -430,6 +432,14 @@ export interface Events {
   /** Someone left or was removed. Permission: `directory`. */
   guildMemberRemove: MemberNotice;
   /**
+   * Discord is about to be given a message, the user's own included: one that
+   * arrives or changes, or one a channel's history is loaded with (also where
+   * another message quotes it). Change how it looks here; only what this
+   * Discord shows changes.
+   * Permission: `view.messages`.
+   */
+  messageView: MessageView;
+  /**
    * The user is sending or editing a message, also one with only attachments or
    * a sticker (`content` is then empty). Slash commands are not messages here.
    * Permission: `outgoing`.
@@ -548,6 +558,51 @@ export interface PresenceControl {
    * it does nothing. Permission: `presence`.
    */
   refresh(): void;
+}
+
+/**
+ * One message before Discord shows it. Changes count until the handler returns;
+ * one that throws changes nothing. Each handler, and each plugin after this one,
+ * sees what the ones before made of it.
+ *
+ * The user can edit their own changed message: the edit box shows the changed
+ * text, and on saving the original is put back wherever they left it as it
+ * was.
+ *
+ * What Discord already shows stays as it is until it loads the message again,
+ * also after the plugin is switched off and, as it keeps messages on disk,
+ * after a restart; until then an edit of such a message cannot be saved. While a plugin is over its share of
+ * time it is not asked, and messages are shown as they are. Search results,
+ * pins and forwarded text are not asked about.
+ */
+export interface MessageView {
+  readonly id: string;
+  readonly channelId: string;
+  /** Absent in direct messages and in a loaded history. */
+  readonly guildId?: string;
+  readonly author: { readonly id: string; readonly name: string };
+  /** Milliseconds since 1970. */
+  readonly sentAt: number;
+  /** Set it to change what is shown, to at most 16,384 bytes. */
+  content: string;
+  /** The files that came with it, in order. */
+  readonly attachments: readonly ViewAttachment[];
+  /**
+   * Do not show the message. Later handlers are not called for it. In a loaded
+   * history, and where Discord may already have it, a line saying it was hidden
+   * stays in its place.
+   */
+  hide(): void;
+  /** Do not show its link previews and other embeds. */
+  hideEmbeds(): void;
+}
+
+export interface ViewAttachment {
+  readonly name: string;
+  /** Whether it is covered until clicked. */
+  spoiler: boolean;
+  /** Do not show this file. */
+  hide(): void;
 }
 
 export interface MessageDraft {
@@ -766,8 +821,8 @@ export interface Storage {
 
 /**
  * Never pass message content or anything personal. What a plugin with
- * `messages.read`, `outgoing`, `activity.read` or `directory` logs is
- * thrown away for now.
+ * `messages.read`, `view.messages`, `outgoing`, `activity.read` or
+ * `directory` logs is thrown away for now.
  */
 export interface Log {
   info(text: string): void;

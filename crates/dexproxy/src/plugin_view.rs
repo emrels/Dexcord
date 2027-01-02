@@ -61,6 +61,28 @@ pub(crate) fn is_history(req: &RestRequest) -> bool {
         )
 }
 
+/// Whether `req` sends a new message.
+pub(crate) fn sends_message(req: &RestRequest) -> bool {
+    let path = req.uri.split('?').next().unwrap_or_default();
+    let segments: Vec<&str> = path.split('/').collect();
+    req.method.eq_ignore_ascii_case("POST")
+        && is_api(req)
+        && matches!(segments[..], ["", "api", _, "channels", _, "messages"])
+}
+
+/// The id of the message `req` edits, if it edits one.
+pub(crate) fn edited_message(req: &RestRequest) -> Option<&str> {
+    let path = req.uri.split('?').next().unwrap_or_default();
+    let segments: Vec<&str> = path.split('/').collect();
+    if !req.method.eq_ignore_ascii_case("PATCH") || !is_api(req) {
+        return None;
+    }
+    match segments[..] {
+        ["", "api", _, "channels", _, "messages", id] => Some(id),
+        _ => None,
+    }
+}
+
 fn has_field(body: &[u8], fields: &[&str]) -> bool {
     serde_json::from_slice::<serde_json::Value>(body)
         .is_ok_and(|body| fields.iter().any(|field| body.get(field).is_some()))

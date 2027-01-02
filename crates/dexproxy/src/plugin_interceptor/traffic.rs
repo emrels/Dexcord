@@ -1,5 +1,6 @@
 //! What the running plugins make of the traffic.
 
+use super::view::Shown;
 use super::PluginProxyInterceptor;
 use crate::intercept::{
     BoxFuture, FullState, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor,
@@ -17,9 +18,11 @@ impl ProxyInterceptor for PluginProxyInterceptor {
     fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
         Box::pin(async move {
             let plugins = self.plugins.read().await;
-            plugins
-                .iter()
-                .any(|slot| slot.reads_gateway || slot.asks_directory)
+            // Changed messages still on screen are followed as they change.
+            !self.originals.is_empty()
+                || plugins
+                    .iter()
+                    .any(|slot| slot.reads_gateway || slot.asks_directory)
         })
     }
 
@@ -120,6 +123,16 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 current_frame = Message::Text(rest);
             }
 
+            // Last, so that the plugins and what is remembered have what was
+            // sent, and only the client what is shown instead.
+            if let Message::Text(text) = &current_frame {
+                match self.view_frame(text).await {
+                    Shown::AsItIs => {}
+                    Shown::Instead(changed) => current_frame = Message::Text(changed),
+                    Shown::Nothing => return InterceptAction::Suppress,
+                }
+            }
+
             InterceptAction::Modify(current_frame)
         })
     }
@@ -130,10 +143,20 @@ impl ProxyInterceptor for PluginProxyInterceptor {
         resp: RestResponse,
     ) -> BoxFuture<'a, RestResponseAction> {
         Box::pin(async move {
-            // Read, never changed: a channel's history says what its messages
-            // are, for when one is deleted or edited.
             if resp.status == 200 && plugin_view::is_history(req) {
+                // Read as it was sent: it says what the messages are, for when
+                // one is deleted or edited.
                 self.history.take_history(&resp.body);
+                if let Some(body) = self.view_history(req, &resp.body).await {
+                    return RestResponseAction::Modify(RestResponse { body, ..resp });
+                }
+            }
+            let writes =
+                plugin_view::sends_message(req) || plugin_view::edited_message(req).is_some();
+            if resp.status == 200 && writes {
+                if let Some(body) = self.view_answer(&resp.body).await {
+                    return RestResponseAction::Modify(RestResponse { body, ..resp });
+                }
             }
             RestResponseAction::Pass
         })
@@ -155,6 +178,11 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                 return RestRequestAction::Pass;
             }
             let mut current_req = req;
+            // Before any plugin: what is sent is what the user means to save.
+            self.originals.sending(&current_req);
+            if !self.originals.restore(&mut current_req) {
+                return RestRequestAction::Respond(outgoing::stopped());
+            }
             for plugin in self.instances(|slot| slot.reads_rest).await {
                 let mut plugin = plugin.lock().await;
                 // A script is given a message on its way out, never a request.

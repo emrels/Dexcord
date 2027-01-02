@@ -79,7 +79,7 @@ impl PluginInstance {
 
     /// Whether it takes events: a stopped plugin takes no more, one that waits
     /// none for now.
-    fn takes_events(&self) -> bool {
+    pub(super) fn takes_events(&self) -> bool {
         self.failures < MAX_FAILURES && !self.stopped && !self.waits()
     }
 
