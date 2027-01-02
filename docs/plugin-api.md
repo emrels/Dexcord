@@ -39,6 +39,7 @@ dexcli plugin new my-plugin       # a folder with a manifest and a working main.
 dexcli plugin new --typescript my-plugin
 dexcli plugin check my-plugin     # manifest, files, permissions, and whether it starts
 dexcli plugin install my-plugin   # a running proxy loads it within seconds
+dexcli plugin dev my-plugin       # while you write it: every save that starts is installed
 ```
 
 With a build from source, build the engine once first (**Running one**, below). The folder also gets `dexcord.d.ts` and `jsconfig.json`, with which an editor such as VS Code checks `main.js` against the API as you type; `tsc -p my-plugin/jsconfig.json` does the same. Its button shows in the title bar once Discord runs under `dexcli launch`. `install` asks you to accept what it needs, copies only [the files a plugin is made of](#files-of-a-plugin), and refuses a plugin that is installed: after a change run `dexcli plugin update my-plugin` ([Updating](#updating)), or edit the installed copy under `plugins/` in the data directory, which the proxy reloads.

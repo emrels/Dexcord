@@ -28,6 +28,14 @@ pub fn plugin_stamp(data_dir: &Path) -> Stamp {
     stamp
 }
 
+/// The files of one plugin's folder, as its author has them right now.
+pub(crate) fn folder_stamp(folder: &Path) -> Stamp {
+    let mut stamp = Stamp::new();
+    visit(folder, PLUGINS - 1, &mut stamp);
+    stamp.sort();
+    stamp
+}
+
 fn visit(dir: &Path, depth: usize, stamp: &mut Stamp) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let Ok(metadata) = entry.metadata() else {

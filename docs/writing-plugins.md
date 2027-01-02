@@ -132,8 +132,22 @@ knows of the plugin with `dexcli plugin info word-swap`. A word such as `:tm:`
 would not work: Discord turns an emoji's name into the emoji before the plugin
 sees it.
 
-After changing the code, raise `version` and update the installed copy; a
-running Dexcord loads it within seconds:
+While you work on a plugin, `plugin dev` saves you the round:
+
+```powershell
+dexcli plugin dev word-swap
+```
+
+It installs the plugin if it is not there (asking the same questions), then
+watches the folder. Each save is checked as `plugin check` does it: a script
+that starts replaces the installed copy, which a running Dexcord loads within
+seconds, and one that does not is told apart and changes nothing. A save that
+asks for more permissions asks you first; a new optional one stays off until
+`plugin accept`. `Ctrl+C` stops watching; the plugin
+stays installed. It follows only the folder the plugin was installed from.
+
+To hand a new version to a copy installed the ordinary way, raise `version`
+and update it:
 
 ```powershell
 dexcli plugin update word-swap

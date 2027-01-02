@@ -4,7 +4,7 @@ use clap::Subcommand;
 use dexcli::{
     accept_plugin, check_plugin, download_client, file_hash, info_lines, matches_search,
     new_plugin, open_plugin_loader, pack_plugin, prepare_rollback, print_updates, replace_plugin,
-    set_aside_folder, state_word, uninstall_plugin, PendingUpdate, Source,
+    set_aside_folder, state_word, uninstall_plugin, PendingUpdate, PluginDev, Source,
 };
 use dexcore::{DexError, DexResult};
 use dexplugin::loader::PluginLoader;
@@ -68,6 +68,10 @@ pub(crate) enum PluginCommands {
     /// Check a plugin's folder: its manifest, files and permissions, and, for
     /// a script, that it starts. Nothing is installed
     Check { folder: PathBuf },
+
+    /// Keep a plugin installed from the folder you write it in: each save is
+    /// checked and, if it starts, installed. Ctrl+C stops
+    Dev { folder: PathBuf },
 
     /// Write a plugin's folder to a .zip to share
     Pack {
@@ -136,6 +140,11 @@ pub(crate) async fn run(command: PluginCommands) -> DexResult<()> {
             check(&folder).await;
             Ok(())
         }
+        PluginCommands::Dev { folder } => {
+            let dev = PluginDev::new(&dexcore::data_dir(), &folder)?;
+            let mut answers = std::io::stdin().lock();
+            dev.watch(&mut answers, &mut std::io::stdout()).await
+        }
         PluginCommands::Keygen { file } => {
             let fingerprint = package::generate_key(&file)?;
             println!("Wrote a signing key to {}", file.display());
@@ -182,6 +191,7 @@ async fn installed(command: PluginCommands) -> DexResult<()> {
     match command {
         PluginCommands::New { .. }
         | PluginCommands::Check { .. }
+        | PluginCommands::Dev { .. }
         | PluginCommands::Keygen { .. }
         | PluginCommands::Pack { .. } => {}
         PluginCommands::List { search } => {
