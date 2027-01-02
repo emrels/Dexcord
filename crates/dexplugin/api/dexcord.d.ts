@@ -47,7 +47,7 @@
 // | `messages`      | Both of the next two                                     |
 // | `messages.read` | Read all your messages, direct ones too                  |
 // | `messages.keep` | Keep deleted messages on screen; with `messages.read`    |
-// | `view.messages` | Read your messages and change how others' look to you. They  |
+// | `view.messages` | Read your messages and change how they look to you. They    |
 // |                 | can seem to say what was never said                      |
 // | `block`         | Stop Discord from showing others that you are typing,    |
 // |                 | and from uploading usage statistics                      |
@@ -432,10 +432,10 @@ export interface Events {
   /** Someone left or was removed. Permission: `directory`. */
   guildMemberRemove: MemberNotice;
   /**
-   * Discord is about to be given a message of someone else: one that arrives or
-   * changes, or one a channel's history is loaded with (also where another
-   * message quotes it). Change how it looks here; only what this Discord shows
-   * changes, and the user's own messages are never asked about.
+   * Discord is about to be given a message, the user's own included: one that
+   * arrives or changes, or one a channel's history is loaded with (also where
+   * another message quotes it). Change how it looks here; only what this
+   * Discord shows changes.
    * Permission: `view.messages`.
    */
   messageView: MessageView;
@@ -564,6 +564,10 @@ export interface PresenceControl {
  * One message before Discord shows it. Changes count until the handler returns;
  * one that throws changes nothing. Each handler, and each plugin after this one,
  * sees what the ones before made of it.
+ *
+ * The user can edit their own changed message: the edit box shows the changed
+ * text, and on saving the original is put back wherever they left it as it
+ * was.
  *
  * What Discord already shows stays as it is until it loads the message again,
  * also after the plugin is switched off. While a plugin is over its share of
@@ -812,8 +816,8 @@ export interface Storage {
 
 /**
  * Never pass message content or anything personal. What a plugin with
- * `messages.read`, `outgoing`, `activity.read` or `directory` logs is
- * thrown away for now.
+ * `messages.read`, `view.messages`, `outgoing`, `activity.read` or
+ * `directory` logs is thrown away for now.
  */
 export interface Log {
   info(text: string): void;

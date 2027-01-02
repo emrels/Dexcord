@@ -1,6 +1,8 @@
 //! Plugin proxy interceptor that bridges proxy hooks to script plugins.
 
 mod directory;
+mod merge;
+mod originals;
 mod presence;
 mod timers;
 mod traffic;
@@ -43,8 +45,8 @@ pub struct PluginProxyInterceptor {
     directory_asked: AtomicBool,
     /// The messages lately given to the client, while a plugin may read them.
     history: SharedHistory,
-    /// What of messages is as the user's own, and so left alone by plugins.
-    own: view::OwnUser,
+    /// What messages the client shows otherwise really say.
+    originals: originals::Originals,
 }
 
 /// One running plugin.
@@ -104,7 +106,7 @@ impl PluginProxyInterceptor {
             directory_wanted: AtomicBool::new(false),
             directory_asked: AtomicBool::new(false),
             history: SharedHistory::default(),
-            own: view::OwnUser::default(),
+            originals: originals::Originals::default(),
         }
     }
 
@@ -134,9 +136,6 @@ impl PluginProxyInterceptor {
         if slot.asks_directory {
             *self.directory_wanted.get_mut() = true;
         }
-        if slot.views_messages {
-            self.own.want(true);
-        }
         if slot.reads_messages && instance_hears_past {
             self.history.set_wanted(true);
         }
@@ -157,8 +156,6 @@ impl PluginProxyInterceptor {
         let removed = plugins.len() < len_before;
         let wanted = plugins.iter().any(|slot| slot.asks_directory);
         let reading = plugins.iter().any(|slot| slot.reads_messages);
-        self.own
-            .want(plugins.iter().any(|slot| slot.views_messages));
         self.want_directory(wanted);
         self.history.set_wanted(reading);
         removed
@@ -311,7 +308,6 @@ impl PluginProxyInterceptor {
         }
 
         self.want_directory(next.iter().any(|slot| slot.asks_directory));
-        self.own.want(next.iter().any(|slot| slot.views_messages));
         let past = hears_past_messages(&next).await;
         self.history.set_wanted(past);
         *self.plugins.write().await = next;

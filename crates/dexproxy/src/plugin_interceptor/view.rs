@@ -1,92 +1,18 @@
-//! How the messages given to the client are to look, as plugins have it.
+//! How the messages given to the client are to look, as plugins have it. What
+//! they really say is remembered, for when one is edited: see [`originals`].
 //!
-//! The user's own messages are left as they are. Discord starts an edit from
-//! what it shows, and sends back what it shows of the files and flags, so a
-//! change made to one of them would reach the server.
+//! [`originals`]: super::originals
 
 use super::PluginProxyInterceptor;
+use crate::intercept::RestRequest;
 use dexplugin::runtime::ViewChanges;
 use serde_json::Value;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
 use tracing::error;
-
-/// Who is signed in, which the server says as a session begins.
-#[derive(Default)]
-pub(super) struct OwnUser {
-    id: Mutex<Option<String>>,
-    /// Whether a running plugin may change how messages look.
-    wanted: AtomicBool,
-    /// Whether a resumed session was refused to be told who is signed in.
-    asked: AtomicBool,
-}
-
-impl OwnUser {
-    pub(super) fn want(&self, wanted: bool) {
-        self.wanted.store(wanted, Ordering::SeqCst);
-    }
-
-    /// A session is being signed in: who it is for is not known yet.
-    pub(super) fn signing_in(&self) {
-        *self.lock() = None;
-        self.asked.store(false, Ordering::SeqCst);
-    }
-
-    /// Take who is signed in from `text`, a message of the server, if it says.
-    pub(super) fn note(&self, text: &str) {
-        #[derive(serde::Deserialize)]
-        struct Frame {
-            t: Option<String>,
-            d: Option<Data>,
-        }
-        #[derive(serde::Deserialize)]
-        struct Data {
-            user: Option<User>,
-        }
-        #[derive(serde::Deserialize)]
-        struct User {
-            id: String,
-        }
-        if !text.contains("\"READY\"") {
-            return;
-        }
-        let Ok(frame) = serde_json::from_str::<Frame>(text) else {
-            return;
-        };
-        if frame.t.as_deref() != Some("READY") {
-            return;
-        }
-        if let Some(user) = frame.d.and_then(|data| data.user) {
-            *self.lock() = Some(user.id);
-        }
-    }
-
-    /// Whether a plugin needs to know who is signed in and does not: true once
-    /// for each sign-in.
-    pub(super) fn take_sign_in_request(&self) -> bool {
-        self.wanted.load(Ordering::SeqCst)
-            && self.lock().is_none()
-            && !self.asked.swap(true, Ordering::SeqCst)
-    }
-
-    /// Who is signed in, while a plugin may change how messages look.
-    fn watched(&self) -> Option<String> {
-        if !self.wanted.load(Ordering::SeqCst) {
-            return None;
-        }
-        self.lock().clone()
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<String>> {
-        self.id.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
 
 /// What plugins made of one message.
 #[derive(Clone, Copy, PartialEq)]
 enum Fate {
-    Same,
-    Changed,
+    Kept,
     Hidden,
 }
 
@@ -97,25 +23,37 @@ pub(super) enum Shown {
     Nothing,
 }
 
-/// Whether plugins may be asked about `message`: one with an author who is not
-/// the user.
-fn anothers(message: &Value, own: &str) -> bool {
-    message["id"].is_string() && message["author"]["id"].as_str().is_some_and(|id| id != own)
+/// Whether plugins may be asked about `message`: a whole one. An update of a
+/// part of it, such as its previews, names no author or no text.
+fn whole(message: &Value) -> bool {
+    message["id"].is_string()
+        && message["author"]["id"].is_string()
+        && message["content"].is_string()
 }
 
-/// The message `message` quotes, if it is someone else's.
-fn quoted<'a>(message: &'a mut Value, own: &str) -> Option<&'a mut Value> {
+/// The message `message` quotes, if it comes whole.
+fn quoted(message: &mut Value) -> Option<&mut Value> {
     let quoted = message.get_mut("referenced_message")?;
-    anothers(quoted, own).then_some(quoted)
+    whole(quoted).then_some(quoted)
 }
 
 impl PluginProxyInterceptor {
+    /// Whether messages are to be looked at: a plugin may change them, or the
+    /// client shows changed ones and may now be given them as they are.
+    async fn views(&self) -> bool {
+        !self.originals.is_empty()
+            || self
+                .plugins
+                .read()
+                .await
+                .iter()
+                .any(|slot| slot.views_messages)
+    }
+
     /// A frame of a new or changed message as plugins have it shown.
     pub(super) async fn view_frame(&self, text: &str) -> Shown {
-        let Some(own) = self.own.watched() else {
-            return Shown::AsItIs;
-        };
-        if !text.contains("MESSAGE_CREATE") && !text.contains("MESSAGE_UPDATE") {
+        let about = text.contains("MESSAGE_CREATE") || text.contains("MESSAGE_UPDATE");
+        if !about || !self.views().await {
             return Shown::AsItIs;
         }
         let Ok(mut frame) = serde_json::from_str::<Value>(text) else {
@@ -129,84 +67,117 @@ impl PluginProxyInterceptor {
         let Some(data) = frame.get_mut("d") else {
             return Shown::AsItIs;
         };
-
-        let mut changed = false;
-        if let Some(quoted) = quoted(data, &own) {
-            let fates = self.view(&mut [quoted]).await;
-            if fates.first() == Some(&Fate::Hidden) {
-                ViewChanges::blank(quoted);
-            }
-            changed = fates.iter().any(|fate| *fate != Fate::Same);
-        }
-        if anothers(data, &own) {
-            match self.view(&mut [data]).await.first() {
-                // The client never had a new one; one it has is left empty.
-                Some(Fate::Hidden) if created => return Shown::Nothing,
-                Some(Fate::Hidden) => {
-                    ViewChanges::blank(data);
-                    changed = true;
+        let sent = data.clone();
+        self.view_quote(data).await;
+        if whole(data) {
+            let fate = self.view(&mut [data]).await;
+            if fate.first() == Some(&Fate::Hidden) {
+                // One this client sent, or may already have, is left empty.
+                if created && !self.originals.sent_here(data) {
+                    return Shown::Nothing;
                 }
-                Some(Fate::Changed) => changed = true,
-                _ => {}
+                ViewChanges::blank(data);
+            }
+            if !self.originals.record(&sent, data, true) {
+                *data = sent.clone();
             }
         }
-        if changed {
-            Shown::Instead(frame.to_string())
-        } else {
+        if *data == sent {
             Shown::AsItIs
+        } else {
+            Shown::Instead(frame.to_string())
         }
     }
 
-    /// A channel's history as plugins have it shown; `None` where unchanged.
-    pub(super) async fn view_history(&self, body: &[u8]) -> Option<Vec<u8>> {
-        let own = self.own.watched()?;
-        let mut page: Vec<Value> = serde_json::from_slice(body).ok()?;
+    /// The answer to sending or editing a message, which the client shows.
+    pub(super) async fn view_answer(&self, body: &[u8]) -> Option<Vec<u8>> {
+        if !self.views().await {
+            return None;
+        }
+        let mut data: Value = serde_json::from_slice(body).ok()?;
+        let sent = data.clone();
+        self.view_quote(&mut data).await;
+        if whole(&data) {
+            if self.view(&mut [&mut data]).await.first() == Some(&Fate::Hidden) {
+                ViewChanges::blank(&mut data);
+            }
+            if !self.originals.record(&sent, &data, true) {
+                data = sent.clone();
+            }
+        }
+        (data != sent).then(|| data.to_string().into_bytes())
+    }
 
-        let mut quotes: Vec<&mut Value> = (page.iter_mut())
-            .filter_map(|message| quoted(message, &own))
-            .collect();
-        let mut changed = false;
-        for (fate, quote) in (self.view(&mut quotes).await.into_iter()).zip(quotes) {
+    /// A channel's history as plugins have it shown; `None` where unchanged.
+    pub(super) async fn view_history(&self, req: &RestRequest, body: &[u8]) -> Option<Vec<u8>> {
+        if !self.views().await {
+            return None;
+        }
+        let mut page: Vec<Value> = serde_json::from_slice(body).ok()?;
+        let sent = page.clone();
+
+        let mut quotes: Vec<&mut Value> = page.iter_mut().filter_map(quoted).collect();
+        let fates = self.view(&mut quotes).await;
+        for (quote, fate) in quotes.into_iter().zip(fates) {
             if fate == Fate::Hidden {
                 ViewChanges::blank(quote);
             }
-            changed |= fate != Fate::Same;
+        }
+        for (message, was) in page.iter().zip(&sent) {
+            let (quote, was) = (&message["referenced_message"], &was["referenced_message"]);
+            if quote != was {
+                self.originals.record(was, quote, false);
+            }
         }
 
-        let mut others: Vec<&mut Value> = (page.iter_mut())
-            .filter(|message| anothers(message, &own))
-            .collect();
-        let fates = self.view(&mut others).await;
-        changed |= fates.iter().any(|fate| *fate != Fate::Same);
-        if !changed {
-            return None;
-        }
-
-        let hidden: Vec<Value> = (others.iter().zip(&fates))
-            .filter(|(_, fate)| **fate == Fate::Hidden)
+        let mut asked: Vec<&mut Value> = page.iter_mut().filter(|message| whole(message)).collect();
+        let fates = self.view(&mut asked).await;
+        let hidden: Vec<Value> = (asked.iter().zip(fates))
+            .filter(|(_, fate)| *fate == Fate::Hidden)
             .map(|(message, _)| message["id"].clone())
             .collect();
         // The client asks for what is older than the oldest it was given, so
         // that one stays, with nothing in it.
         let number = |message: &Value| message["id"].as_str()?.parse::<u64>().ok();
         let oldest = page.iter().filter_map(number).min();
-        page.retain_mut(|message| {
-            if !hidden.contains(&message["id"]) {
-                return true;
-            }
-            let stays = number(message) == oldest;
-            if stays {
+        for message in &mut page {
+            if hidden.contains(&message["id"]) && number(message) == oldest {
                 ViewChanges::blank(message);
             }
-            stays
-        });
+        }
+        for (message, was) in page.iter_mut().zip(&sent) {
+            let taken_out = hidden.contains(&message["id"]) && number(message) != oldest;
+            if !taken_out && whole(was) && !self.originals.record(was, message, true) {
+                *message = was.clone();
+            }
+        }
+        page.retain(|message| !hidden.contains(&message["id"]) || number(message) == oldest);
+
+        if page == sent {
+            return None;
+        }
+        tracing::debug!(uri = %req.uri.split('?').next().unwrap_or_default(), "History shown otherwise");
         serde_json::to_vec(&page).ok()
+    }
+
+    /// Have the message `data` quotes shown as plugins have it.
+    async fn view_quote(&self, data: &mut Value) {
+        let Some(quote) = quoted(data) else {
+            return;
+        };
+        let was = quote.clone();
+        if self.view(&mut [quote]).await.first() == Some(&Fate::Hidden) {
+            ViewChanges::blank(quote);
+        }
+        if !self.originals.record(&was, quote, false) {
+            *quote = was;
+        }
     }
 
     /// Ask the plugins how `messages` are to look, each seeing what the ones
     /// before it made of them, and make the changes.
     async fn view(&self, messages: &mut [&mut Value]) -> Vec<Fate> {
-        let mut fates = vec![Fate::Same; messages.len()];
+        let mut fates = vec![Fate::Kept; messages.len()];
         if messages.is_empty() {
             return fates;
         }
@@ -233,17 +204,10 @@ impl PluginProxyInterceptor {
                 }
             };
             for (at, answer) in asked.into_iter().zip(answers) {
-                let Some(changes) = answer else {
-                    continue;
-                };
-                if changes.hide {
-                    fates[at] = Fate::Hidden;
-                } else {
-                    let before = messages[at].clone();
-                    changes.apply(messages[at]);
-                    if *messages[at] != before {
-                        fates[at] = Fate::Changed;
-                    }
+                match answer {
+                    Some(changes) if changes.hide => fates[at] = Fate::Hidden,
+                    Some(changes) => changes.apply(messages[at]),
+                    None => {}
                 }
             }
         }

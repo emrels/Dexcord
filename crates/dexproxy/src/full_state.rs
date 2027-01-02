@@ -28,9 +28,6 @@ pub(crate) async fn outbound(msg: Message, interceptor: &dyn ProxyInterceptor) -
     if !matches!(op, Some(IDENTIFY | RESUME)) {
         return Outbound::Send(msg);
     }
-    if op == Some(RESUME) && interceptor.take_sign_in_request() {
-        return Outbound::Answer(INVALID_SESSION);
-    }
     let state = interceptor.full_state().await;
     match (op, state) {
         (_, FullState::NotWanted) => Outbound::Send(msg),

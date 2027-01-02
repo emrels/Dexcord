@@ -156,14 +156,14 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 | `messages.read` | Read all your messages, direct ones too |
 | `messages.keep` | Keep deleted messages on screen, together with `messages.read` |
 | `messages` | Both of the two above |
-| `view.messages` | Read your messages and change how others' look to you (never your own) |
+| `view.messages` | Read your messages and change how they look to you, your own included |
 | `block` | Stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `outgoing` | Read, change or stop messages before you send them |
 | `presence` | Read and change the status and activities others see |
 | `storage` | Keep data on your computer |
 
 > [!IMPORTANT]
-> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. A `view.messages` plugin can make others seem to say what they never said. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages; with `presence` instead, it could show them to others.
+> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. A `view.messages` plugin can make anyone, you included, seem to say what was never said. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages; with `presence` instead, it could show them to others.
 
 [`plugins/dexcord-keep-deleted`](plugins/dexcord-keep-deleted) is an example to read. Plugins are always readable script files: compiled ones, Wasm built from Rust or any other language, are not loaded.
 

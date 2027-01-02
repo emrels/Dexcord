@@ -73,7 +73,7 @@ pub const PERMISSIONS: &[Entry] = &[
         permission: Permission::ViewMessages,
         name: "view.messages",
         risk: RiskLevel::Critical,
-        tells: "read your messages and change how others' look to you, so they can seem to say what was never said",
+        tells: "read your messages and change how they look to you, so they can seem to say what was never said",
         capability: Some(Capability::Gateway),
     },
     Entry {

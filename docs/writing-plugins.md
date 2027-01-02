@@ -159,7 +159,7 @@ dexcli plugin update word-swap
   the start.
 - A running Dexcord writes why a plugin failed to start to the window
   `dexcli launch` runs in.
-- What a plugin that holds `outgoing`, `messages.read`, `activity.read` or `directory` logs is thrown away,
+- What a plugin that holds `outgoing`, `messages.read`, `view.messages`, `activity.read` or `directory` logs is thrown away,
   errors thrown in its handlers included, as it could hold someone's message.
   So a mistake in the handler of `word-swap` shows only as a message that goes
   out unchanged. Try such logic in a plugin without the permission, or show it

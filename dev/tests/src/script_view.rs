@@ -1,5 +1,6 @@
-//! What a plugin makes of how messages look. The `script_` tests need the
-//! built engine (`dev/build-js.ps1`):
+//! What a plugin makes of how messages look, and what is saved when such a
+//! message is edited. The `script_` tests need the built engine
+//! (`dev/build-js.ps1`):
 //! `DEXCORD_JS_ENGINE=<path> cargo test -- --ignored script_`
 
 use crate::script_plugins::manifest;
@@ -7,19 +8,19 @@ use dexplugin::permission::{sees_messages, Permission};
 use dexplugin::LoadedPlugin;
 use dexproxy::{
     GatewayDirection, GatewayMessage, InterceptAction, PluginProxyInterceptor, ProxyInterceptor,
-    RestRequest, RestResponse, RestResponseAction,
+    RestRequest, RestRequestAction, RestResponse, RestResponseAction,
 };
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message;
 
-const OWN: &str = "100";
+const HIDDEN: &str = "*Hidden by a plugin*";
 
-fn message(id: &str, author: &str, content: &str) -> Value {
+fn message(id: &str, content: &str) -> Value {
     json!({
         "id": id,
         "channel_id": "1",
         "content": content,
-        "author": { "id": author, "username": "ada" },
+        "author": { "id": "2", "username": "ada" },
         "attachments": [
             { "id": "a", "filename": "one.png", "flags": 0 },
             { "id": "b", "filename": "SPOILER_two.png" },
@@ -32,25 +33,25 @@ fn frame(kind: &str, data: Value) -> String {
     json!({ "op": 0, "t": kind, "s": 1, "d": data }).to_string()
 }
 
-fn ready() -> String {
-    frame("READY", json!({ "user": { "id": OWN } }))
-}
-
 /// Does to a message what its content asks for.
 const ASKED: &str = r#"export default (dx) => {
     dx.on("messageView", (view) => {
-        if (view.content.includes("boom")) {
+        const asked = view.content;
+        if (asked.includes("boom")) {
             view.content = "never shown";
             throw new Error("no");
         }
-        if (view.content.includes("hide me")) view.hide();
-        if (view.content.includes("quiet")) view.hideEmbeds();
-        if (view.content.includes("shout")) view.content = view.content.toUpperCase();
-        if (view.content.includes("files")) {
+        if (asked.includes("hide me")) view.hide();
+        if (asked.includes("quiet")) view.hideEmbeds();
+        if (asked.includes("shout")) view.content = asked.toUpperCase();
+        if (asked.includes("wrap")) view.content = `||${asked}||`;
+        if (asked.includes("tag")) view.content = `${asked} [seen]`;
+        if (asked.includes("colour")) view.content = asked.replace("colour", "color");
+        if (asked.includes("files")) {
             view.attachments[0].spoiler = true;
             view.attachments[1].spoiler = false;
         }
-        if (view.content.includes("drop")) view.attachments[0].hide();
+        if (asked.includes("drop")) view.attachments[0].hide();
     });
 };"#;
 
@@ -65,17 +66,14 @@ fn plugin(permissions: &str, code: &str) -> LoadedPlugin {
     }
 }
 
-async fn running(code: &str) -> PluginProxyInterceptor {
-    let plugin = plugin(r#""view.messages""#, code);
-    PluginProxyInterceptor::from_plugins(vec![(plugin, Default::default())])
+async fn running_with(permissions: &str, code: &str) -> PluginProxyInterceptor {
+    PluginProxyInterceptor::from_plugins(vec![(plugin(permissions, code), Default::default())])
         .await
         .unwrap()
 }
 
-async fn signed_in(code: &str) -> PluginProxyInterceptor {
-    let running = running(code).await;
-    from_server(&running, ready()).await;
-    running
+async fn running() -> PluginProxyInterceptor {
+    running_with(r#""view.messages""#, ASKED).await
 }
 
 /// What the client is given for `frame`; `None` for nothing.
@@ -93,23 +91,48 @@ async fn from_server(running: &PluginProxyInterceptor, frame: String) -> Option<
     }
 }
 
-async fn history(running: &PluginProxyInterceptor, page: Value) -> Value {
-    let request = RestRequest {
-        method: "GET".to_string(),
-        uri: "/api/v9/channels/1/messages?limit=50".to_string(),
+/// What the client is given as the message of a new or changed one.
+async fn shown(running: &PluginProxyInterceptor, kind: &str, data: Value) -> Value {
+    from_server(running, frame(kind, data)).await.unwrap()["d"].take()
+}
+
+fn request(method: &str, uri: &str, body: Vec<u8>) -> RestRequest {
+    RestRequest {
+        method: method.to_string(),
+        uri: uri.to_string(),
         host: "discord.com".to_string(),
         headers: Default::default(),
-        body: Vec::new(),
-    };
+        body,
+    }
+}
+
+async fn answered(running: &PluginProxyInterceptor, asked: RestRequest, body: Value) -> Value {
     let answer = RestResponse {
         status: 200,
         reason: "OK".to_string(),
         headers: Default::default(),
-        body: page.to_string().into_bytes(),
+        body: body.to_string().into_bytes(),
     };
-    match running.on_rest_response(&request, answer).await {
+    match running.on_rest_response(&asked, answer).await {
         RestResponseAction::Modify(changed) => serde_json::from_slice(&changed.body).unwrap(),
-        _ => page,
+        _ => body,
+    }
+}
+
+async fn history(running: &PluginProxyInterceptor, page: Value) -> Value {
+    let uri = "/api/v9/channels/1/messages?limit=50";
+    answered(running, request("GET", uri, Vec::new()), page).await
+}
+
+/// What the server is sent when the client saves an edit of `id`; `None` where
+/// the edit is stopped.
+async fn saved(running: &PluginProxyInterceptor, id: &str, body: Value) -> Option<Value> {
+    let uri = format!("/api/v9/channels/1/messages/{id}");
+    let asked = request("PATCH", &uri, body.to_string().into_bytes());
+    match running.on_rest_request(asked).await {
+        RestRequestAction::Modify(sent) => Some(serde_json::from_slice(&sent.body).unwrap()),
+        RestRequestAction::Pass => Some(body),
+        _ => None,
     }
 }
 
@@ -126,123 +149,172 @@ async fn script_view_needs_its_permission() {
     assert!(running.plugin_names().is_empty());
 }
 
-async fn running_with(permissions: &str, code: &str) -> PluginProxyInterceptor {
-    PluginProxyInterceptor::from_plugins(vec![(plugin(permissions, code), Default::default())])
-        .await
-        .unwrap()
-}
-
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
-async fn script_changes_how_others_messages_arrive() {
-    let running = signed_in(ASKED).await;
-    let shown = from_server(
-        &running,
-        frame("MESSAGE_CREATE", message("5", "2", "shout quiet")),
-    )
-    .await
-    .unwrap();
-    assert_eq!(shown["d"]["content"], "SHOUT QUIET");
-    assert_eq!(shown["d"]["embeds"], json!([]));
-    assert_eq!(shown["s"], 1);
+async fn script_changes_how_messages_arrive() {
+    let running = running().await;
+    let frame_sent = frame("MESSAGE_CREATE", message("5", "shout quiet"));
+    let given = from_server(&running, frame_sent).await.unwrap();
+    assert_eq!(given["d"]["content"], "SHOUT QUIET");
+    assert_eq!(given["d"]["embeds"], json!([]));
+    assert_eq!(given["s"], 1);
 
-    let shown = from_server(
-        &running,
-        frame("MESSAGE_UPDATE", message("5", "2", "files")),
-    )
-    .await
-    .unwrap();
-    let files = &shown["d"]["attachments"];
+    let given = shown(&running, "MESSAGE_UPDATE", message("5", "files")).await;
+    let files = &given["attachments"];
     assert_eq!(files[0]["filename"], "SPOILER_one.png");
     assert_eq!(files[0]["flags"], 8);
     assert_eq!(files[1]["filename"], "two.png");
     assert_eq!(files[1]["flags"], 0);
 
-    let shown = from_server(&running, frame("MESSAGE_CREATE", message("6", "2", "drop")))
-        .await
-        .unwrap();
-    assert_eq!(shown["d"]["attachments"].as_array().unwrap().len(), 1);
-    assert_eq!(shown["d"]["attachments"][0]["id"], "b");
+    let given = shown(&running, "MESSAGE_CREATE", message("6", "drop")).await;
+    assert_eq!(given["attachments"].as_array().unwrap().len(), 1);
+    assert_eq!(given["attachments"][0]["id"], "b");
+
+    // A quoted message is changed with the reply that quotes it.
+    let mut reply = message("7", "reply");
+    reply["referenced_message"] = message("5", "shout");
+    let given = shown(&running, "MESSAGE_CREATE", reply).await;
+    assert_eq!(given["referenced_message"]["content"], "SHOUT");
 }
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
-async fn script_view_leaves_own_messages_alone_so_an_edit_keeps_the_original() {
-    let running = signed_in(ASKED).await;
-    let own = message("5", OWN, "shout hide me drop");
-    for kind in ["MESSAGE_CREATE", "MESSAGE_UPDATE"] {
-        let shown = from_server(&running, frame(kind, own.clone())).await;
-        assert_eq!(shown.unwrap()["d"], own);
+async fn script_view_leaves_an_update_of_a_part_alone() {
+    let code = r#"export default (dx) => {
+        dx.on("messageView", (view) => { view.content = "x" + view.content; });
+    };"#;
+    let running = running_with(r#""view.messages""#, code).await;
+    let part = json!({ "id": "5", "channel_id": "1", "author": { "id": "2" }, "embeds": [] });
+    assert_eq!(shown(&running, "MESSAGE_UPDATE", part.clone()).await, part);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_view_edit_saves_the_original_where_the_user_changed_nothing() {
+    let running = running().await;
+    // What the message says, what the user saves, and what reaches the server.
+    let edits = [
+        ("shout hi there", "SHOUT HI THERE", "shout hi there"),
+        ("tag hi", "tag hi [seen]", "tag hi"),
+        ("tag hi", "tag hi [seen] more", "tag hi more"),
+        ("tag hi", "oh tag hi [seen]", "oh tag hi"),
+        ("wrap me", "||wrap me|| too", "wrap me too"),
+        ("shout hi there", "SHOUT HI THERE now", "shout hi there now"),
+        // Where the user changed what had been changed, theirs stands.
+        ("shout hi there", "SHOUT HI friend", "shout hi friend"),
+        ("my colour is red", "my color is blue", "my colour is blue"),
+        ("my colour is red", "my grey is red", "my grey is red"),
+        ("tag hi", "something else", "something else"),
+        // Put back by hand.
+        ("shout hi", "shout hi", "shout hi"),
+    ];
+    for (number, (original, typed, kept)) in edits.into_iter().enumerate() {
+        let id = (100 + number).to_string();
+        shown(&running, "MESSAGE_CREATE", message(&id, original)).await;
+        let sent = saved(&running, &id, json!({ "content": typed })).await;
+        assert_eq!(
+            sent.unwrap()["content"],
+            kept,
+            "{original} saved as {typed}"
+        );
     }
-    assert_eq!(history(&running, json!([own])).await, json!([own]));
-
-    // Quoted in someone's reply, it stays too.
-    let mut reply = message("7", "2", "shout");
-    reply["referenced_message"] = own.clone();
-    let shown = from_server(&running, frame("MESSAGE_CREATE", reply))
-        .await
-        .unwrap();
-    assert_eq!(shown["d"]["referenced_message"], own);
-    assert_eq!(shown["d"]["content"], "SHOUT");
+    // A message shown as it is goes as the user typed it.
+    let sent = saved(&running, "999", json!({ "content": "[seen]" })).await;
+    assert_eq!(sent.unwrap()["content"], "[seen]");
 }
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
-async fn script_view_changes_nothing_while_the_user_is_not_known() {
-    let running = running(ASKED).await;
-    let sent = message("5", "2", "shout");
-    let shown = from_server(&running, frame("MESSAGE_CREATE", sent.clone())).await;
-    assert_eq!(shown.unwrap()["d"], sent);
+async fn script_view_edit_keeps_the_files_that_were_not_shown() {
+    let running = running().await;
+    shown(&running, "MESSAGE_CREATE", message("5", "drop files")).await;
+    let typed = json!({ "attachments": [{ "id": "b", "filename": "two.png" }] });
+    let sent = saved(&running, "5", typed).await.unwrap();
+    assert_eq!(
+        sent["attachments"],
+        json!([{ "id": "b", "filename": "SPOILER_two.png" }, { "id": "a" }])
+    );
 
-    // A resumed session says nothing of the user: refused, once.
-    assert!(running.take_sign_in_request());
-    assert!(!running.take_sign_in_request());
-    from_server(&running, ready()).await;
-    assert!(!running.take_sign_in_request());
+    // What cannot be read might hold the shown text, so it is not saved.
+    let uri = "/api/v9/channels/1/messages/5";
+    let asked = request("PATCH", uri, b"--form".to_vec());
+    assert!(matches!(
+        running.on_rest_request(asked).await,
+        RestRequestAction::Respond(_)
+    ));
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_view_edit_is_undone_also_after_the_plugin_is_gone() {
+    let running = running().await;
+    shown(&running, "MESSAGE_CREATE", message("5", "shout")).await;
+    running.sync(Vec::new()).await.unwrap();
+    let sent = saved(&running, "5", json!({ "content": "SHOUT" })).await;
+    assert_eq!(sent.unwrap()["content"], "shout");
+
+    // Given as it is again, it is forgotten.
+    history(&running, json!([message("5", "shout")])).await;
+    let sent = saved(&running, "5", json!({ "content": "SHOUT" })).await;
+    assert_eq!(sent.unwrap()["content"], "SHOUT");
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_view_shows_the_answer_to_a_send_the_same_way() {
+    let running = running().await;
+    let uri = "/api/v9/channels/1/messages";
+    let send = |content: &str, mark: &str| {
+        let body = json!({ "content": content, "nonce": mark });
+        request("POST", uri, body.to_string().into_bytes())
+    };
+    running.on_rest_request(send("hide me", "42")).await;
+    let mut own = message("5", "hide me");
+    own["nonce"] = json!("42");
+    // The client shows it already: it is emptied, not left out.
+    let given = shown(&running, "MESSAGE_CREATE", own).await;
+    assert_eq!(given["content"], HIDDEN);
+
+    let given = answered(&running, send("shout", "43"), message("6", "shout")).await;
+    assert_eq!(given["content"], "SHOUT");
+    let sent = saved(&running, "6", json!({ "content": "SHOUT" })).await;
+    assert_eq!(sent.unwrap()["content"], "shout");
 }
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_hides_messages() {
-    let running = signed_in(ASKED).await;
-    let created = frame("MESSAGE_CREATE", message("5", "2", "hide me"));
+    let running = running().await;
+    let created = frame("MESSAGE_CREATE", message("5", "hide me"));
     assert_eq!(from_server(&running, created).await, None);
 
     // One the client may already have is left with nothing in it.
-    let updated = frame("MESSAGE_UPDATE", message("5", "2", "hide me"));
-    let shown = from_server(&running, updated).await.unwrap();
-    assert_eq!(shown["d"]["content"], "*Hidden by a plugin*");
-    assert_eq!(shown["d"]["attachments"], json!([]));
-    assert_eq!(shown["d"]["embeds"], json!([]));
+    let given = shown(&running, "MESSAGE_UPDATE", message("5", "hide me")).await;
+    assert_eq!(given["content"], HIDDEN);
+    assert_eq!(given["attachments"], json!([]));
+    assert_eq!(given["embeds"], json!([]));
 
-    let mut reply = message("30", "2", "reply");
-    reply["referenced_message"] = message("10", "2", "hide me");
-    let page = json!([
-        reply,
-        message("20", "2", "hide me"),
-        message("10", "2", "hide me"),
-    ]);
-    let shown = history(&running, page).await;
+    let mut reply = message("30", "reply");
+    reply["referenced_message"] = message("10", "hide me");
+    let page = json!([reply, message("20", "hide me"), message("10", "hide me")]);
+    let given = history(&running, page).await;
     // The oldest stays, emptied: the client asks for what is older than it.
-    let ids: Vec<&str> = (shown.as_array().unwrap().iter())
+    let ids: Vec<&str> = (given.as_array().unwrap().iter())
         .map(|message| message["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["30", "10"]);
-    assert_eq!(shown[1]["content"], "*Hidden by a plugin*");
-    assert_eq!(
-        shown[0]["referenced_message"]["content"],
-        "*Hidden by a plugin*"
-    );
+    assert_eq!(given[1]["content"], HIDDEN);
+    assert_eq!(given[0]["referenced_message"]["content"], HIDDEN);
 }
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_view_handler_that_throws_changes_nothing() {
-    let running = signed_in(ASKED).await;
-    let page = json!([message("6", "2", "boom"), message("5", "2", "shout")]);
-    let shown = history(&running, page.clone()).await;
-    assert_eq!(shown[0], page[0]);
-    assert_eq!(shown[1]["content"], "SHOUT");
+    let running = running().await;
+    let page = json!([message("6", "boom"), message("5", "shout")]);
+    let given = history(&running, page.clone()).await;
+    assert_eq!(given[0], page[0]);
+    assert_eq!(given[1]["content"], "SHOUT");
 }
 
 #[tokio::test]
@@ -253,9 +325,8 @@ async fn script_view_is_of_what_is_shown_and_not_of_what_plugins_are_told() {
         dx.on("messageDelete", (e) => { if (e.message?.content === "as sent") e.keep(); });
     };"#;
     let running = running_with(r#""view.messages", "messages""#, code).await;
-    from_server(&running, ready()).await;
-    let shown = history(&running, json!([message("5", "2", "as sent")])).await;
-    assert_eq!(shown[0]["content"], "changed");
+    let given = history(&running, json!([message("5", "as sent")])).await;
+    assert_eq!(given[0]["content"], "changed");
     let delete = frame("MESSAGE_DELETE", json!({ "id": "5", "channel_id": "1" }));
     assert_eq!(from_server(&running, delete).await, None);
 }
