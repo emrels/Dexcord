@@ -98,7 +98,8 @@ fn run<'js>(
     let send_presence: Function = ctx.eval(include_str!("presence.js"))?;
     let view_messages: Function = ctx.eval(include_str!("view.js"))?;
     let view_names: Function = ctx.eval(include_str!("names.js"))?;
-    let parts: Object = prepare.call((ask, send_message, send_presence, view_messages, view_names))?;
+    let parts: Object =
+        prepare.call((ask, send_message, send_presence, view_messages, view_names))?;
 
     let (module, evaluated) = Module::declare(ctx.clone(), main, source)?.eval()?;
     evaluated.finish::<()>()?;
