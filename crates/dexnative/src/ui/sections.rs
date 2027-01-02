@@ -2,6 +2,7 @@
 //! grows into a bar across all three, and the panel stretches down to hold
 //! what belongs under it.
 
+use super::brush::BRUSH;
 use super::layout::{BAR, GAP, INSET, TILE};
 use super::menu::{Menu, TURN};
 use super::palette::smooth;
@@ -18,10 +19,9 @@ const RISE: f32 = 0.14;
 /// Size of a tile's icon, on the tile and on the bar.
 const ICON: f32 = 26.0;
 const BAR_ICON: f32 = 22.0;
-/// Glyphs of Segoe MDL2 Assets.
-const PUZZLE: &str = "\u{ea86}";
-const BRUSH: &str = "\u{e771}";
-const GEAR: &str = "\u{e713}";
+/// Glyphs of Segoe MDL2 Assets; the brush is drawn by Dexcord.
+const PUZZLE: char = '\u{ea86}';
+const GEAR: char = '\u{e713}';
 const CHEVRON_UP: &str = "\u{e70e}";
 
 /// One of the three parts of the menu.
@@ -45,7 +45,7 @@ impl Section {
         }
     }
 
-    fn icon(self) -> &'static str {
+    fn icon(self) -> char {
         match self {
             Self::Plugins => PUZZLE,
             Self::Themes => BRUSH,
@@ -156,7 +156,7 @@ impl Menu {
             tile.y + (tile.h + ICON) / 2.0 - 2.0 * lift,
         );
         let color = self.tones.text.fade(alpha);
-        text.draw(section.icon(), at, ICON, tile.w, color, out);
+        text.draw(&section.icon().to_string(), at, ICON, tile.w, color, out);
     }
 
     /// The tile of the open part, `morph` of the way to lying across the top.
@@ -198,7 +198,8 @@ impl Menu {
                 bar.y + (bar.h + BAR_ICON) / 2.0,
             ),
         );
-        text.draw(section.icon(), icon, size, bar.w, color, out);
+        let glyph = section.icon().to_string();
+        text.draw(&glyph, icon, size, bar.w, color, out);
 
         let late = come * smooth(0.7, 1.0, open);
         let named = self.tones.text.fade(late);

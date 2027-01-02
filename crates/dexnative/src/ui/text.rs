@@ -1,9 +1,10 @@
 //! Text drawn as quads: glyphs are rasterized here and emitted as blocks of
 //! equal coverage, so no access to GPUI's text system or glyph atlas is needed.
 
+use super::brush::{self, BRUSH};
 use super::quad::{Hsla, Quad, Rect};
 use dexcore::{DexError, DexResult};
-use fontdue::{Font, FontSettings, Metrics};
+use fontdue::{Font, FontSettings};
 use std::collections::HashMap;
 
 /// Most glyphs kept rasterized; past it they are all made again as needed.
@@ -21,7 +22,11 @@ struct Run {
 }
 
 struct Glyph {
-    metrics: Metrics,
+    /// From the pen to its left edge, and from the baseline to its bottom.
+    left: i32,
+    bottom: i32,
+    height: usize,
+    advance: f32,
     runs: Vec<Run>,
 }
 
@@ -62,14 +67,6 @@ impl TextPainter {
         Ok(self)
     }
 
-    /// The font that has `character`, if any of them does.
-    fn font_of(&self, character: char) -> Option<&Font> {
-        match ICONS.contains(&character) {
-            true => self.icons.as_ref(),
-            false => Some(&self.font),
-        }
-    }
-
     pub fn scale(&self) -> f32 {
         self.scale
     }
@@ -82,8 +79,23 @@ impl TextPainter {
     /// Advance width of `text` at `size` pixels.
     pub fn width(&self, text: &str, size: f32) -> f32 {
         text.chars()
-            .filter_map(|c| Some(self.font_of(c)?.metrics(c, size).advance_width))
+            .filter_map(|character| match character {
+                BRUSH => Some(size),
+                _ => Some(
+                    self.font_of(character)?
+                        .metrics(character, size)
+                        .advance_width,
+                ),
+            })
             .sum()
+    }
+
+    /// The font that has `character`, if any of them does.
+    fn font_of(&self, character: char) -> Option<&Font> {
+        match ICONS.contains(&character) {
+            true => self.icons.as_ref(),
+            false => Some(&self.font),
+        }
     }
 
     /// Draw `text` with its baseline at `baseline`, stopping before `max_width`.
@@ -103,26 +115,26 @@ impl TextPainter {
             if self.cache.len() >= CACHED {
                 self.cache.clear();
             }
-            let font = match ICONS.contains(&character) {
-                true => self.icons.as_ref(),
-                false => Some(&self.font),
-            };
-            let Some(font) = font else {
-                continue;
-            };
-            let glyph = self
-                .cache
-                .entry((character, pixels.to_bits()))
-                .or_insert_with(|| rasterize(font, character, pixels));
-            let advance = glyph.metrics.advance_width / scale;
+            let key = (character, pixels.to_bits());
+            if !self.cache.contains_key(&key) {
+                let glyph = match character {
+                    BRUSH => drawn(pixels),
+                    _ => match self.font_of(character) {
+                        Some(font) => rasterize(font, character, pixels),
+                        None => continue,
+                    },
+                };
+                self.cache.insert(key, glyph);
+            }
+            let glyph = &self.cache[&key];
+            let advance = glyph.advance / scale;
             if pen + advance - x > max_width {
                 break;
             }
 
             // Placed on whole device pixels, then expressed in logical ones.
-            let left = (pen * scale + glyph.metrics.xmin as f32).round();
-            let top = (baseline * scale).round()
-                - (glyph.metrics.height as i32 + glyph.metrics.ymin) as f32;
+            let left = (pen * scale + glyph.left as f32).round();
+            let top = (baseline * scale).round() - (glyph.height as i32 + glyph.bottom) as f32;
             for run in &glyph.runs {
                 out.push(Quad::fill(
                     Rect::new(
@@ -141,8 +153,31 @@ impl TextPainter {
 
 fn rasterize(font: &Font, character: char, size: f32) -> Glyph {
     let (metrics, coverage) = font.rasterize(character, size);
+    Glyph {
+        left: metrics.xmin,
+        bottom: metrics.ymin,
+        height: metrics.height,
+        advance: metrics.advance_width,
+        runs: runs_of(&coverage, metrics.width),
+    }
+}
+
+/// The brush, filling the square of the size it is asked in.
+fn drawn(size: f32) -> Glyph {
+    let side = size.round().max(1.0) as usize;
+    Glyph {
+        left: 0,
+        bottom: 0,
+        height: side,
+        advance: size,
+        runs: runs_of(&brush::coverage(side), side),
+    }
+}
+
+/// The blocks of equal coverage of an image `width` pixels wide.
+fn runs_of(coverage: &[u8], width: usize) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
-    for (y, row) in coverage.chunks(metrics.width.max(1)).enumerate() {
+    for (y, row) in coverage.chunks(width.max(1)).enumerate() {
         let mut x = 0;
         while x < row.len() {
             let step = quantize(row[x]);
@@ -171,7 +206,7 @@ fn rasterize(font: &Font, character: char, size: f32) -> Glyph {
             x += width;
         }
     }
-    Glyph { metrics, runs }
+    runs
 }
 
 fn quantize(coverage: u8) -> u8 {
