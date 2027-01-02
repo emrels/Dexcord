@@ -4,7 +4,7 @@ Dexcord quality gate script. Runs all checks required before commit.
 
 .DESCRIPTION
 This script runs:
-1. cargo fmt --check (formatting)
+1. cargo fmt --check (formatting, of the script engine's own workspace too)
 2. cargo clippy --all-targets -- -D warnings (linting)
 3. cargo build --workspace (build product)
 4. cargo test --manifest-path dev/Cargo.toml (run tests in dev/, if any)
@@ -93,11 +93,18 @@ try {
 
     # 1. Format check
     Write-Status "1/4: cargo fmt --check"
-    $fmt = Invoke-Cargo @("fmt", "--check", "--all")
-    if ($fmt.ExitCode -ne 0) {
-        Write-ErrorDetail "Format check failed:"
-        Write-Host $fmt.Output
-        exit 1
+    # The engine is not a member of the workspace, so --all passes it by.
+    $formatted = @(
+        @("fmt", "--check", "--all"),
+        @("fmt", "--manifest-path", "crates/dexjs/Cargo.toml", "--check")
+    )
+    foreach ($fmtArgs in $formatted) {
+        $fmt = Invoke-Cargo $fmtArgs
+        if ($fmt.ExitCode -ne 0) {
+            Write-ErrorDetail "Format check failed:"
+            Write-Host $fmt.Output
+            exit 1
+        }
     }
     Write-Success "Format check passed"
 
