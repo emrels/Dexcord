@@ -15,6 +15,7 @@ pub use script_host::script_engine_path;
 
 use crate::capability::CapabilitySet;
 use crate::directory::SharedDirectory;
+use crate::history::SharedHistory;
 use crate::manifest::{LoadedPlugin, PluginManifest};
 use crate::script::Script;
 pub use crate::script::{
@@ -51,6 +52,8 @@ pub struct RuntimeOptions {
     pub storages: PluginStorages,
     /// What the server has told, shared with whoever feeds it.
     pub directory: SharedDirectory,
+    /// The messages lately given to the client, shared with whoever feeds it.
+    pub history: SharedHistory,
     /// For the author of a plugin, as `plugin check` is: why a script did not
     /// start is said in full, even where it could hold a stored message, and
     /// what it logs is kept for the caller instead of going to Dexcord's log.
@@ -69,6 +72,7 @@ impl Default for RuntimeOptions {
             fuel_limit: DEFAULT_FUEL_LIMIT,
             storages: PluginStorages::default(),
             directory: SharedDirectory::default(),
+            history: SharedHistory::default(),
             for_author: false,
             budget: Budget::default(),
         }
@@ -101,6 +105,7 @@ pub struct PluginState {
     /// What the plugin wants drawn.
     pub scene: SharedScene,
     script: Script,
+    history: SharedHistory,
     for_author: bool,
     /// What the script logged, in a runtime for its author.
     kept_log: Vec<String>,
@@ -200,6 +205,7 @@ impl PluginRuntime {
             manifest: plugin.manifest.clone(),
             scene: SharedScene::default(),
             script,
+            history: self.options.history.clone(),
             limits: budget::Limits::new(self.options.budget.clone()),
             budget: self.options.budget.clone(),
         };

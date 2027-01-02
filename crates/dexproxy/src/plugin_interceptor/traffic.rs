@@ -3,7 +3,7 @@
 use super::PluginProxyInterceptor;
 use crate::intercept::{
     BoxFuture, FullState, GatewayDirection, GatewayMessage, InterceptAction, ProxyInterceptor,
-    RestRequest, RestRequestAction,
+    RestRequest, RestRequestAction, RestResponse, RestResponseAction,
 };
 use crate::outgoing::{self, Draft};
 use crate::plugin_view;
@@ -103,6 +103,8 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                     ),
                 }
             }
+            // After the scripts: they are told what was there before it.
+            self.history.apply(text);
             if !kept.is_empty() {
                 let rest = without_kept(text, &kept);
                 if rest.is_empty() {
@@ -113,6 +115,21 @@ impl ProxyInterceptor for PluginProxyInterceptor {
             }
 
             InterceptAction::Modify(current_frame)
+        })
+    }
+
+    fn on_rest_response<'a>(
+        &'a self,
+        req: &'a RestRequest,
+        resp: RestResponse,
+    ) -> BoxFuture<'a, RestResponseAction> {
+        Box::pin(async move {
+            // Read, never changed: a channel's history says what its messages
+            // are, for when one is deleted or edited.
+            if resp.status == 200 && plugin_view::is_history(req) {
+                self.history.take_history(&resp.body);
+            }
+            RestResponseAction::Pass
         })
     }
 

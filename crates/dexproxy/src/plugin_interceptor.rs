@@ -9,6 +9,7 @@ use dexcore::scene::{PluginScene, UiEvent};
 use dexcore::DexResult;
 use dexplugin::capability::{Capability, CapabilitySet, Permission};
 use dexplugin::directory::SharedDirectory;
+use dexplugin::history::SharedHistory;
 use dexplugin::manifest::{LoadedPlugin, PluginManifest};
 use dexplugin::permission;
 use dexplugin::runtime::{Budget, PluginInstance, PluginRuntime, RuntimeOptions, SharedScene};
@@ -39,6 +40,8 @@ pub struct PluginProxyInterceptor {
     directory_wanted: AtomicBool,
     /// Whether a session was signed in to be told everything since that began.
     directory_asked: AtomicBool,
+    /// The messages lately given to the client, while a plugin may read them.
+    history: SharedHistory,
 }
 
 /// One running plugin.
@@ -49,6 +52,8 @@ struct Slot {
     scene: SharedScene,
     /// Whether it may see Gateway messages.
     reads_gateway: bool,
+    /// Whether it may read messages.
+    reads_messages: bool,
     /// Whether REST requests concern it: it may see or block some.
     reads_rest: bool,
     /// Whether it may have a say in what others see of the user.
@@ -93,6 +98,7 @@ impl PluginProxyInterceptor {
             directory: SharedDirectory::default(),
             directory_wanted: AtomicBool::new(false),
             directory_asked: AtomicBool::new(false),
+            history: SharedHistory::default(),
         }
     }
 
@@ -107,6 +113,7 @@ impl PluginProxyInterceptor {
     pub fn add_plugin(&mut self, instance: PluginInstance) {
         let slot = Slot {
             reads_gateway: reads_gateway(instance.manifest()),
+            reads_messages: reads_messages(instance.manifest()),
             changes_presence: changes_presence(instance.manifest()),
             asks_directory: asks_directory(instance.manifest()),
             reads_rest: instance.has_capability(Capability::Rest),
@@ -119,6 +126,9 @@ impl PluginProxyInterceptor {
         if slot.asks_directory {
             *self.directory_wanted.get_mut() = true;
         }
+        if slot.reads_messages {
+            self.history.set_wanted(true);
+        }
         self.plugins.get_mut().push(slot);
     }
 
@@ -129,7 +139,9 @@ impl PluginProxyInterceptor {
         plugins.retain(|slot| slot.name != name);
         let removed = plugins.len() < len_before;
         let wanted = plugins.iter().any(|slot| slot.asks_directory);
+        let reading = plugins.iter().any(|slot| slot.reads_messages);
         self.want_directory(wanted);
+        self.history.set_wanted(reading);
         removed
     }
 
@@ -175,6 +187,7 @@ impl PluginProxyInterceptor {
             storages: self.storages.clone(),
             budget: self.budget.clone(),
             directory: self.directory.clone(),
+            history: self.history.clone(),
             ..RuntimeOptions::default()
         })?;
         let running = self.plugins.read().await.clone();
@@ -191,6 +204,7 @@ impl PluginProxyInterceptor {
             }
 
             let reads_gateway = reads_gateway(&plugin.manifest);
+            let reads_messages = reads_messages(&plugin.manifest);
             let changes_presence = changes_presence(&plugin.manifest);
             let asks_directory = asks_directory(&plugin.manifest);
             let reads_rest = capabilities.contains(&Capability::Rest);
@@ -235,6 +249,7 @@ impl PluginProxyInterceptor {
                         scene,
                         instance,
                         reads_gateway,
+                        reads_messages,
                         reads_rest,
                         changes_presence,
                         asks_directory,
@@ -275,6 +290,8 @@ impl PluginProxyInterceptor {
         }
 
         self.want_directory(next.iter().any(|slot| slot.asks_directory));
+        self.history
+            .set_wanted(next.iter().any(|slot| slot.reads_messages));
         *self.plugins.write().await = next;
         self.presence_is_stale().await;
         Ok(())
@@ -340,6 +357,11 @@ fn reads_gateway(manifest: &PluginManifest) -> bool {
         permission::allows(&held, Permission::MessagesRead)
             || permission::allows(&held, Permission::ActivityRead)
     }
+}
+
+/// Whether a plugin is told of messages, and so what they were before.
+fn reads_messages(manifest: &PluginManifest) -> bool {
+    reads_gateway(manifest) && permission::allows(&manifest.held(), Permission::MessagesRead)
 }
 
 fn changes_presence(manifest: &PluginManifest) -> bool {

@@ -468,12 +468,20 @@ export interface Message {
 
 export interface MessageUpdate {
   readonly message: Message;
+  /** The message as it was before the edit; see `MessageDelete.message`. */
+  readonly before?: Message;
 }
 
 export interface MessageDelete {
   readonly id: string;
   readonly channelId: string;
   readonly guildId?: string;
+  /**
+   * The message that was deleted, if Dexcord saw it: one that arrived, or was
+   * in a channel history Discord loaded, while a plugin with `messages.read`
+   * ran. Only the latest few thousand are remembered, in memory alone.
+   */
+  readonly message?: Message;
   /**
    * Keep the message on screen: Discord is not told that it was deleted. It
    * stays until Discord loads the channel again. Call it before the handler

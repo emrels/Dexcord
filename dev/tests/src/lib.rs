@@ -17,6 +17,7 @@ mod data_dir;
 mod dexcli_launch;
 #[cfg(test)]
 mod dexcli_plugin_check;
+#[cfg(test)]
 mod dexcli_plugin_dev;
 mod dexcli_plugin_info;
 mod dexcli_plugins;
@@ -83,6 +84,8 @@ mod live_reload;
 mod loader;
 #[cfg(test)]
 mod manifest;
+#[cfg(test)]
+mod message_history;
 #[cfg(test)]
 mod permission;
 #[cfg(test)]

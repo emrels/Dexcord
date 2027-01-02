@@ -27,6 +27,7 @@ impl PluginInstance {
         let mut kept = Vec::new();
         let name = event.event.name;
         for (id, mut data) in event.told() {
+            event.recall(&id, &mut data, &self.store.data().history);
             // The engine refuses `keep()` without it; only this decides.
             if event.keeps() {
                 data["mayKeep"] = may_keep.into();

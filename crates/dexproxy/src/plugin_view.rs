@@ -48,6 +48,19 @@ pub(crate) fn is_private(req: &RestRequest) -> bool {
     own_account || has_field(&req.body, &["password", "new_password", "code"])
 }
 
+/// Whether `req` asks for the messages of one channel.
+pub(crate) fn is_history(req: &RestRequest) -> bool {
+    let path = req.uri.split('?').next().unwrap_or_default();
+    let segments: Vec<&str> = path.split('/').collect();
+    req.method.eq_ignore_ascii_case("GET")
+        && is_api(req)
+        && matches!(
+            segments[..],
+            ["", "api", _, "channels", channel, "messages"]
+                if channel.bytes().all(|byte| byte.is_ascii_digit())
+        )
+}
+
 fn has_field(body: &[u8], fields: &[&str]) -> bool {
     serde_json::from_slice::<serde_json::Value>(body)
         .is_ok_and(|body| fields.iter().any(|field| body.get(field).is_some()))
