@@ -191,6 +191,11 @@ impl PluginInstance {
         };
         let data = data.to_string();
         let bytes = data.len();
+        // Starting a failed plugin over forgets that it was pressed, so that
+        // comes first.
+        if self.poisoned && self.failures < MAX_FAILURES {
+            self.restart().await?;
+        }
         self.store.data_mut().script.pressed = name == "press";
         let told = self
             .call_sized::<(String, String), (String,)>("dispatch", (name.to_string(), data), bytes)

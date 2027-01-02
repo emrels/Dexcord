@@ -135,6 +135,28 @@ async fn script_device_does_nothing_without_a_press() {
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_device_still_hears_the_press_that_starts_it_over() {
+    let code = r#"export default (dx) => {
+        dx.ui.slot("titleBar", () => ({
+            type: "row",
+            children: [
+                { type: "button", label: "Go", onPress: () => dx.device.copy("again") },
+                { type: "button", label: "Hang", onPress: () => { for (;;); } },
+            ],
+        }));
+    };"#;
+    let device = Arc::new(Recorder::default());
+    let mut plugin = start(ALL, code, device.clone()).await;
+
+    let hang = button_id(&items(&plugin)[1]);
+    let event = format!(r#"{{"panel":"titleBar","button":"{hang}"}}"#);
+    assert!(plugin.on_ui_event(&event).await.is_err());
+    press(&mut plugin).await;
+    assert_eq!(device.done(), [copied("again")]);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_device_needs_its_own_permission() {
     let device = Arc::new(Recorder::default());
     let code = button("", r#"dx.device.openLink("https://example.com");"#);
@@ -168,11 +190,12 @@ async fn script_device_opens_and_saves_only_what_is_safe() {
         "steam://run/440",
         "steam://openurl/file:///c:/x",
     ];
-    let good_names = ["notes (2).txt", "Ünal.md", "data.JSON", "a.b.csv", "x.log"];
+    let good_names = ["notes (2).txt", "Ünal.md", "data.JSON", "a.b.txt", "x.log"];
     let bad_names = [
         "run.bat",
         "link.lnk",
         "page.html",
+        "sheet.csv",
         "plain",
         ".txt",
         "a.txt.",

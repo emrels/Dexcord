@@ -688,9 +688,9 @@ export interface Device {
 
   /**
    * Write a new file to the user's downloads folder. The name is plain
-   * letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json`,
-   * `.csv` or `.log`. A file of that name is not written over: the new one gets
-   * a number. The file is not opened, and the plugin is not told where it is.
+   * letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json`
+   * or `.log`. A file of that name is not written over: the new one gets a
+   * number. The file is not opened, and the plugin is not told where it is.
    * Permission: `device.save`.
    */
   saveFile(name: string, text: string): void;

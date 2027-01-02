@@ -382,7 +382,7 @@ export default (dx) => {
 
 - `copy(text)` puts the text on the clipboard. A plugin cannot read the clipboard.
 - `openLink(url)` opens `https://` and `http://` links in your browser, `spotify:<track|album|artist|playlist|episode|show|user>:<id>` in Spotify and `steam://openurl/https://…` in Steam. The link is at most 2048 characters, percent-encoded (no spaces or quotes), with no name before the host. Every other scheme is refused.
-- `saveFile(name, text)` writes a new file in your downloads folder. The name is plain letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json`, `.csv` or `.log`. A file that is there is not written over: the new one gets a number. It is not opened, and the plugin cannot read it back or learn where it is.
+- `saveFile(name, text)` writes a new file in your downloads folder. The name is plain letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json` or `.log`. A file that is there is not written over: the new one gets a number. It is not opened, and the plugin cannot read it back or learn where it is.
 
 A call that Windows refuses throws too. The text of one call is limited by the 64 KiB any call may carry. `openLink` returns before the link has opened, and is not told whether it did.
 

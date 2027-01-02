@@ -10,8 +10,9 @@ use std::sync::Arc;
 const MAX_LINK: usize = 2048;
 /// Longest name of a saved file, in characters.
 const MAX_NAME: usize = 100;
-/// What a saved file may be: text that opening does not run.
-const KINDS: &[&str] = &["txt", "md", "json", "csv", "log"];
+/// What a saved file may be: text that opening does not run. Not `csv`, whose
+/// cells a spreadsheet runs as formulas.
+const KINDS: &[&str] = &["txt", "md", "json", "log"];
 /// What `spotify:` links may name.
 const SPOTIFY: &[&str] = &[
     "track", "album", "artist", "playlist", "episode", "show", "user",
