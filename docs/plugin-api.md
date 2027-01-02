@@ -58,8 +58,8 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.on("guildMemberAdd" \| "guildMemberUpdate" \| "guildMemberRemove", handler)` | `directory` | Members |
 | `dx.on("messageSend", handler)` | `outgoing` | Change or stop a message you send or edit. See below |
 | `dx.on("messageView", handler)` | `view.messages` | Change how messages look to you. See [How messages look](#how-messages-look) |
-| `dx.on("userView", handler)` | `view.users` | Change the name people are shown by. See [How names look](#how-names-look) |
-| `dx.on("memberView", handler)` | `view.users` | Change the nickname people are shown by in a server |
+| `dx.on("userView", handler)` | `view.users` | Change the name and pictures people are shown by. See [How names look](#how-names-look) |
+| `dx.on("memberView", handler)` | `view.users` | Change the nickname and pictures people are shown by in a server |
 | `dx.users.get(id)` | `directory` | A person. See [Directory](#directory) |
 | `dx.users.me()` | `directory` | The one signed in |
 | `dx.guilds.get(id)` | `directory` | A server, with its roles and the ids of its channels |
@@ -107,7 +107,7 @@ dx.on("messageView", (view) => {
 
 **How names look**
 
-With `view.users`, Discord is given people's names as the plugin has them, your own included: `userView` for the name of an account, `memberView` for a nickname in one server. Only what your Discord shows changes.
+With `view.users`, Discord is given people's names and pictures as the plugin has them, your own included: `userView` for an account, `memberView` for what someone has in one server only. Only what your Discord shows changes.
 
 ```ts
 dx.on("userView", (user) => {
@@ -121,12 +121,30 @@ dx.on("memberView", (member) => {
 
 | Event | Given | To set |
 |-------|-------|--------|
-| `userView` | `id`, `username`, `name` (the display name, or the username), `bot` | `name` |
-| `memberView` | `userId`, `guildId`, `username`, `name`, `nick` (`null` where there is none), `bot` | `nick`; `null` or `""` shows none |
+| `userView` | `id`, `username`, `name` (the display name, or the username), `avatar`, `banner`, `bot` | `name`, `avatar`, `banner` |
+| `memberView` | `userId`, `guildId`, `username`, `name`, `nick`, `avatar`, `banner` (each `null` where the server has none of its own), `bot` | `nick` (`null` or `""` shows none), `avatar`, `banner` |
+
+**Pictures.** `avatar` and `banner` are read as Discord's ids of the pictures, `null` where there is none. To show a picture of your own, list its file in the manifest's `images` and set that path; `null` shows none.
+
+```toml
+permissions = ["view.users"]
+images = ["images/cat.png"]
+```
+
+```ts
+dx.on("userView", (user) => {
+  if (user.id === dx.settings.get("who")) user.avatar = "images/cat.png";
+});
+```
+
+- `images` lists at most 16 PNG files of the plugin's folder, each at most 1 MiB, 4 MiB together, and 4096 pixels on a side. A path that is not listed is not shown. While Dexcord runs, the proxy gives Discord the file itself: Discord's servers are neither asked for it nor sent it.
+- A member who has an avatar of their own in a server keeps it there unless `memberView` changes it. An animated picture is shown still.
+- A banner is changed only where Discord says what it is, as in a profile.
 
 - A name is one line of at most 128 bytes, without the spaces around it; anything else, `undefined` included, is not used. The username itself never changes, nor does what others see.
 - **Answers are remembered.** A handler is asked about a name once, and again only when that name changes or the plugin starts again, as after one of its settings changes. What it makes of a name should depend only on what it is given and on its settings.
 - **Taking effect.** When such a plugin is switched on or off, or starts again, Dexcord has Discord connect anew, so that it is given the names again. Where Discord still shows a name from before, it changes once Discord is given that person again; restarting Discord helps.
+- Discord keeps what it is given on disk. Opened without Dexcord, it may show a blank picture in place of a plugin's until it is given that person again.
 - **Saving.** Where you save your display name or a nickname without changing what Discord showed, Dexcord sends the real one in its place. A name you edit in part is sent as you typed it, the plugin's words included.
 - Names in a server's own lists that Discord does not send as a member or an account, such as the nicknames a profile lists for shared servers, and the text of messages are not changed.
 - Other events and lookups (`dx.users.get` and the rest) still tell of names as they are.
@@ -140,7 +158,7 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `outgoing` | critical | read, change or stop the messages you send, and put what it has seen into them |
 | `presence` | critical | read and change the status and activities others see, and put what it has seen into them |
 | `view.messages` | critical | read your messages and change how they look to you, so they can seem to say what was never said |
-| `view.users` | critical | see the names of the people Discord shows you and change them for you, so anyone can seem to be someone else |
+| `view.users` | critical | see the names and pictures of the people Discord shows you and change them for you, so anyone can seem to be someone else |
 | `messages` | high | what the next two say |
 | `messages.read` | high | read all your messages, direct ones too |
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
@@ -459,6 +477,7 @@ Packing and installing take only these:
 | The script files above | 2 MiB together |
 | `README.md`, `LICENSE`, `LICENSE.md`, `LICENSE.txt`, at the top | 256 KiB each |
 | The PNG file the manifest names as `icon`, at the top | 256 KiB |
+| The PNG files the manifest lists in `images` | 1 MiB each, 4 MiB together, 4096 pixels on a side |
 | `dexcord-plugin.sig`, at the top (see [Signing](#signing)) | 4 KiB |
 
 A link in the place of one of these files is refused, not followed: it could lead to a file that was never meant to be shared. Any tool may make the `.zip`, Windows PowerShell's `Compress-Archive` included, as long as `dexcord-plugin.toml` is at its top.
@@ -561,6 +580,7 @@ The manifest file is `dexcord-plugin.toml`. Field names, defaults, and validatio
 | `author` | No | — | At most 100 characters |
 | `repository` | No | — | Web address; a GitHub one enables the [update check](#update-check) |
 | `icon` | No | — | A PNG file at the top of the plugin's folder, at most 256 KiB; shipped with it, not shown anywhere yet |
+| `images` | No | — | At most 16 PNG files of the plugin's folder that it shows people with; see [How names look](#how-names-look) |
 | `enabled_by_default` | No | `true` | Whether it is switched on; no plugin runs before the user accepts it |
 | `[settings.<key>]` | No | — | See [Settings](#settings) |
 | `settings_schema`, `default_settings`, `settings_version` | No | —, —, `1` | Another way to declare settings; see [Settings](#settings) |

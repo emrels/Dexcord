@@ -76,6 +76,8 @@ struct Slot {
     views_messages: bool,
     /// Whether it may have a say in the names people are shown by.
     views_names: bool,
+    /// The pictures it may show people with.
+    pictures: name_view::PictureIds,
     /// Whether REST requests concern it: it may see or block some.
     reads_rest: bool,
     /// Whether it may have a say in what others see of the user.
@@ -99,6 +101,7 @@ struct Origin {
     permissions: Vec<Permission>,
     /// What a script is told of itself: a change starts it again.
     told: serde_json::Value,
+    pictures: name_view::PictureIds,
 }
 
 impl Origin {
@@ -157,6 +160,7 @@ impl PluginProxyInterceptor {
             reads_messages: reads_messages(instance.manifest()),
             views_messages: views_messages(instance.manifest()),
             views_names: views_names(instance.manifest()),
+            pictures: Default::default(),
             changes_presence: changes_presence(instance.manifest()),
             asks_directory: asks_directory(instance.manifest()),
             reads_rest: instance.has_capability(Capability::Rest),
@@ -270,7 +274,13 @@ impl PluginProxyInterceptor {
             let changes_presence = changes_presence(&plugin.manifest);
             let asks_directory = asks_directory(&plugin.manifest);
             let reads_rest = capabilities.contains(&Capability::Rest);
+            let pictures = if views_names {
+                self.pictures_of(&plugin)
+            } else {
+                Default::default()
+            };
             let origin = Origin {
+                pictures: pictures.clone(),
                 code: plugin.code.clone(),
                 modules: plugin.modules.clone(),
                 settings: settings.clone(),
@@ -314,6 +324,7 @@ impl PluginProxyInterceptor {
                         reads_messages,
                         views_messages,
                         views_names,
+                        pictures,
                         reads_rest,
                         changes_presence,
                         asks_directory,

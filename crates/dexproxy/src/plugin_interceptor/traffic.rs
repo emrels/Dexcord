@@ -186,6 +186,9 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
     fn on_rest_request(&self, req: RestRequest) -> BoxFuture<'_, RestRequestAction> {
         Box::pin(async move {
+            if let Some(picture) = self.picture_answer(&req) {
+                return RestRequestAction::Respond(picture);
+            }
             // First, so that no plugin is shown what is not sent.
             if let Some(what) = outgoing::blockable(&req) {
                 for plugin in self.instances(|slot| slot.reads_rest).await {

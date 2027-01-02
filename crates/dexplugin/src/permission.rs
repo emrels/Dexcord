@@ -92,7 +92,7 @@ pub const PERMISSIONS: &[Entry] = &[
         permission: Permission::ViewUsers,
         name: "view.users",
         risk: RiskLevel::Critical,
-        tells: "see the names of the people Discord shows you and change them for you, so anyone can seem to be someone else",
+        tells: "see the names and pictures of the people Discord shows you and change them for you, so anyone can seem to be someone else",
         capability: Some(Capability::Gateway),
     },
     Entry {

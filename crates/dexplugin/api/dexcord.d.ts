@@ -630,6 +630,17 @@ export interface UserView {
   readonly username: string;
   /** The display name, or the username where there is none. */
   name: string;
+  /**
+   * The profile picture: Discord's id of it, or `null` where there is none.
+   * Set the path of a picture listed in the manifest's `images` to show that
+   * one, or `null` to show none.
+   */
+  avatar: string | null;
+  /**
+   * The banner of the profile, in the same way. `null` too where Discord has
+   * not yet said what it is.
+   */
+  banner: string | null;
   readonly bot: boolean;
 }
 
@@ -645,6 +656,13 @@ export interface MemberView {
    * `""` to show none.
    */
   nick: string | null;
+  /**
+   * The picture this member has in this server only, or `null` where the
+   * account's is shown. Set as on `UserView`; `null` shows the account's.
+   */
+  avatar: string | null;
+  /** The banner this member has in this server only, in the same way. */
+  banner: string | null;
   readonly bot: boolean;
 }
 

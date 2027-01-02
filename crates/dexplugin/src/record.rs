@@ -60,7 +60,7 @@ impl InstallRecord {
     }
 
     /// Whether what is in `folder` is no longer what was installed: the
-    /// manifest or the code differs, or cannot be read.
+    /// manifest, the code or a picture differs, or cannot be read.
     pub fn changed(&self, folder: &Path, manifest: &PluginManifest) -> bool {
         content_hash(folder, manifest).map_or(true, |hash| hash != self.hash)
     }
@@ -76,7 +76,7 @@ pub fn install_facts(
         return Ok(vec![("Installed", "not by Dexcord".to_string())]);
     };
     let changed = if record.changed(&plugin.path, &plugin.manifest) {
-        "yes: its manifest or code differs"
+        "yes: its manifest, code or pictures differ"
     } else {
         "no"
     };
@@ -117,7 +117,7 @@ fn record_of(data_dir: &Path, plugin: &LoadedPlugin) -> DexResult<Option<Install
 }
 
 /// SHA-256, in hexadecimal, of what Dexcord runs of the plugin in `folder`: its
-/// manifest, its code and the files that code can import. What a plugin stores
+/// manifest, its code, the files that code can import and its pictures. What a plugin stores
 /// is not part of it.
 pub fn content_hash(folder: &Path, manifest: &PluginManifest) -> DexResult<String> {
     let code = resolve_code_path(folder, manifest)
@@ -131,7 +131,8 @@ pub fn content_hash(folder: &Path, manifest: &PluginManifest) -> DexResult<Strin
     for file in [folder.join("dexcord-plugin.toml"), code] {
         add(&std::fs::read(file)?);
     }
-    for (name, content) in package::modules(folder, manifest)? {
+    let images = package::images(folder, manifest)?;
+    for (name, content) in (package::modules(folder, manifest)?.into_iter()).chain(images) {
         add(name.as_bytes());
         add(&content);
     }

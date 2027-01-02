@@ -111,6 +111,18 @@ pub struct NameChange {
     /// `memberView`: the nickname to show; an empty one shows none.
     #[serde(default)]
     pub nick: Option<String>,
+    /// The picture to show, by its path in the plugin's folder; `Some(None)`
+    /// shows none.
+    #[serde(default, deserialize_with = "set")]
+    pub avatar: Option<Option<String>>,
+    /// The same for the banner.
+    #[serde(default, deserialize_with = "set")]
+    pub banner: Option<Option<String>>,
+}
+
+/// A `null` that is there sets nothing shown; one left out sets nothing.
+fn set<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 /// Whether `name` can be shown as someone's name.

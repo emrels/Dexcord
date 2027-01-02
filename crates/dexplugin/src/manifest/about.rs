@@ -40,6 +40,9 @@ pub struct About {
     pub license: Option<String>,
     /// A PNG file of the plugin's folder that stands for it.
     pub icon: Option<String>,
+    /// PNG files of the plugin's folder that it shows people with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     pub homepage: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
@@ -258,6 +261,22 @@ impl PluginManifest {
             if !crate::package::is_file_name(icon) || !icon.ends_with(".png") {
                 return Err("`icon` is a .png file in the plugin's folder".to_string());
             }
+        }
+        if about.images.len() > crate::package::MAX_IMAGES {
+            return Err(format!(
+                "`images` lists more than {} files",
+                crate::package::MAX_IMAGES
+            ));
+        }
+        if !about
+            .images
+            .iter()
+            .all(|image| crate::package::is_image_path(image))
+        {
+            return Err(
+                "`images` are .png files in the plugin's folder, each by its path there with `/`"
+                    .to_string(),
+            );
         }
         if let Some(title) = &about.title {
             line("the title", title, MAX_NAME)?;
