@@ -21,6 +21,13 @@ pub const MAX_EXTRA_BYTES: u64 = 256 * 1024;
 /// How every PNG file begins.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+/// Most pictures a plugin may list in `images`.
+pub const MAX_IMAGES: usize = 16;
+/// Largest of those.
+pub const MAX_IMAGE_BYTES: u64 = 1024 * 1024;
+/// Most they may hold together.
+pub const MAX_IMAGES_BYTES: u64 = 4 * 1024 * 1024;
+
 /// Most script files a plugin may have.
 pub const MAX_SOURCE_FILES: usize = 64;
 /// Most its script files may hold together.
@@ -117,9 +124,59 @@ fn is_packaged(path: &str) -> bool {
                     || DOCUMENTS.contains(&name)))
 }
 
+/// Whether a plugin may list this path, written with `/`, in `images`.
+pub(crate) fn is_image_path(path: &str) -> bool {
+    path.ends_with(".png") && is_packaged(path)
+}
+
+/// The file at `path`, written with `/`, in `folder`: by its very name at each
+/// step, and with no link on the way.
+fn own_file(folder: &Path, path: &str) -> Option<PathBuf> {
+    let mut at = folder.to_path_buf();
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
+        let entry =
+            (std::fs::read_dir(&at).ok()?.flatten()).find(|entry| entry.file_name() == part)?;
+        let kind = entry.file_type().ok()?;
+        let fits = match parts.peek() {
+            Some(_) => kind.is_dir(),
+            None => kind.is_file(),
+        };
+        if !fits {
+            return None;
+        }
+        at = entry.path();
+    }
+    Some(at)
+}
+
+/// What the pictures that the plugin of `manifest` in `folder` lists hold, each
+/// by its path there.
+pub fn images(folder: &Path, manifest: &PluginManifest) -> DexResult<BTreeMap<String, Vec<u8>>> {
+    let mut images = BTreeMap::new();
+    let mut bytes = 0;
+    for name in &manifest.about.images {
+        let refused =
+            |why: &str| DexError::plugin(format!("The picture {} {why}", printable(name)));
+        let path = own_file(folder, name)
+            .ok_or_else(|| refused("is not a file of the plugin's own, by that very name"))?;
+        let size = std::fs::metadata(&path)?.len();
+        bytes += size;
+        if size > MAX_IMAGE_BYTES || bytes > MAX_IMAGES_BYTES {
+            return Err(refused("is too large, or the pictures are together"));
+        }
+        let content = std::fs::read(path)?;
+        if !content.starts_with(PNG) {
+            return Err(refused("is not a PNG file"));
+        }
+        images.insert(name.clone(), content);
+    }
+    Ok(images)
+}
+
 /// The files the plugin of `manifest` in `folder` is made of, each by its path
 /// in a package and where it is now: the manifest, the code, its README,
-/// license and icon, and its signature. Nothing else of the folder is part of it.
+/// license, icon and pictures, and its signature. Nothing else of the folder is part of it.
 pub fn package_files(
     folder: &Path,
     manifest: &PluginManifest,
@@ -152,6 +209,12 @@ pub fn package_files(
             )));
         }
         files.push((icon.clone(), path));
+    }
+    for name in images(folder, manifest)?.into_keys() {
+        if manifest.about.icon.as_deref() != Some(name.as_str()) {
+            let path = folder.join(&name);
+            files.push((name, path));
+        }
     }
     // A link could lead to any file of the author's, which is not to be shared.
     for (name, path) in &files {

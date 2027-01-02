@@ -115,6 +115,8 @@ mod script_names;
 #[cfg(test)]
 mod script_notices;
 #[cfg(test)]
+mod script_pictures;
+#[cfg(test)]
 mod script_plugins;
 #[cfg(test)]
 mod script_presence;

@@ -340,13 +340,16 @@ async fn script_names_are_asked_once_and_are_given_only_what_is_listed() {
     };"#;
     let running = running_with(code).await;
     let first = given(&running, "READY", json!({ "user": ready()["user"] })).await;
-    assert_eq!(first["user"]["global_name"], "1:bot,id,name,username");
+    assert_eq!(
+        first["user"]["global_name"],
+        "1:avatar,banner,bot,id,name,username"
+    );
     let again = given(&running, "USER_UPDATE", ready()["user"].clone()).await;
-    assert_eq!(again["global_name"], "1:bot,id,name,username");
+    assert_eq!(again["global_name"], "1:avatar,banner,bot,id,name,username");
     // A changed name is asked about anew.
     let renamed = user("1", "me", json!("Other"));
     let shown = given(&running, "USER_UPDATE", renamed).await;
-    assert_eq!(shown["global_name"], "2:bot,id,name,username");
+    assert_eq!(shown["global_name"], "2:avatar,banner,bot,id,name,username");
 }
 
 #[tokio::test]

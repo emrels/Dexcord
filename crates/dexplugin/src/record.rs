@@ -117,7 +117,7 @@ fn record_of(data_dir: &Path, plugin: &LoadedPlugin) -> DexResult<Option<Install
 }
 
 /// SHA-256, in hexadecimal, of what Dexcord runs of the plugin in `folder`: its
-/// manifest, its code and the files that code can import. What a plugin stores
+/// manifest, its code, the files that code can import and its pictures. What a plugin stores
 /// is not part of it.
 pub fn content_hash(folder: &Path, manifest: &PluginManifest) -> DexResult<String> {
     let code = resolve_code_path(folder, manifest)
@@ -131,7 +131,8 @@ pub fn content_hash(folder: &Path, manifest: &PluginManifest) -> DexResult<Strin
     for file in [folder.join("dexcord-plugin.toml"), code] {
         add(&std::fs::read(file)?);
     }
-    for (name, content) in package::modules(folder, manifest)? {
+    let images = package::images(folder, manifest)?;
+    for (name, content) in (package::modules(folder, manifest)?.into_iter()).chain(images) {
         add(name.as_bytes());
         add(&content);
     }
