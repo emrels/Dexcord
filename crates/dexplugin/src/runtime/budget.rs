@@ -109,7 +109,7 @@ impl Budget {
         *used.spent.entry(plugin.to_string()).or_default() += took;
         if !waited && used.over(plugin) {
             warn!(
-                "Plugin {plugin} took the most of the plugins' time: it takes no events for a while"
+                "Plugin {plugin} took the most of the plugins' time: it takes no events for a while (the call that ran out the time took {took:.1?})"
             );
         }
     }
