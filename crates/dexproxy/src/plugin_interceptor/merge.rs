@@ -17,11 +17,16 @@ impl Change<'_> {
     fn overlaps(&self, other: &Change<'_>) -> bool {
         self.start < other.end && other.start < self.end
     }
+
+    fn same(&self, other: &Change<'_>) -> bool {
+        (self.start, self.end, self.instead) == (other.start, other.end, other.instead)
+    }
 }
 
 /// `original` was shown as `shown`, and the user saved `sent`. Where they left
 /// the shown text as it was, the original's words are put back; where they
-/// changed what had been changed, theirs stand.
+/// changed what had been changed, theirs stand. One who wrote most of it anew
+/// is taken at their word.
 pub(super) fn restored(original: &str, shown: &str, sent: &str) -> String {
     // Discord sends a message without the space around it.
     let shown = shown.trim();
@@ -35,9 +40,22 @@ pub(super) fn restored(original: &str, shown: &str, sent: &str) -> String {
     let (Some(plugin), Some(user)) = (changes(&base, &before), changes(&base, &after)) else {
         return sent.to_string();
     };
+    let said = |words: &[&str]| words.iter().filter(|word| !word.trim().is_empty()).count();
+    let rewritten: usize = (user.iter())
+        .map(|change| said(&base[change.start..change.end]))
+        .sum();
+    // Nothing was shown, or little of it is left: there is no telling where the
+    // original would belong.
+    if said(&base) == 0 || rewritten * 2 > said(&base) {
+        return sent.to_string();
+    }
     let mut all: Vec<&Change<'_>> = plugin
         .iter()
-        .filter(|undone| !user.iter().any(|made| made.overlaps(undone)))
+        .filter(|undone| {
+            !user
+                .iter()
+                .any(|made| made.overlaps(undone) || made.same(undone))
+        })
         .collect();
     all.extend(&user);
     // The original's words first where both put something in at one place.
@@ -54,9 +72,28 @@ pub(super) fn restored(original: &str, shown: &str, sent: &str) -> String {
     saved
 }
 
+/// How many words lie between `shown` and `sent`.
+pub(super) fn distance(shown: &str, sent: &str) -> usize {
+    let (base, after) = (words(shown.trim()), words(sent));
+    changes(&base, &after).map_or(usize::MAX, |changes| {
+        (changes.iter())
+            .map(|change| change.end - change.start + change.instead.len())
+            .sum()
+    })
+}
+
 /// `text` as runs of letters and digits, runs of space, and single other marks.
+/// Writing that puts no space between words is taken letter by letter.
 fn words(text: &str) -> Vec<&str> {
     let kind = |c: char| match c {
+        // Thai, Lao, Myanmar, Khmer, kana and Chinese characters.
+        '\u{e00}'..='\u{eff}'
+        | '\u{1000}'..='\u{109f}'
+        | '\u{1780}'..='\u{17ff}'
+        | '\u{3040}'..='\u{30ff}'
+        | '\u{3400}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}'
+        | '\u{20000}'..='\u{3ffff}' => 0,
         c if c.is_alphanumeric() => 1,
         c if c.is_whitespace() => 2,
         _ => 0,

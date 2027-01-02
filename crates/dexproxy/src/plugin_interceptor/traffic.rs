@@ -18,9 +18,11 @@ impl ProxyInterceptor for PluginProxyInterceptor {
     fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
         Box::pin(async move {
             let plugins = self.plugins.read().await;
-            plugins
-                .iter()
-                .any(|slot| slot.reads_gateway || slot.asks_directory)
+            // Changed messages still on screen are followed as they change.
+            !self.originals.is_empty()
+                || plugins
+                    .iter()
+                    .any(|slot| slot.reads_gateway || slot.asks_directory)
         })
     }
 

@@ -92,7 +92,7 @@ dx.on("messageView", (view) => {
 });
 ```
 
-- **Editing your own changed message.** Discord starts an edit from what it shows, so the edit box has the plugin's changes in it. When you save, Dexcord puts the original back wherever you left the text as it was: adding " more" to a message shown in capitals sends the original with " more". Where you change a part the plugin had changed, what you typed is sent. Files a plugin hid stay on the message.
+- **Editing your own changed message.** Discord starts an edit from what it shows, so the edit box has the plugin's changes in it. When you save, Dexcord puts the original back wherever you left the text as it was: adding " more" to a message shown in capitals sends the original with " more". Where you change a part the plugin had changed, what you typed is sent, and so is all of it where you write most of the message anew. Typing exactly what a plugin had been showing saves the original. Files a plugin hid stay on the message, and a spoiler it set or lifted is not saved.
 - The originals are kept in memory while the proxy runs, also after the plugin is switched off. If `dexcli proxy` is restarted while Discord stays open, an edit sends what is shown. Past 50,000 changed messages or 32 MiB of them, further ones are left as they are.
 - Other events (`messageCreate` and the rest) still tell of the message as it was sent.
 - What Discord already shows stays until it loads the message again, also after the plugin is switched off; restarting Discord clears it.

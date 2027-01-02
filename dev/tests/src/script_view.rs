@@ -207,10 +207,25 @@ async fn script_view_edit_saves_the_original_where_the_user_changed_nothing() {
         ("tag hi", "something else", "something else"),
         // Put back by hand.
         ("shout hi", "shout hi", "shout hi"),
+        // Writing without spaces between words.
+        ("wrap 我喜欢你", "||wrap 我喜欢你||啊", "wrap 我喜欢你啊"),
+        (
+            "colour 我喜欢你 colour",
+            "color 我喜欢你 colour啊",
+            "colour 我喜欢你 colour啊",
+        ),
+        // Written anew, it is taken as typed.
+        (
+            "hide me at noon",
+            "this was a test ok",
+            "this was a test ok",
+        ),
+        // Typed back what had been taken out.
+        ("my colour is red", "my colour is red!", "my colour is red!"),
     ];
     for (number, (original, typed, kept)) in edits.into_iter().enumerate() {
         let id = (100 + number).to_string();
-        shown(&running, "MESSAGE_CREATE", message(&id, original)).await;
+        shown(&running, "MESSAGE_UPDATE", message(&id, original)).await;
         let sent = saved(&running, &id, json!({ "content": typed })).await;
         assert_eq!(
             sent.unwrap()["content"],
@@ -230,9 +245,10 @@ async fn script_view_edit_keeps_the_files_that_were_not_shown() {
     shown(&running, "MESSAGE_CREATE", message("5", "drop files")).await;
     let typed = json!({ "attachments": [{ "id": "b", "filename": "two.png" }] });
     let sent = saved(&running, "5", typed).await.unwrap();
+    // In its old place.
     assert_eq!(
         sent["attachments"],
-        json!([{ "id": "b", "filename": "SPOILER_two.png" }, { "id": "a" }])
+        json!([{ "id": "a" }, { "id": "b", "filename": "SPOILER_two.png" }])
     );
 
     // What cannot be read might hold the shown text, so it is not saved.
@@ -253,10 +269,55 @@ async fn script_view_edit_is_undone_also_after_the_plugin_is_gone() {
     let sent = saved(&running, "5", json!({ "content": "SHOUT" })).await;
     assert_eq!(sent.unwrap()["content"], "shout");
 
-    // Given as it is again, it is forgotten.
+    // Still followed, so that a new connection is read for it.
+    assert!(running.reads_server_messages().await);
+
+    // Given as it is again, an edit box opened before still saves the original,
+    // and one opened now saves what is typed.
     history(&running, json!([message("5", "shout")])).await;
-    let sent = saved(&running, "5", json!({ "content": "SHOUT" })).await;
-    assert_eq!(sent.unwrap()["content"], "SHOUT");
+    for (typed, kept) in [("SHOUT", "shout"), ("shout now", "shout now")] {
+        let sent = saved(&running, "5", json!({ "content": typed })).await;
+        assert_eq!(sent.unwrap()["content"], kept);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_view_quote_does_not_take_the_place_of_the_message() {
+    let code = r#"export default (dx) => {
+        dx.on("messageView", (view) => {
+            if (view.content !== "reply") view.content = `${view.guildId ?? "dm"}: ${view.content}`;
+        });
+    };"#;
+    let running = running_with(r#""view.messages""#, code).await;
+    let mut sent = message("5", "hi");
+    sent["guild_id"] = json!("7");
+    shown(&running, "MESSAGE_CREATE", sent).await;
+    // The quoted copy names no server, and so is shown otherwise.
+    let mut reply = message("6", "reply");
+    reply["referenced_message"] = message("5", "hi");
+    shown(&running, "MESSAGE_CREATE", reply).await;
+
+    for (typed, kept) in [("7: hi", "hi"), ("7: hi there", "hi there")] {
+        let sent = saved(&running, "5", json!({ "content": typed })).await;
+        assert_eq!(sent.unwrap()["content"], kept);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_view_edit_puts_back_how_a_file_was_marked() {
+    let running = running().await;
+    shown(&running, "MESSAGE_CREATE", message("5", "files")).await;
+    let typed = json!({ "attachments": [
+        { "id": "a", "filename": "SPOILER_one.png", "flags": 8, "is_spoiler": true },
+        { "id": "b" },
+    ] });
+    let sent = saved(&running, "5", typed).await.unwrap();
+    assert_eq!(
+        sent["attachments"][0],
+        json!({ "id": "a", "filename": "one.png", "flags": 0, "is_spoiler": false })
+    );
 }
 
 #[tokio::test]
