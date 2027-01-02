@@ -17,10 +17,12 @@ use crate::capability::CapabilitySet;
 use crate::directory::SharedDirectory;
 use crate::history::SharedHistory;
 use crate::manifest::{LoadedPlugin, PluginManifest};
+use crate::script::device::NoDevice;
 use crate::script::Script;
 pub use crate::script::{
-    told_first, without_kept, Activity, ActivityKind, AttachmentChange, Blockable, Presence,
-    PresenceChanges, SendAttachment, SendChanges, SendDraft, SendVerdict, Status, ViewChanges,
+    told_first, without_kept, Activity, ActivityKind, AttachmentChange, Blockable, Device,
+    DeviceAction, Presence, PresenceChanges, SendAttachment, SendChanges, SendDraft, SendVerdict,
+    SharedDevice, Status, ViewChanges,
 };
 use crate::settings::typed_settings;
 use crate::storage::PluginStorages;
@@ -54,6 +56,9 @@ pub struct RuntimeOptions {
     pub directory: SharedDirectory,
     /// The messages lately given to the client, shared with whoever feeds it.
     pub history: SharedHistory,
+    /// What does on this computer what a press asked for. The default does
+    /// nothing.
+    pub device: SharedDevice,
     /// For the author of a plugin, as `plugin check` is: why a script did not
     /// start is said in full, even where it could hold a stored message, and
     /// what it logs is kept for the caller instead of going to Dexcord's log.
@@ -73,6 +78,7 @@ impl Default for RuntimeOptions {
             storages: PluginStorages::default(),
             directory: SharedDirectory::default(),
             history: SharedHistory::default(),
+            device: std::sync::Arc::new(NoDevice),
             for_author: false,
             budget: Budget::default(),
         }
@@ -106,6 +112,7 @@ pub struct PluginState {
     pub scene: SharedScene,
     script: Script,
     history: SharedHistory,
+    device: SharedDevice,
     for_author: bool,
     /// What the script logged, in a runtime for its author.
     kept_log: Vec<String>,
@@ -206,6 +213,7 @@ impl PluginRuntime {
             scene: SharedScene::default(),
             script,
             history: self.options.history.clone(),
+            device: self.options.device.clone(),
             limits: budget::Limits::new(self.options.budget.clone()),
             budget: self.options.budget.clone(),
         };

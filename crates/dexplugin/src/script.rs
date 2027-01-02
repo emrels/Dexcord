@@ -5,6 +5,7 @@
 //! script the fields of the event, and applies the answer itself.
 
 mod blocks;
+pub(crate) mod device;
 mod events;
 pub(crate) mod messages;
 pub(crate) mod notices;
@@ -26,6 +27,7 @@ use timers::Timers;
 
 pub use blocks::Blockable;
 use blocks::Blocks;
+pub use device::{Device, DeviceAction, SharedDevice};
 pub(crate) use events::GatewayEvent;
 pub use events::{told_first, without_kept};
 pub(crate) use messages::{keeps, refused_keep, verdict};
@@ -68,6 +70,8 @@ pub(crate) struct Script {
     blocks: Blocks,
     /// It asked to be asked about the user's presence again.
     pub(crate) refresh_presence: bool,
+    /// It is being told of a press that nothing has been done with yet.
+    pub(crate) pressed: bool,
     pub(crate) timers: Timers,
 }
 
@@ -78,6 +82,8 @@ pub(crate) enum Effect {
     Answer(Value),
     /// What the plugin shows is now this.
     Show(Scene),
+    /// To be done on this computer.
+    Device(DeviceAction),
     Log {
         level: u32,
         text: String,
@@ -110,6 +116,7 @@ impl Script {
             menu: None,
             blocks: Blocks::default(),
             refresh_presence: false,
+            pressed: false,
             timers: Timers::default(),
         }
     }
@@ -276,6 +283,15 @@ impl Script {
                 self.blocks.remove(id);
                 Ok(Effect::None)
             }
+            Request::DeviceCopy { text } => self.on_press(DeviceAction::Copy(text)),
+            Request::DeviceOpen { url } => {
+                device::check_link(&url)?;
+                self.on_press(DeviceAction::Open(url))
+            }
+            Request::DeviceSave { file, text } => {
+                device::check_name(&file)?;
+                self.on_press(DeviceAction::Save { name: file, text })
+            }
             Request::PresenceRefresh {} => {
                 self.refresh_presence = true;
                 Ok(Effect::None)
@@ -326,6 +342,15 @@ impl Script {
                     private,
                 })
             }
+        }
+    }
+
+    /// Do `action`, if a press asked for it; a press allows one.
+    fn on_press(&mut self, action: DeviceAction) -> Result<Effect, String> {
+        if std::mem::take(&mut self.pressed) {
+            Ok(Effect::Device(action))
+        } else {
+            Err("this needs a press: call it from a button's handler, once per press".to_string())
         }
     }
 

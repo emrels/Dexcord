@@ -35,6 +35,15 @@ pub enum Permission {
     /// Keeping Discord from sending some of what it sends on its own.
     #[serde(rename = "block")]
     Block,
+    /// Text put on the clipboard, on a press.
+    #[serde(rename = "device.clipboard")]
+    DeviceClipboard,
+    /// Links opened outside Discord, on a press.
+    #[serde(rename = "device.open")]
+    DeviceOpen,
+    /// Files saved where downloads go, on a press.
+    #[serde(rename = "device.save")]
+    DeviceSave,
     #[serde(rename = "storage")]
     Storage,
     #[serde(rename = "network")]
@@ -117,6 +126,27 @@ pub const PERMISSIONS: &[Entry] = &[
         risk: RiskLevel::Medium,
         tells: "see your servers, channels and roles, the people in them, your friends and blocked users, who you message directly and who is in voice",
         capability: Some(Capability::Gateway),
+    },
+    Entry {
+        permission: Permission::DeviceOpen,
+        name: "device.open",
+        risk: RiskLevel::Medium,
+        tells: "open links in your browser or their app when you press its button",
+        capability: Some(Capability::Ui),
+    },
+    Entry {
+        permission: Permission::DeviceSave,
+        name: "device.save",
+        risk: RiskLevel::Medium,
+        tells: "save text files to your downloads when you press its button",
+        capability: Some(Capability::Ui),
+    },
+    Entry {
+        permission: Permission::DeviceClipboard,
+        name: "device.clipboard",
+        risk: RiskLevel::Medium,
+        tells: "replace what is on your clipboard when you press its button",
+        capability: Some(Capability::Ui),
     },
     Entry {
         permission: Permission::Appearance,
@@ -232,9 +262,16 @@ pub fn knows_private(held: &[Permission]) -> bool {
 /// What to warn the user of when permissions add up to more than each one says.
 pub fn warnings(held: &[Permission]) -> Vec<&'static str> {
     let mut warnings = Vec::new();
-    if sees_messages(held) && allows(held, Permission::Storage) {
+    if sees_messages(held)
+        && (allows(held, Permission::Storage) || allows(held, Permission::DeviceSave))
+    {
         warnings
             .push("this plugin can read messages and could keep copies of them on this computer");
+    }
+    if knows_private(held) && allows(held, Permission::DeviceOpen) {
+        warnings.push(
+            "this plugin knows what is private and could send it to a website when you press its button",
+        );
     }
     if sees_messages(held) && allows(held, Permission::Presence) {
         warnings.push(

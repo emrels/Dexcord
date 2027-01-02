@@ -160,10 +160,13 @@ A plugin is a folder with a manifest and readable `.ts` or `.js` files. Its mani
 | `block` | Stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `outgoing` | Read, change or stop messages before you send them |
 | `presence` | Read and change the status and activities others see |
+| `device.clipboard` | Replace what is on your clipboard, when you press its button |
+| `device.open` | Open links in your browser, Spotify or Steam, when you press its button |
+| `device.save` | Save text files to your downloads, when you press its button |
 | `storage` | Keep data on your computer |
 
 > [!IMPORTANT]
-> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. A `view.messages` plugin can make anyone, you included, seem to say what was never said. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages; with `presence` instead, it could show them to others.
+> Accept only plugins whose code you trust. A plugin does not run until you accept what it asks for, and Dexcord says so if an installed one's files change afterwards. A `view.messages` plugin can make anyone, you included, seem to say what was never said. An `outgoing` plugin can put what it has seen into the messages you send, and a plugin with `storage` plus `messages.read` or `outgoing` could keep copies of messages; with `presence` instead, it could show them to others. A `device.open` plugin that knows what is private could send it to a website in a link you open with its button.
 
 [`plugins/dexcord-keep-deleted`](plugins/dexcord-keep-deleted) is an example to read. Plugins are always readable script files: compiled ones, Wasm built from Rust or any other language, are not loaded.
 

@@ -41,6 +41,12 @@ pub(super) enum Request {
     BlockAdd { id: u64, what: Blockable },
     #[serde(rename = "block.remove")]
     BlockRemove { id: u64 },
+    #[serde(rename = "device.copy")]
+    DeviceCopy { text: String },
+    #[serde(rename = "device.open")]
+    DeviceOpen { url: String },
+    #[serde(rename = "device.save")]
+    DeviceSave { file: String, text: String },
     #[serde(rename = "presence.refresh")]
     PresenceRefresh {},
     #[serde(rename = "timer.set")]

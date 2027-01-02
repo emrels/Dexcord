@@ -85,6 +85,9 @@ const MEMBERS: &[(&str, &str, &str, &str)] = &[
     ("ui.remove", "Interface", "slot(", "`dx.ui.slot("),
     ("ui.menu", "Interface", "menu(", "`dx.ui.menu("),
     ("ui.menu.close", "Interface", "menu(", "`dx.ui.menu("),
+    ("device.copy", "Device", "copy(", "`dx.device.copy("),
+    ("device.open", "Device", "openLink(", "`dx.device.openLink("),
+    ("device.save", "Device", "saveFile(", "`dx.device.saveFile("),
     ("block.add", "Dexcord", "block(", "`dx.block("),
     ("block.remove", "Dexcord", "block(", "`dx.block("),
     (

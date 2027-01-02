@@ -81,7 +81,9 @@ react to; handlers then run one at a time. A changed setting starts the plugin
 again, so reading settings once is enough.
 
 A plugin has no network, sees no token or password and cannot send, react or
-click by itself.
+click by itself. When you press one of its buttons it can copy text, open a link
+or save a file, if it asks for that
+([On your computer](plugin-api.md#on-your-computer)).
 
 ## 4. Check it
 
