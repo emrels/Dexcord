@@ -478,8 +478,8 @@ export interface MessageDelete {
   readonly guildId?: string;
   /**
    * The message that was deleted, if Dexcord saw it: one that arrived, or was
-   * in a channel history Discord loaded, while a plugin with `messages.read`
-   * ran. Only the latest few thousand are remembered, in memory alone.
+   * in a channel history Discord loaded, while a running plugin listened for
+   * deletions or edits. Only the latest few thousand are remembered, in memory alone.
    */
   readonly message?: Message;
   /**

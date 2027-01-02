@@ -111,6 +111,7 @@ impl PluginProxyInterceptor {
 
     /// Add a plugin instance to the interceptor.
     pub fn add_plugin(&mut self, instance: PluginInstance) {
+        let instance_hears_past = instance.hears_past_messages();
         let slot = Slot {
             reads_gateway: reads_gateway(instance.manifest()),
             reads_messages: reads_messages(instance.manifest()),
@@ -126,10 +127,16 @@ impl PluginProxyInterceptor {
         if slot.asks_directory {
             *self.directory_wanted.get_mut() = true;
         }
-        if slot.reads_messages {
+        if slot.reads_messages && instance_hears_past {
             self.history.set_wanted(true);
         }
         self.plugins.get_mut().push(slot);
+    }
+
+    /// The messages plugins are told from: a runtime that is to make instances
+    /// for [`Self::add_plugin`] takes this one.
+    pub fn history(&self) -> SharedHistory {
+        self.history.clone()
     }
 
     /// Remove a plugin by manifest name.
@@ -290,8 +297,8 @@ impl PluginProxyInterceptor {
         }
 
         self.want_directory(next.iter().any(|slot| slot.asks_directory));
-        self.history
-            .set_wanted(next.iter().any(|slot| slot.reads_messages));
+        let past = hears_past_messages(&next).await;
+        self.history.set_wanted(past);
         *self.plugins.write().await = next;
         self.presence_is_stale().await;
         Ok(())
@@ -346,6 +353,16 @@ impl PluginProxyInterceptor {
         let allowed = plugins.iter().filter(|slot| may(slot));
         allowed.map(|slot| slot.instance.clone()).collect()
     }
+}
+
+/// Whether any of `slots` is to be told what messages said before.
+async fn hears_past_messages(slots: &[Slot]) -> bool {
+    for slot in slots.iter().filter(|slot| slot.reads_messages) {
+        if slot.instance.lock().await.hears_past_messages() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether a plugin is shown what goes over the Gateway. A script is told of

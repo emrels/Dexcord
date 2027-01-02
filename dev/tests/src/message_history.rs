@@ -179,6 +179,37 @@ async fn history_answer(running: &PluginProxyInterceptor, uri: &str, body: Value
 
 #[tokio::test]
 #[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_messages_are_held_only_while_someone_listens_for_their_past() {
+    let plugin = |code: &str| LoadedPlugin {
+        manifest: manifest(r#""messages.read""#, "").unwrap(),
+        path: std::env::temp_dir(),
+        code: code.as_bytes().to_vec(),
+        modules: Default::default(),
+        enabled: true,
+        instance_id: uuid::Uuid::new_v4(),
+    };
+    let new_only = plugin(r#"export default (dx) => dx.on("messageCreate", () => {});"#);
+    let edits = plugin(r#"export default (dx) => dx.on("messageUpdate", () => {});"#);
+    let running = PluginProxyInterceptor::from_plugins(vec![(new_only, Default::default())])
+        .await
+        .unwrap();
+    let live = || frame("MESSAGE_CREATE", message("5", "hi"));
+    from_server(&running, live()).await;
+    assert_eq!(content(&running.history(), "5"), None);
+
+    running
+        .sync(vec![(edits, Default::default())])
+        .await
+        .unwrap();
+    from_server(&running, live()).await;
+    assert_eq!(content(&running.history(), "5").as_deref(), Some("hi"));
+
+    running.sync(Vec::new()).await.unwrap();
+    assert_eq!(content(&running.history(), "5"), None);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
 async fn script_knows_live_and_loaded_messages_through_the_proxy() {
     let plugin = LoadedPlugin {
         manifest: manifest(r#""messages""#, "").unwrap(),

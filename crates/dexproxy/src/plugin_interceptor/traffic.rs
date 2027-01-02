@@ -90,6 +90,7 @@ impl ProxyInterceptor for PluginProxyInterceptor {
             // Every script is told of every deletion, also of what one before
             // it keeps; what any of them keeps is taken out at the end.
             let mut kept = Vec::new();
+            let mut past = false;
             for plugin in self.instances(|slot| slot.reads_gateway).await {
                 let mut plugin = plugin.lock().await;
                 if !plugin.hears_gateway() {
@@ -102,6 +103,11 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                         "Plugin failed on an event: {e}"
                     ),
                 }
+                // One may have begun to listen since it started.
+                past |= plugin.hears_past_messages();
+            }
+            if past {
+                self.history.set_wanted(true);
             }
             // After the scripts: they are told what was there before it.
             self.history.apply(text);

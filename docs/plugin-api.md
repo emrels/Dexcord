@@ -216,7 +216,7 @@ These events tell what the server says happened, with ids and the fields of `dex
 
 #### What a message said before
 
-A `messageDelete` handler is given `event.message`, and a `messageUpdate` handler `event.before`, where Dexcord saw the message earlier: it arrived, or was in a channel history Discord loaded, while a plugin with `messages.read` was running. Both are absent otherwise, so write for that. Dexcord remembers the latest 5000 messages, and at most 4 MiB of them, in memory alone: nothing is written to disk, and all of it is dropped when no running plugin may read messages or Dexcord stops.
+A `messageDelete` handler is given `event.message`, and a `messageUpdate` handler `event.before`, where Dexcord saw the message earlier: it arrived, or was in a channel history Discord loaded, while a running plugin with `messages.read` listened for deletions or edits. Both are absent otherwise, so write for that. Dexcord remembers the latest 5000 messages, and at most 4 MiB of them, in memory alone: nothing is written to disk, and all of it is dropped when no running plugin listens for them or Dexcord stops.
 
 ```js
 export default (dx) => {
@@ -466,7 +466,7 @@ Credentials stay in the proxy. This holds for every plugin, whatever its permiss
 - **Changing what is sent**: of a message, a plugin with `outgoing` changes only the fields of [a message on its way out](#script-plugins), never where it goes; `block` can only stop the [named requests](#blocking).
 - **Other sockets**: only the main Gateway (`gateway*.discord.gg`) is read, not voice or QR sign-in sockets.
 
-Message content is personal: a plugin with `messages.read` or `outgoing` sees it, and what such a plugin logs is thrown away. While one with `messages.read` runs, the proxy holds the latest messages [in memory](#what-a-message-said-before).
+Message content is personal: a plugin with `messages.read` or `outgoing` sees it, and what such a plugin logs is thrown away. While one listens for deletions or edits, the proxy holds the latest messages [in memory](#what-a-message-said-before).
 
 ## Manifest
 

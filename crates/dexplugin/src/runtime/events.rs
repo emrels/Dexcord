@@ -62,6 +62,13 @@ impl PluginInstance {
         Ok(kept)
     }
 
+    /// Whether it listens for what is done to a message, and so is to be told
+    /// what the message said before.
+    pub fn hears_past_messages(&self) -> bool {
+        let script = &self.store.data().script;
+        script.subscribes("messageDelete") || script.subscribes("messageUpdate")
+    }
+
     /// Whether it keeps Discord from sending `what`. That
     /// takes no call, so it holds while the plugin waits for its share of time.
     pub fn blocks(&self, what: Blockable) -> bool {
