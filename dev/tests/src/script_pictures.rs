@@ -12,8 +12,9 @@ use dexproxy::{
 use serde_json::{json, Value};
 use std::path::Path;
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfirst";
-const BANNER: &[u8] = b"\x89PNG\r\n\x1a\nsecond";
+/// The beginnings of two PNG files, each 64 pixels on a side.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40first";
+const BANNER: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40second";
 
 const SHOWS: &str = r#"export default (dx) => {
     dx.on("userView", (user) => {
@@ -22,7 +23,9 @@ const SHOWS: &str = r#"export default (dx) => {
         if (user.username === "sly") user.avatar = "images/other.png";
     });
     dx.on("memberView", (member) => {
-        if (member.username === "ada") member.avatar = "images/cat.png";
+        if (member.username !== "ada") return;
+        member.avatar = "images/cat.png";
+        member.banner = null;
     });
 };"#;
 
@@ -73,6 +76,11 @@ fn only_png_files_of_the_plugins_own_are_its_pictures() {
     assert!(why("images/none.png").contains("by that very name"));
     std::fs::write(folder.path().join("images/cat.png"), b"GIF89a").unwrap();
     assert!(why("images/cat.png").contains("not a PNG"));
+    // One that declares itself too large to be drawn.
+    let mut wide = PNG.to_vec();
+    wide[16..20].copy_from_slice(&(package::MAX_IMAGE_SIDE + 1).to_be_bytes());
+    std::fs::write(folder.path().join("images/cat.png"), wide).unwrap();
+    assert!(why("images/cat.png").contains("pixels wide or high"));
     let mut large = PNG.to_vec();
     large.resize(package::MAX_IMAGE_BYTES as usize + 1, 0);
     std::fs::write(folder.path().join("images/cat.png"), large).unwrap();
@@ -89,11 +97,51 @@ fn a_manifest_lists_only_png_paths_inside_the_folder() {
         (r"images\\cat.png", false),
         ("node_modules/cat.png", false),
         ("cat.gif", false),
+        ("1/2/3/4/5/6/7/8/cat.png", true),
+        ("1/2/3/4/5/6/7/8/9/cat.png", false),
     ] {
         let toml = format!("images = ['{listed}']\n[reasons]\n\"view.users\" = \"x\"");
         let read = manifest(r#""view.users""#, &toml).unwrap();
         assert_eq!(read.validate().is_ok(), fits, "{listed}");
     }
+}
+
+#[test]
+fn a_picture_is_not_read_through_a_link() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut plugin = plugin(folder.path());
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("cat.png"), PNG).unwrap();
+    // A junction needs no right of its own, as a link does.
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(folder.path().join("linked"))
+        .arg(outside.path())
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    plugin.manifest.about.images = vec!["linked/cat.png".into()];
+    let why = package::images(folder.path(), &plugin.manifest).unwrap_err();
+    assert!(why.to_string().contains("of the plugin's own"), "{why}");
+}
+
+#[test]
+fn a_picture_in_a_folder_stays_in_a_packed_plugin() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut plugin = plugin(folder.path());
+    let listed = "name = \"demo\"\nversion = \"1.0.0\"\ndescription = \"d\"\n\
+                  main = \"main.js\"\npermissions = [\"view.users\"]\n\
+                  images = [\"images/cat.png\"]\n[reasons]\n\"view.users\" = \"x\"\n";
+    std::fs::write(folder.path().join("dexcord-plugin.toml"), listed).unwrap();
+    plugin.manifest.about.images = vec!["images/cat.png".into()];
+    let out = tempfile::tempdir().unwrap();
+    let archive = out.path().join("demo.zip");
+    package::pack(folder.path(), &plugin.manifest, &archive, None).unwrap();
+    let unpacked = out.path().join("unpacked");
+    std::fs::create_dir(&unpacked).unwrap();
+    package::unpack(&archive, &unpacked).unwrap();
+    let images = package::images(&unpacked, &plugin.manifest).unwrap();
+    assert_eq!(images["images/cat.png"], PNG);
 }
 
 fn asked(host: &str, uri: &str) -> RestRequest {
@@ -129,7 +177,9 @@ async fn script_pictures_are_given_to_the_client_and_served_by_the_proxy() {
     let data = json!({
         "guild_id": "9",
         "users": [user("2", "ada"), eve, user("4", "sly")],
-        "updated_members": [{ "user_id": "2", "roles": [], "joined_at": "2020-01-01" }],
+        "updated_members": [
+            { "user_id": "2", "roles": [], "joined_at": "2020-01-01", "banner": "own" },
+        ],
     });
     let sent = json!({ "op": 0, "t": "PASSIVE_UPDATE_V2", "s": 1, "d": data }).to_string();
     let shown = running.view_server_message(&sent).await.unwrap();
@@ -145,6 +195,7 @@ async fn script_pictures_are_given_to_the_client_and_served_by_the_proxy() {
     // A picture the manifest does not list is not shown.
     assert_eq!(users[2]["avatar"], "real");
     assert_eq!(shown["d"]["updated_members"][0]["avatar"], cat);
+    assert_eq!(shown["d"]["updated_members"][0]["banner"], Value::Null);
 
     let cdn = "cdn.discordapp.com";
     for (uri, content) in [
@@ -161,6 +212,14 @@ async fn script_pictures_are_given_to_the_client_and_served_by_the_proxy() {
     assert!(answer(&running, cdn, "/avatars/2/real.webp")
         .await
         .is_none());
+    // A file someone named like a picture is Discord's to answer.
+    for uri in [
+        format!("/attachments/1/2/{cat}.png"),
+        "/attachments/1/2/dec0dec0.zip".to_string(),
+        "/avatars/2/dec0dec0.zip".to_string(),
+    ] {
+        assert!(answer(&running, cdn, &uri).await.is_none(), "{uri}");
+    }
     let elsewhere = format!("/avatars/2/{cat}.webp");
     assert!(answer(&running, "discord.com", &elsewhere).await.is_none());
 }

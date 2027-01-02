@@ -137,7 +137,7 @@ dx.on("userView", (user) => {
 });
 ```
 
-- `images` lists at most 16 PNG files of the plugin's folder, each at most 1 MiB and 4 MiB together. A path that is not listed is not shown. The proxy gives Discord the file itself: Discord's servers are neither asked for it nor sent it.
+- `images` lists at most 16 PNG files of the plugin's folder, each at most 1 MiB, 4 MiB together, and 4096 pixels on a side. A path that is not listed is not shown. While Dexcord runs, the proxy gives Discord the file itself: Discord's servers are neither asked for it nor sent it.
 - A member who has an avatar of their own in a server keeps it there unless `memberView` changes it. An animated picture is shown still.
 - A banner is changed only where Discord says what it is, as in a profile.
 
@@ -477,7 +477,7 @@ Packing and installing take only these:
 | The script files above | 2 MiB together |
 | `README.md`, `LICENSE`, `LICENSE.md`, `LICENSE.txt`, at the top | 256 KiB each |
 | The PNG file the manifest names as `icon`, at the top | 256 KiB |
-| The PNG files the manifest lists in `images` | 1 MiB each, 4 MiB together |
+| The PNG files the manifest lists in `images` | 1 MiB each, 4 MiB together, 4096 pixels on a side |
 | `dexcord-plugin.sig`, at the top (see [Signing](#signing)) | 4 KiB |
 
 A link in the place of one of these files is refused, not followed: it could lead to a file that was never meant to be shared. Any tool may make the `.zip`, Windows PowerShell's `Compress-Archive` included, as long as `dexcord-plugin.toml` is at its top.

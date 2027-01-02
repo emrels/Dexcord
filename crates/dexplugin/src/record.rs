@@ -60,7 +60,7 @@ impl InstallRecord {
     }
 
     /// Whether what is in `folder` is no longer what was installed: the
-    /// manifest or the code differs, or cannot be read.
+    /// manifest, the code or a picture differs, or cannot be read.
     pub fn changed(&self, folder: &Path, manifest: &PluginManifest) -> bool {
         content_hash(folder, manifest).map_or(true, |hash| hash != self.hash)
     }
@@ -76,7 +76,7 @@ pub fn install_facts(
         return Ok(vec![("Installed", "not by Dexcord".to_string())]);
     };
     let changed = if record.changed(&plugin.path, &plugin.manifest) {
-        "yes: its manifest or code differs"
+        "yes: its manifest, code or pictures differ"
     } else {
         "no"
     };

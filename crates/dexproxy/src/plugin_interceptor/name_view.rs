@@ -20,6 +20,22 @@ use tracing::{error, warn};
 /// Most names a plugin is asked about in one call.
 const ASKED_AT_ONCE: usize = 200;
 
+/// The id of a plugin's picture that `path` asks Discord's image server for:
+/// as an avatar or a banner, and nowhere else, so that a file someone named
+/// like one is left alone.
+fn picture_asked(path: &str) -> Option<&str> {
+    let segments: Vec<&str> = path.split('/').collect();
+    let file = match segments[..] {
+        ["", "avatars" | "banners", _, file] => file,
+        ["", "guilds", _, "users", _, "avatars" | "banners", file] => file,
+        _ => return None,
+    };
+    let id = file.split('.').next().unwrap_or_default();
+    let ours =
+        id.len() == 32 && id.starts_with(PICTURE_MARK) && id.bytes().all(|b| b.is_ascii_hexdigit());
+    ours.then_some(id)
+}
+
 /// Take into `now` what a plugin set. False where it set a picture that it
 /// does not list.
 fn apply(spot: &Spot, now: &mut Look, change: NameChange, pictures: &PictureIds) -> bool {
@@ -197,11 +213,7 @@ impl PluginProxyInterceptor {
             return None;
         }
         let path = req.uri.split('?').next().unwrap_or_default();
-        let file = path.rsplit('/').next().unwrap_or_default();
-        let id = file.split('.').next().unwrap_or_default();
-        if !id.starts_with(PICTURE_MARK) {
-            return None;
-        }
+        let id = picture_asked(path)?;
         let mut headers = HeaderMap::new();
         let (status, reason, body) = match self.names.picture(id) {
             Some(content) => {

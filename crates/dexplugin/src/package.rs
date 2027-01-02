@@ -27,6 +27,9 @@ pub const MAX_IMAGES: usize = 16;
 pub const MAX_IMAGE_BYTES: u64 = 1024 * 1024;
 /// Most they may hold together.
 pub const MAX_IMAGES_BYTES: u64 = 4 * 1024 * 1024;
+/// Most pixels one may be wide or high: a small file can declare a picture that
+/// takes all of Discord's memory to draw.
+pub const MAX_IMAGE_SIDE: u32 = 4096;
 
 /// Most script files a plugin may have.
 pub const MAX_SOURCE_FILES: usize = 64;
@@ -126,7 +129,20 @@ fn is_packaged(path: &str) -> bool {
 
 /// Whether a plugin may list this path, written with `/`, in `images`.
 pub(crate) fn is_image_path(path: &str) -> bool {
-    path.ends_with(".png") && is_packaged(path)
+    // No deeper than an archive is unpacked.
+    path.ends_with(".png") && path.split('/').count() <= MAX_DEPTH + 1 && is_packaged(path)
+}
+
+/// The width and height a PNG file declares in the header it begins with.
+fn png_size(content: &[u8]) -> Option<(u32, u32)> {
+    let header = content.strip_prefix(PNG)?.get(4..16)?;
+    let (kind, size) = header.split_at(4);
+    if kind != b"IHDR" {
+        return None;
+    }
+    let (width, height) = size.split_at(4);
+    let read = |bytes: &[u8]| bytes.try_into().ok().map(u32::from_be_bytes);
+    Some((read(width)?, read(height)?))
 }
 
 /// The file at `path`, written with `/`, in `folder`: by its very name at each
@@ -166,8 +182,9 @@ pub fn images(folder: &Path, manifest: &PluginManifest) -> DexResult<BTreeMap<St
             return Err(refused("is too large, or the pictures are together"));
         }
         let content = std::fs::read(path)?;
-        if !content.starts_with(PNG) {
-            return Err(refused("is not a PNG file"));
+        let (width, height) = png_size(&content).ok_or_else(|| refused("is not a PNG file"))?;
+        if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE {
+            return Err(refused("is more than 4096 pixels wide or high"));
         }
         images.insert(name.clone(), content);
     }
