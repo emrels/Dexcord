@@ -17,6 +17,7 @@ mod data_dir;
 mod dexcli_launch;
 #[cfg(test)]
 mod dexcli_plugin_check;
+mod dexcli_plugin_dev;
 mod dexcli_plugin_info;
 mod dexcli_plugins;
 #[cfg(test)]
