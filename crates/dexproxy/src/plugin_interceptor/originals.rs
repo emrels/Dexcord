@@ -141,6 +141,11 @@ impl Originals {
         let version = Version::of(real, shown);
         let changed = version.changed();
         let mut kept = self.lock();
+        // Whatever becomes of this, the client is no longer left with only
+        // what an earlier run showed it.
+        if whole {
+            kept.marked.seen(id);
+        }
         let known = kept.messages.get(id);
         if known.is_none() && !changed {
             // Given whole and as it is, the client holds no change of it.
@@ -205,19 +210,19 @@ impl Originals {
         let Some(id) = plugin_view::edited_message(req) else {
             return true;
         };
-        let known = {
+        let (versions, unseen) = {
             let kept = self.lock();
-            (kept.messages.get(id).cloned(), kept.marked.contains(id))
+            (kept.messages.get(id).cloned(), kept.marked.unseen(id))
         };
-        let versions = match known {
-            (Some(versions), _) => versions,
-            (None, false) => return true,
-            // The client may still show it as changed by an earlier run.
-            (None, true) => {
-                return serde_json::from_slice::<Value>(&req.body).is_ok_and(|body| {
-                    body.get("content").is_none() && body.get("attachments").is_none()
-                });
-            }
+        // The client may still show it as an earlier run changed it, which
+        // what is remembered now, from a quote of it, says nothing of.
+        if unseen {
+            return serde_json::from_slice::<Value>(&req.body).is_ok_and(|body| {
+                body.get("content").is_none() && body.get("attachments").is_none()
+            });
+        }
+        let Some(versions) = versions else {
+            return true;
         };
         let Ok(mut body) = serde_json::from_slice::<Value>(&req.body) else {
             return false;

@@ -429,9 +429,49 @@ async fn script_view_change_kept_by_the_client_is_not_saved_after_a_restart() {
         .await
         .is_some());
 
+    // A quote of it is not the message itself, however it is shown.
+    let running = start(ASKED).await;
+    let mut reply = message("7", "reply");
+    reply["referenced_message"] = message("5", "shout");
+    history(&running, json!([reply])).await;
+    assert_eq!(
+        saved(&running, "5", json!({ "content": "SHOUT" })).await,
+        None
+    );
+    let running = start(quiet).await;
+
     // Loaded again, it is shown as it is and saved as typed.
     history(&running, json!([message("5", "shout")])).await;
     let sent = saved(&running, "5", json!({ "content": "new" })).await;
     assert_eq!(sent.unwrap()["content"], "new");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_view_changes_nothing_that_cannot_be_noted() {
+    let folder = tempfile::tempdir().unwrap();
+    // A folder where the file should be.
+    let running = PluginProxyInterceptor::new().noting_changes_in(folder.path().into());
+    let wanted = vec![(plugin(r#""view.messages""#, ASKED), Default::default())];
+    running.sync(wanted).await.unwrap();
+
+    let mut reply = message("7", "reply");
+    reply["referenced_message"] = message("5", "shout");
+    let page = json!([reply, message("6", "shout")]);
+    assert_eq!(history(&running, page.clone()).await, page);
+}
+
+#[tokio::test]
+#[ignore = "needs DEXCORD_JS_ENGINE"]
+async fn script_view_note_cut_short_does_not_run_into_the_next() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("changed-messages");
+    std::fs::write(&file, "8\n12").unwrap();
+    let running = PluginProxyInterceptor::new().noting_changes_in(file.clone());
+    let wanted = vec![(plugin(r#""view.messages""#, ASKED), Default::default())];
+    running.sync(wanted).await.unwrap();
+
+    history(&running, json!([message("5", "shout")])).await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "8\n12\n5\n");
 }

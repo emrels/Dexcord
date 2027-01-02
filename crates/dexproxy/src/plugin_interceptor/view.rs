@@ -126,10 +126,11 @@ impl PluginProxyInterceptor {
                 ViewChanges::blank(quote);
             }
         }
-        for (message, was) in page.iter().zip(&sent) {
-            let (quote, was) = (&message["referenced_message"], &was["referenced_message"]);
-            if quote != was {
-                self.originals.record(was, quote, false);
+        for (message, was) in page.iter_mut().zip(&sent) {
+            let was = &was["referenced_message"];
+            let quote = &message["referenced_message"];
+            if quote != was && !self.originals.record(was, quote, false) {
+                message["referenced_message"] = was.clone();
             }
         }
 
