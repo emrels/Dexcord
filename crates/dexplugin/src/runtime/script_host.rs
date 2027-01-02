@@ -153,6 +153,11 @@ fn answer_script(state: &mut PluginState, request: &str) -> String {
     let (answer, effect) = state.script.ask(request);
     match effect {
         Effect::None | Effect::Answer(_) => {}
+        Effect::Device(action) => {
+            if let Err(why) = state.device.perform(&state.manifest.name, &action) {
+                return serde_json::json!({ "error": why }).to_string();
+            }
+        }
         Effect::Show(scene) => state.scene.set(scene),
         Effect::Log { level, text, .. } if state.for_author => {
             if state.kept_log.len() < MAX_KEPT_LINES {

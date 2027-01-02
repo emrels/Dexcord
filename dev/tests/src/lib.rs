@@ -109,6 +109,8 @@ mod plugin_update;
 #[cfg(test)]
 mod script_block;
 #[cfg(test)]
+mod script_device;
+#[cfg(test)]
 mod script_notices;
 #[cfg(test)]
 mod script_plugins;

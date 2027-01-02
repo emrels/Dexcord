@@ -64,6 +64,9 @@ With a build from source, build the engine once first (**Running one**, below). 
 | `dx.channels.get(id)` | `directory` | A channel, thread or direct conversation |
 | `dx.members.get(guildId, userId)` | `directory` | Someone's nickname and roles in a server |
 | `dx.voice.get(userId)` | `directory` | Where someone is in voice |
+| `dx.device.copy(text)` | `device.clipboard` | Put text on the clipboard. See [On your computer](#on-your-computer) |
+| `dx.device.openLink(url)` | `device.open` | Open a link in the browser or its app |
+| `dx.device.saveFile(name, text)` | `device.save` | Ask you where to save a text file |
 | `dx.block("typing" \| "analytics")` | `block` | Keep Discord from sending it. See [Blocking](#blocking) |
 | `dx.on("presenceSend", handler)` | `presence` | Change the status and activities others see. See [Presence](#presence) |
 | `dx.presence.refresh()` | `presence` | Have that handler asked again |
@@ -114,12 +117,15 @@ A permission is an area or one action in it: `messages` is `messages.read` and `
 | `messages.keep` | high | keep deleted messages on screen; asked together with `messages.read`, which tells of deletions |
 | `activity.read` | high | see the status and activities of others, and when they type |
 | `directory` | medium | see your servers, channels and roles, the people in them, your friends and blocked users, who you message directly and who is in voice |
+| `device.open` | medium | open links in your browser or their app when you press its button |
+| `device.save` | medium | ask you where to save a text file when you press its button |
+| `device.clipboard` | medium | replace what is on your clipboard when you press its button |
 | `appearance` | low | change how Discord looks |
 | `interface` | low | add its own buttons and menus |
 | `block` | low | stop Discord from showing others that you are typing, and from uploading usage statistics |
 | `storage` | low | keep data on this computer |
 
-Three combinations are warned of: with `messages.read`, `view.messages` or `outgoing`, `storage` (it could keep copies of messages) and `presence` (it could show them to others), and `appearance` with `interface` (it could imitate Discord's warnings).
+These combinations are warned of: with `messages.read`, `view.messages` or `outgoing`, `storage` or `device.save` (it could keep copies of messages) and `presence` (it could show them to others); with any of those, `directory` or `activity.read`, `device.open` (it could send what it knows to a website in a link you open); and `appearance` with `interface` (it could imitate Discord's warnings).
 
 A manifest lists what the plugin cannot do without in `permissions` and the rest in `optional_permissions` (which may overlap neither with them nor with each other, as `messages` does with `messages.read`), and gives its reason for each, one line of at most 200 characters; `install` and `info` show it as the author's words. The user may refuse an optional one, and `dx.permissions.has` tells what the plugin holds.
 
@@ -359,6 +365,26 @@ export default (dx) => {
 ```
 
 A menu opens from the press of a slot button and hangs under it, or above it at the bottom of the window, with the plugin's name at its top. Dexcord shows it only if the user has just pressed that button, once per press, so call `ui.menu` from `onPress`; it also closes when the title bar goes (full screen) or Dexcord's own menu opens. It may hold `column` and `row` (with `gap` and `padding`, 0 to 32), `text`, `button`, `toggle` and `divider`; at most 64 nodes, 4 deep, lines of 100 characters. One menu is open at a time across all plugins. Pressing outside it, `Esc` or dragging the window closes it, and that press does nothing else in Discord (another plugin button is still pressed). What does not fit in the window is cut off; there is no scrolling.
+
+### On your computer
+
+```js
+export default (dx) => {
+  dx.ui.slot("titleBar", () => ({
+    type: "button",
+    label: "Wiki",
+    onPress: () => dx.device.openLink("https://en.wikipedia.org/"),
+  }));
+};
+```
+
+`dx.device` reaches outside Discord, and only for something you pressed: each call needs a press of one of the plugin's own buttons or toggles, in a slot or a menu, and one press allows one call. It may come after an `await` in that handler. A timer, an event or a second call throws, as does anything not listed here. It works only with the native layer, since that is where buttons are.
+
+- `copy(text)` puts the text on the clipboard. A plugin cannot read the clipboard.
+- `openLink(url)` opens `https://` and `http://` links in your browser, `spotify:<track|album|artist|playlist|episode|show|user>:<id>` in Spotify and `steam://openurl/https://…` in Steam. The link is at most 2048 characters, percent-encoded (no spaces or quotes), with no name before the host. Every other scheme is refused.
+- `saveFile(name, text)` opens Windows' "Save As" window, named after the plugin, with `name` filled in; the window starts in your downloads folder until you have saved elsewhere. The name is plain letters, digits, spaces and `- _ ( ) .`, ending in `.txt`, `.md`, `.json` or `.log`. Nothing is written unless you press Save, and a file of that name is replaced only if you say so there. A name you type with an ending other than `.txt`, `.md`, `.json` or `.log` gets the plugin's ending after it. The file is not opened.
+
+A call that Windows refuses throws too, as does `saveFile` while a save window is open. The text of one call is limited by the 64 KiB any call may carry. `openLink` and `saveFile` return before anything has happened: the plugin is not told whether a link opened, whether you saved, or where.
 
 ### Not there yet
 

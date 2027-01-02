@@ -283,6 +283,17 @@
         },
       };
     },
+    device: Object.freeze({
+      copy(text) {
+        ask("device.copy", { text: String(text) });
+      },
+      openLink(url) {
+        ask("device.open", { url: String(url) });
+      },
+      saveFile(name, text) {
+        ask("device.save", { file: String(name), text: String(text) });
+      },
+    }),
     presence: Object.freeze({
       refresh() {
         ask("presence.refresh", {});

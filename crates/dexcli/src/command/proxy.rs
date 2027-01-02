@@ -2,6 +2,7 @@
 
 use dexcli::{
     configured_plugins, log_updates, open_plugin_loader, persist_ca, plugin_stamp, watch_plugins,
+    Desktop,
 };
 use dexcore::{DexConfig, DexResult};
 use dexproxy::PluginProxyInterceptor;
@@ -43,6 +44,7 @@ pub(crate) async fn run(
 
         let interceptor = PluginProxyInterceptor::new()
             .with_storage_on_disk()
+            .with_device(std::sync::Arc::new(Desktop))
             .noting_changes_in(dexcore::data_dir().join("changed-messages"));
         interceptor.sync(loaded_plugins).await?;
         let interceptor = std::sync::Arc::new(interceptor);

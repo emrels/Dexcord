@@ -49,6 +49,9 @@
 // | `messages.keep` | Keep deleted messages on screen; with `messages.read`    |
 // | `view.messages` | Read your messages and change how they look to you. They    |
 // |                 | can seem to say what was never said                      |
+// | `device.clipboard` | Replace what is on your clipboard, on a press         |
+// | `device.open`   | Open links in your browser or their app, on a press      |
+// | `device.save`   | Ask where to save a text file, on a press                |
 // | `block`         | Stop Discord from showing others that you are typing,    |
 // |                 | and from uploading usage statistics                      |
 // | `outgoing`      | Read, change or stop messages before you send them. It   |
@@ -59,7 +62,8 @@
 // | `storage`       | Keep data on this computer                               |
 //
 // A plugin has no network. An `outgoing` plugin can still write what it has
-// seen into the messages you send: install one only if you trust it as you
+// seen into the messages you send, and a `device.open` one into a link you
+// open with its button: install either only if you trust it as you
 // trust what you type. With `messages.read` or `outgoing` and `storage`, the
 // user is also warned that the plugin could keep copies of messages; with
 // `presence` instead, that it could show them to others; with
@@ -135,6 +139,7 @@ export interface Dexcord {
   readonly voice: Voice;
 
   readonly presence: PresenceControl;
+  readonly device: Device;
   readonly ui: Interface;
   readonly permissions: Permissions;
   readonly settings: Settings;
@@ -657,6 +662,40 @@ export interface Style {
 
 /** `#rrggbb` or `#rrggbbaa`. */
 export type Color = `#${string}`;
+
+// --------------------------------------------------------------- computer
+
+/**
+ * What a press can do outside Discord. Each call needs a press of one of the
+ * plugin's own buttons or toggles: call it from that handler, and one press
+ * allows one call. Called otherwise, such as from a timer, or a second time,
+ * it throws; so does a link or a name that is not allowed.
+ */
+export interface Device {
+  /**
+   * Put `text` on the clipboard, in place of what is there.
+   * Permission: `device.clipboard`.
+   */
+  copy(text: string): void;
+
+  /**
+   * Open a link in the browser, or in its app. Only `https://`, `http://`,
+   * `spotify:<track|album|artist|playlist|episode|show|user>:<id>` and
+   * `steam://openurl/https://…`, at most 2048 characters, percent-encoded.
+   * Permission: `device.open`.
+   */
+  openLink(url: string): void;
+
+  /**
+   * Ask the user where to save `text`, in Windows' "Save As" window with
+   * `name` filled in. The name is plain letters, digits, spaces and
+   * `- _ ( ) .`, ending in `.txt`, `.md`, `.json` or `.log`. Returns at once:
+   * the plugin is not told whether the file was saved, or where. While a save
+   * window is open, another call throws.
+   * Permission: `device.save`.
+   */
+  saveFile(name: string, text: string): void;
+}
 
 // ------------------------------------------------------------- interface
 

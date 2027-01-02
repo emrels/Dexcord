@@ -191,8 +191,18 @@ impl PluginInstance {
         };
         let data = data.to_string();
         let bytes = data.len();
-        self.call_sized::<(String, String), (String,)>("dispatch", (name.to_string(), data), bytes)
-            .await?;
+        // Starting a failed plugin over forgets that it was pressed, so that
+        // comes first.
+        if self.poisoned && self.failures < MAX_FAILURES {
+            self.restart().await?;
+        }
+        self.store.data_mut().script.pressed = name == "press";
+        let told = self
+            .call_sized::<(String, String), (String,)>("dispatch", (name.to_string(), data), bytes)
+            .await;
+        // What the handler left undone is not allowed later.
+        self.store.data_mut().script.pressed = false;
+        told?;
         Ok(())
     }
 

@@ -83,6 +83,35 @@ async fn script_watched_interceptor_follows_accepting_and_switches() {
 }
 
 #[test]
+fn what_a_tied_process_opens_outlives_the_guard() {
+    // It waits until it is tied before it opens anything, as Windows does for
+    // a browser: with a start of its own.
+    let open = "Start-Sleep 2; (Start-Process ping -ArgumentList '-n','60','127.0.0.1' \
+                -WindowStyle Hidden -PassThru).Id; Start-Sleep 60";
+    let mut child = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", open])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let guard = tie_to_this_process(child.as_raw_handle()).unwrap();
+
+    let mut opened = String::new();
+    let stdout = child.stdout.take().unwrap();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(stdout), &mut opened).unwrap();
+    let opened: u32 = opened.trim().parse().unwrap();
+    drop(guard);
+    child.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+
+    // Ends it, which only a running one can be.
+    let ended = std::process::Command::new("taskkill")
+        .args(["/F", "/PID", &opened.to_string()])
+        .output()
+        .unwrap();
+    assert!(ended.status.success(), "ended with the guard");
+}
+
+#[test]
 fn a_tied_process_ends_with_its_guard() {
     let mut child = std::process::Command::new("ping")
         .args(["-n", "60", "127.0.0.1"])

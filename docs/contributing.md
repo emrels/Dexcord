@@ -235,7 +235,7 @@ let event = parse_event(data).unwrap();
 ### Unsafe Code
 
 - **Every** `unsafe` block has a `SAFETY:` comment explaining why it is sound
-- Unsafe is confined to `dexnative` (hooks and FFI into Discord), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) `dexcli/src/injector.rs` (DLL injection and the job object holding the proxy child), `dexcli/src/trust.rs` (the Windows certificate store), `dexcli/src/shortcut.rs` (the message box of a failed start) and `dexjs/src/wasi.rs` (the C library's calls, answered inside the sandbox)
+- Unsafe is confined to `dexnative` (hooks and FFI into Discord), `dexhost` (DLL entry, Wasmtime), `dexside` (side-load DLL) `dexcli/src/injector.rs` (DLL injection and the job object holding the proxy child), `dexcli/src/trust.rs` (the Windows certificate store), `dexcli/src/shortcut.rs` (the message box of a failed start), `dexcli/src/device.rs` (the clipboard, opening a link and the save window) and `dexjs/src/wasi.rs` (the C library's calls, answered inside the sandbox)
 - Document invariants: pointer validity, lifetimes, concurrency
 
 ```rust

@@ -6,7 +6,7 @@ use crate::api::EVENTS;
 use crate::permission::{Permission, PERMISSIONS};
 
 /// What calls a member that needs a permission; events are told by their names.
-const CALLS: [(&str, Permission); 15] = [
+const CALLS: [(&str, Permission); 18] = [
     ("users.get(", Permission::Directory),
     ("users.me(", Permission::Directory),
     ("guilds.get(", Permission::Directory),
@@ -19,6 +19,9 @@ const CALLS: [(&str, Permission); 15] = [
     ("presence.refresh(", Permission::Presence),
     ("ui.slot(", Permission::Interface),
     ("ui.menu(", Permission::Interface),
+    ("device.copy(", Permission::DeviceClipboard),
+    ("device.openLink(", Permission::DeviceOpen),
+    ("device.saveFile(", Permission::DeviceSave),
     ("storage.get(", Permission::Storage),
     ("storage.set(", Permission::Storage),
     ("storage.delete(", Permission::Storage),

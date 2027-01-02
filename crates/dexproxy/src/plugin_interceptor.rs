@@ -16,7 +16,9 @@ use dexplugin::directory::SharedDirectory;
 use dexplugin::history::SharedHistory;
 use dexplugin::manifest::{LoadedPlugin, PluginManifest};
 use dexplugin::permission;
-use dexplugin::runtime::{Budget, PluginInstance, PluginRuntime, RuntimeOptions, SharedScene};
+use dexplugin::runtime::{
+    Budget, PluginInstance, PluginRuntime, RuntimeOptions, SharedDevice, SharedScene,
+};
 use dexplugin::storage::PluginStorages;
 use directory::asks_directory;
 use presence::LastPresence;
@@ -49,6 +51,8 @@ pub struct PluginProxyInterceptor {
     history: SharedHistory,
     /// What messages the client shows otherwise really say.
     originals: originals::Originals,
+    /// What does on this computer what a press asks for.
+    device: Option<SharedDevice>,
 }
 
 /// One running plugin.
@@ -109,6 +113,7 @@ impl PluginProxyInterceptor {
             directory_asked: AtomicBool::new(false),
             history: SharedHistory::default(),
             originals: originals::Originals::default(),
+            device: None,
         }
     }
 
@@ -123,6 +128,13 @@ impl PluginProxyInterceptor {
     /// disk, and after a restart one is not saved until it was loaded again.
     pub fn noting_changes_in(mut self, file: PathBuf) -> Self {
         self.originals = originals::Originals::noting_in(file);
+        self
+    }
+
+    /// Let presses have things done on this computer. Call before
+    /// [`Self::sync`].
+    pub fn with_device(mut self, device: SharedDevice) -> Self {
+        self.device = Some(device);
         self
     }
 
@@ -208,13 +220,17 @@ impl PluginProxyInterceptor {
         wanted: Vec<(LoadedPlugin, HashMap<String, String>)>,
         granted: &Granted,
     ) -> DexResult<()> {
-        let runtime = PluginRuntime::with_options(RuntimeOptions {
+        let mut options = RuntimeOptions {
             storages: self.storages.clone(),
             budget: self.budget.clone(),
             directory: self.directory.clone(),
             history: self.history.clone(),
             ..RuntimeOptions::default()
-        })?;
+        };
+        if let Some(device) = &self.device {
+            options.device = device.clone();
+        }
+        let runtime = PluginRuntime::with_options(options)?;
         let running = self.plugins.read().await.clone();
         let mut next = Vec::new();
 
