@@ -1,7 +1,7 @@
 // Builds the `dx` object a plugin is given (see dexcord.d.ts) on top of the one
 // way out of the sandbox, `host`. Dexcord checks every request again, so
 // nothing here has to be trusted.
-(host, sendMessage, sendPresence, viewMessages) => {
+(host, sendMessage, sendPresence, viewMessages, viewNames) => {
   "use strict";
 
   // JSON.stringify writes half of a split character, as of a cut emoji, as an
@@ -356,6 +356,9 @@
     }
     if (event === "messageView") {
       return viewMessages(fields, handlers.get(event) ?? [], log(ERROR));
+    }
+    if (event === "userView" || event === "memberView") {
+      return viewNames(event, fields, handlers.get(event) ?? [], log(ERROR));
     }
     let keep = false;
     // Told to Dexcord, which logs it: what a reader of messages logs is lost.

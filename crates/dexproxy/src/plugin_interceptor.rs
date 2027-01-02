@@ -3,6 +3,8 @@
 mod directory;
 mod marked;
 mod merge;
+mod name_view;
+mod names;
 mod originals;
 mod presence;
 mod timers;
@@ -24,7 +26,7 @@ use directory::asks_directory;
 use presence::LastPresence;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 use tracing::{debug, error, warn};
@@ -51,6 +53,11 @@ pub struct PluginProxyInterceptor {
     history: SharedHistory,
     /// What messages the client shows otherwise really say.
     originals: originals::Originals,
+    /// The names the client is shown people by.
+    names: names::Names,
+    /// Whether the plugins that name people changed and the client's session
+    /// is to be signed in anew, for it to be given every name again.
+    renew_session: AtomicBool,
     /// What does on this computer what a press asks for.
     device: Option<SharedDevice>,
 }
@@ -67,6 +74,8 @@ struct Slot {
     reads_messages: bool,
     /// Whether it may have a say in how messages look.
     views_messages: bool,
+    /// Whether it may have a say in the names people are shown by.
+    views_names: bool,
     /// Whether REST requests concern it: it may see or block some.
     reads_rest: bool,
     /// Whether it may have a say in what others see of the user.
@@ -113,6 +122,8 @@ impl PluginProxyInterceptor {
             directory_asked: AtomicBool::new(false),
             history: SharedHistory::default(),
             originals: originals::Originals::default(),
+            names: names::Names::default(),
+            renew_session: AtomicBool::new(false),
             device: None,
         }
     }
@@ -145,6 +156,7 @@ impl PluginProxyInterceptor {
             reads_gateway: reads_gateway(instance.manifest()),
             reads_messages: reads_messages(instance.manifest()),
             views_messages: views_messages(instance.manifest()),
+            views_names: views_names(instance.manifest()),
             changes_presence: changes_presence(instance.manifest()),
             asks_directory: asks_directory(instance.manifest()),
             reads_rest: instance.has_capability(Capability::Rest),
@@ -156,6 +168,9 @@ impl PluginProxyInterceptor {
         };
         if slot.asks_directory {
             *self.directory_wanted.get_mut() = true;
+        }
+        if slot.views_names {
+            self.names_changed();
         }
         if slot.reads_messages && instance_hears_past {
             self.history.set_wanted(true);
@@ -173,12 +188,16 @@ impl PluginProxyInterceptor {
     pub fn remove_plugin(&mut self, name: &str) -> bool {
         let plugins = self.plugins.get_mut();
         let len_before = plugins.len();
+        let named = (plugins.iter()).any(|slot| slot.name == name && slot.views_names);
         plugins.retain(|slot| slot.name != name);
         let removed = plugins.len() < len_before;
         let wanted = plugins.iter().any(|slot| slot.asks_directory);
         let reading = plugins.iter().any(|slot| slot.reads_messages);
         self.want_directory(wanted);
         self.history.set_wanted(reading);
+        if named {
+            self.names_changed();
+        }
         removed
     }
 
@@ -247,6 +266,7 @@ impl PluginProxyInterceptor {
             let reads_gateway = reads_gateway(&plugin.manifest);
             let reads_messages = reads_messages(&plugin.manifest);
             let views_messages = views_messages(&plugin.manifest);
+            let views_names = views_names(&plugin.manifest);
             let changes_presence = changes_presence(&plugin.manifest);
             let asks_directory = asks_directory(&plugin.manifest);
             let reads_rest = capabilities.contains(&Capability::Rest);
@@ -293,6 +313,7 @@ impl PluginProxyInterceptor {
                         reads_gateway,
                         reads_messages,
                         views_messages,
+                        views_names,
                         reads_rest,
                         changes_presence,
                         asks_directory,
@@ -335,7 +356,11 @@ impl PluginProxyInterceptor {
         self.want_directory(next.iter().any(|slot| slot.asks_directory));
         let past = hears_past_messages(&next).await;
         self.history.set_wanted(past);
+        let renamed = !same_namers(&running, &next);
         *self.plugins.write().await = next;
+        if renamed {
+            self.names_changed();
+        }
         self.presence_is_stale().await;
         Ok(())
     }
@@ -383,12 +408,30 @@ impl PluginProxyInterceptor {
         }
     }
 
+    /// Other plugins name people now, or the same ones anew.
+    fn names_changed(&self) {
+        self.names.forget_answers();
+        self.renew_session.store(true, Ordering::SeqCst);
+    }
+
     /// The running plugins that `may` see a kind of traffic.
     async fn instances(&self, may: fn(&Slot) -> bool) -> Vec<Arc<Mutex<PluginInstance>>> {
         let plugins = self.plugins.read().await;
         let allowed = plugins.iter().filter(|slot| may(slot));
         allowed.map(|slot| slot.instance.clone()).collect()
     }
+}
+
+/// Whether the same instances name people, each started from the same.
+fn same_namers(before: &[Slot], after: &[Slot]) -> bool {
+    let namers = |slots: &[Slot]| {
+        let of = |slot: &Slot| slot.origin.as_ref().map(Arc::as_ptr);
+        (slots.iter())
+            .filter(|slot| slot.views_names)
+            .map(|slot| (slot.name.clone(), of(slot)))
+            .collect::<Vec<_>>()
+    };
+    namers(before) == namers(after)
 }
 
 /// Whether any of `slots` is to be told what messages said before.
@@ -410,6 +453,7 @@ fn reads_gateway(manifest: &PluginManifest) -> bool {
         permission::allows(&held, Permission::MessagesRead)
             || permission::allows(&held, Permission::ActivityRead)
             || permission::allows(&held, Permission::ViewMessages)
+            || permission::allows(&held, Permission::ViewUsers)
     }
 }
 
@@ -420,6 +464,10 @@ fn reads_messages(manifest: &PluginManifest) -> bool {
 
 fn views_messages(manifest: &PluginManifest) -> bool {
     reads_gateway(manifest) && permission::allows(&manifest.held(), Permission::ViewMessages)
+}
+
+fn views_names(manifest: &PluginManifest) -> bool {
+    reads_gateway(manifest) && permission::allows(&manifest.held(), Permission::ViewUsers)
 }
 
 fn changes_presence(manifest: &PluginManifest) -> bool {

@@ -18,8 +18,10 @@ impl ProxyInterceptor for PluginProxyInterceptor {
     fn reads_server_messages(&self) -> BoxFuture<'_, bool> {
         Box::pin(async move {
             let plugins = self.plugins.read().await;
-            // Changed messages still on screen are followed as they change.
+            // Changed messages still on screen are followed as they change. A
+            // session that is to be renewed is answered on a stream that is read.
             !self.originals.is_empty()
+                || self.renew_session.load(Ordering::SeqCst)
                 || plugins
                     .iter()
                     .any(|slot| slot.reads_gateway || slot.asks_directory)
@@ -44,18 +46,30 @@ impl ProxyInterceptor for PluginProxyInterceptor {
 
     fn full_state(&self) -> BoxFuture<'_, FullState> {
         Box::pin(async move {
-            if !self.directory_wanted.load(Ordering::SeqCst) {
-                FullState::NotWanted
-            } else if self.directory_asked.load(Ordering::SeqCst) {
+            let wanted = self.directory_wanted.load(Ordering::SeqCst);
+            let asked = self.directory_asked.load(Ordering::SeqCst);
+            if wanted && !asked {
+                FullState::Unasked
+            } else if self.renew_session.load(Ordering::SeqCst) {
+                FullState::Renew
+            } else if wanted {
                 FullState::Asked
             } else {
-                FullState::Unasked
+                FullState::NotWanted
             }
         })
     }
 
     fn asked_full_state(&self) {
-        self.directory_asked.store(true, Ordering::SeqCst);
+        self.renew_session.store(false, Ordering::SeqCst);
+        // One signed in for other reasons was not asked to tell everything.
+        if self.directory_wanted.load(Ordering::SeqCst) {
+            self.directory_asked.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn view_server_message<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Option<String>> {
+        Box::pin(self.view_frame_names(text))
     }
 
     fn due_client_message(&self) -> BoxFuture<'_, Option<Message>> {
@@ -143,22 +157,30 @@ impl ProxyInterceptor for PluginProxyInterceptor {
         resp: RestResponse,
     ) -> BoxFuture<'a, RestResponseAction> {
         Box::pin(async move {
-            if resp.status == 200 && plugin_view::is_history(req) {
+            if resp.status != 200 {
+                return RestResponseAction::Pass;
+            }
+            let mut changed = None;
+            if plugin_view::is_history(req) {
                 // Read as it was sent: it says what the messages are, for when
                 // one is deleted or edited.
                 self.history.take_history(&resp.body);
-                if let Some(body) = self.view_history(req, &resp.body).await {
-                    return RestResponseAction::Modify(RestResponse { body, ..resp });
-                }
+                changed = self.view_history(req, &resp.body).await;
             }
             let writes =
                 plugin_view::sends_message(req) || plugin_view::edited_message(req).is_some();
-            if resp.status == 200 && writes {
-                if let Some(body) = self.view_answer(&resp.body).await {
-                    return RestResponseAction::Modify(RestResponse { body, ..resp });
-                }
+            if writes {
+                changed = self.view_answer(&resp.body).await;
             }
-            RestResponseAction::Pass
+            // Last, over what the messages are shown as.
+            let body = changed.as_deref().unwrap_or(&resp.body);
+            if let Some(body) = self.view_answer_names(req, body).await {
+                changed = Some(body);
+            }
+            match changed {
+                Some(body) => RestResponseAction::Modify(RestResponse { body, ..resp }),
+                None => RestResponseAction::Pass,
+            }
         })
     }
 
@@ -174,10 +196,16 @@ impl ProxyInterceptor for PluginProxyInterceptor {
                     }
                 }
             }
-            if plugin_view::is_private(&req) {
-                return RestRequestAction::Pass;
-            }
             let mut current_req = req;
+            // Saving the own account is private, and may hold a shown name.
+            let renamed = self.names.restore(&mut current_req);
+            if plugin_view::is_private(&current_req) {
+                return if renamed {
+                    RestRequestAction::Modify(current_req)
+                } else {
+                    RestRequestAction::Pass
+                };
+            }
             // Before any plugin: what is sent is what the user means to save.
             self.originals.sending(&current_req);
             if !self.originals.restore(&mut current_req) {

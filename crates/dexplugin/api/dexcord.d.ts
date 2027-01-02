@@ -49,6 +49,8 @@
 // | `messages.keep` | Keep deleted messages on screen; with `messages.read`    |
 // | `view.messages` | Read your messages and change how they look to you. They    |
 // |                 | can seem to say what was never said                      |
+// | `view.users`    | See the names Discord shows you and change them for you. |
+// |                 | Anyone can seem to be someone else                       |
 // | `device.clipboard` | Replace what is on your clipboard, on a press         |
 // | `device.open`   | Open links in your browser or their app, on a press      |
 // | `device.save`   | Ask where to save a text file, on a press                |
@@ -445,6 +447,17 @@ export interface Events {
    */
   messageView: MessageView;
   /**
+   * Discord is about to be given someone's name, your own included. Change the
+   * name it shows them by; only what this Discord shows changes.
+   * Permission: `view.users`.
+   */
+  userView: UserView;
+  /**
+   * The same for how someone is named in one server: their nickname there.
+   * Permission: `view.users`.
+   */
+  memberView: MemberView;
+  /**
    * The user is sending or editing a message, also one with only attachments or
    * a sticker (`content` is then empty). Slash commands are not messages here.
    * Permission: `outgoing`.
@@ -600,6 +613,39 @@ export interface MessageView {
   hide(): void;
   /** Do not show its link previews and other embeds. */
   hideEmbeds(): void;
+}
+
+/**
+ * Someone's name, before Discord is given it. Each handler, and each plugin
+ * after this one, sees what the ones before made of it. A handler that throws
+ * changes nothing.
+ *
+ * Ask for nothing twice: Dexcord remembers the answer for a name and asks again
+ * only when the name changes, or when the plugin starts again, as after one of
+ * its settings changes. Names Discord already shows change when it is given
+ * them again; switching such a plugin on or off makes Discord sign in anew.
+ */
+export interface UserView {
+  readonly id: string;
+  readonly username: string;
+  /** The display name, or the username where there is none. */
+  name: string;
+  readonly bot: boolean;
+}
+
+/** How someone is named in one server, before Discord is given it. */
+export interface MemberView {
+  readonly userId: string;
+  readonly guildId: string;
+  readonly username: string;
+  /** The account's display name, as it is, whatever `userView` made of it. */
+  readonly name: string;
+  /**
+   * The nickname in this server, or `null` where `name` is shown. Set `null` or
+   * `""` to show none.
+   */
+  nick: string | null;
+  readonly bot: boolean;
 }
 
 export interface ViewAttachment {
@@ -822,9 +868,14 @@ export type PermissionName =
   | "messages"
   | "messages.read"
   | "messages.keep"
+  | "view.messages"
+  | "view.users"
   | "outgoing"
   | "block"
   | "presence"
+  | "device.clipboard"
+  | "device.open"
+  | "device.save"
   | "storage";
 
 /** What a setting holds: a text, a number, a switch or a list of entries. */
@@ -860,7 +911,7 @@ export interface Storage {
 
 /**
  * Never pass message content or anything personal. What a plugin with
- * `messages.read`, `view.messages`, `outgoing`, `activity.read` or
+ * `messages.read`, `view.messages`, `view.users`, `outgoing`, `activity.read` or
  * `directory` logs is thrown away for now.
  */
 export interface Log {

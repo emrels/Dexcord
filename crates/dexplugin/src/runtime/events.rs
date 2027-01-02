@@ -3,9 +3,10 @@
 use super::instance::{PluginInstance, MAX_FAILURES};
 use super::SharedScene;
 use crate::script::{
-    keeps, refused_keep, verdict, Blockable, GatewayEvent, SendDraft, SendVerdict, ViewChanges,
+    keeps, refused_keep, verdict, Blockable, GatewayEvent, NameChange, SendDraft, SendVerdict,
+    ViewChanges,
 };
-use crate::script::{presence, view};
+use crate::script::{people, presence, view};
 use crate::script::{Presence, PresenceChanges};
 use dexcore::scene::{COMPOSER_SLOT, MENU_CLOSED, MENU_PRESS, TITLE_BAR_SLOT};
 use dexcore::{DexError, DexResult};
@@ -134,6 +135,37 @@ impl PluginInstance {
             let plugin = self.manifest_name();
             warn!(%plugin, "Unreadable answer; the messages are shown as they are");
             vec![None; messages.len()]
+        }))
+    }
+
+    /// Whether it has a say in the names shown: `event` is `userView` or
+    /// `memberView`. One that waits for its share of time is not asked.
+    pub fn takes_name_view(&self, event: &str) -> bool {
+        self.takes_events() && self.store.data().script.subscribes(event)
+    }
+
+    /// Whether it is to have that say at all, now or once it is asked again.
+    pub fn listens_for(&self, event: &str) -> bool {
+        self.failures < MAX_FAILURES && !self.stopped && self.store.data().script.subscribes(event)
+    }
+
+    /// Ask which names `event`, `userView` or `memberView`, is to show: one
+    /// answer for each of `shown`, `None` where it stays as it is.
+    pub async fn on_name_view(
+        &mut self,
+        event: &str,
+        shown: &[Value],
+    ) -> DexResult<Vec<Option<NameChange>>> {
+        let data = serde_json::to_string(shown)
+            .map_err(|e| DexError::plugin(format!("names to be shown: {e}")))?;
+        let bytes = data.len();
+        let (answer,) = self
+            .call_sized::<(String, String), (String,)>("dispatch", (event.to_string(), data), bytes)
+            .await?;
+        Ok(people::changes(&answer, shown.len()).unwrap_or_else(|| {
+            let plugin = self.manifest_name();
+            warn!(%plugin, "Unreadable answer; the names are shown as they are");
+            vec![None; shown.len()]
         }))
     }
 

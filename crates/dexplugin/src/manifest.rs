@@ -179,11 +179,12 @@ impl PluginManifest {
     }
 
     /// Whether what a script plugin fails with could tell of people, or of
-    /// messages it has stored.
+    /// messages or names it has stored.
     pub fn may_tell_private(&self) -> bool {
         let held = self.held();
-        let stored =
-            permission::sees_messages(&held) && permission::allows(&held, Permission::Storage);
+        let seen =
+            permission::sees_messages(&held) || permission::allows(&held, Permission::ViewUsers);
+        let stored = seen && permission::allows(&held, Permission::Storage);
         let people = permission::allows(&held, Permission::Directory)
             || permission::allows(&held, Permission::ActivityRead);
         stored || people

@@ -59,7 +59,8 @@ pub(crate) enum Source {
     },
     /// What goes out for the user: a handler may change it, and stop a message.
     Outgoing,
-    /// A message on its way to this client: a handler may change how it looks.
+    /// A message or a name on its way to this client: a handler may change how
+    /// it looks.
     View,
     /// Dexcord itself: nothing is answered.
     Dexcord,
@@ -218,6 +219,8 @@ pub const EVENTS: &[Event] = &[
         gateway(&["GUILD_MEMBER_REMOVE"], member),
     ),
     event("messageView", Permission::ViewMessages, Source::View),
+    event("userView", Permission::ViewUsers, Source::View),
+    event("memberView", Permission::ViewUsers, Source::View),
     event("messageSend", Permission::Outgoing, Source::Outgoing),
     event("presenceSend", Permission::Presence, Source::Outgoing),
     Event {

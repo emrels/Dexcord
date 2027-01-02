@@ -199,16 +199,18 @@ pub(crate) async fn relay(
             frame: seen,
         })
         .await;
-    match action {
+    let given = match action {
         InterceptAction::Suppress if shown => {
             debug!("Suppressed server-to-client Gateway message");
-            Ok(None)
+            return Ok(None);
         }
         InterceptAction::Modify(Message::Text(changed))
             if shown && plugin_view::same_dispatch(&text, &changed) =>
         {
-            stream.pack(&changed).map(Some)
+            changed
         }
-        _ => stream.pack(&text).map(Some),
-    }
+        _ => text,
+    };
+    let given = (interceptor.view_server_message(&given).await).unwrap_or(given);
+    stream.pack(&given).map(Some)
 }

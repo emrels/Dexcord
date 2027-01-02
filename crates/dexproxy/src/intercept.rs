@@ -104,6 +104,9 @@ pub enum FullState {
     /// Wanted, and no session has been asked for it yet.
     Unasked,
     Asked,
+    /// A new session is wanted, signed in as the client would: what it is
+    /// given changed, not what it is to be told.
+    Renew,
 }
 
 /// Hook interface for observing, modifying, or suppressing Gateway and REST traffic.
@@ -123,6 +126,12 @@ pub trait ProxyInterceptor: Send + Sync {
     /// else is done with it.
     fn observe_server_message<'a>(&'a self, _text: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async {})
+    }
+
+    /// A message of the server as the client is to be given it, last of all:
+    /// `None` where it stays as it is. The client alone sees the answer.
+    fn view_server_message<'a>(&'a self, _text: &'a str) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
     }
 
     fn full_state(&self) -> BoxFuture<'_, FullState> {
